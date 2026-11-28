@@ -1,0 +1,167 @@
+/*
+ * CareNest "Calm Healthcare Workspace" design tokens.
+ * Some semantic colours are darker (light) or lighter (dark) than the brief's palette so that
+ * text meets WCAG AA. `tokens.test.ts` enforces the contrast ratios.
+ */
+:root {
+  color-scheme: light;
+  --background: #f3f8fa;
+  --surface: #ffffff;
+  --surface-elevated: #ffffff;
+  --foreground: #0f172a;
+  --muted-foreground: #5b6b80;
+  --border: #dde8ec;
+  --input: #8190a5;
+  --ring: #0f766e;
+  --primary: #0f766e;
+  --primary-foreground: #ffffff;
+  --accent: #14b8a6;
+  --secondary: #2563eb;
+  --secondary-foreground: #ffffff;
+  --success: #166534;
+  --warning: #92400e;
+  --danger: #c81e1e;
+  --danger-foreground: #ffffff;
+  --brand-deep: #005b57;
+  --brand-solid: #0f766e;
+  --brand-soft: #99e0db;
+  --brand-mint: #e8f7f5;
+  --sidebar: #043b42;
+  --sidebar-end: #005b57;
+  --sidebar-active: #0f766e;
+  --sidebar-foreground: #ffffff;
+  --sidebar-muted: #b9dedb;
+  /* Icon accents and chart series (3:1 against the surface). Never used for body text. */
+  --chart-1: #0d9488;
+  --chart-2: #8b5cf6;
+  --chart-3: #d97706;
+  --chart-4: #2563eb;
+  --chart-5: #db2777;
+  --chart-other: #7b8a9e;
+  --tone-teal: #0f766e;
+  --tone-blue: #0284c7;
+  --tone-purple: #7c3aed;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #071b20;
+  --surface: #10272d;
+  --surface-elevated: #16343a;
+  --foreground: #f1f5f9;
+  --muted-foreground: #a3b4c6;
+  --border: #25444b;
+  --input: #6a939c;
+  --ring: #2dd4bf;
+  --primary: #2dd4bf;
+  --primary-foreground: #042f2e;
+  --accent: #2dd4bf;
+  --secondary: #60a5fa;
+  --secondary-foreground: #0b1120;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --danger: #fca5a5;
+  --danger-foreground: #0b1120;
+  --brand-deep: #043f3d;
+  --brand-solid: #0f766e;
+  --brand-soft: #1d5c5a;
+  --brand-mint: #0c2a30;
+  --sidebar: #052a30;
+  --sidebar-end: #043f3d;
+  --sidebar-active: #0f766e;
+  --sidebar-foreground: #ffffff;
+  --sidebar-muted: #b9dedb;
+  --chart-1: #14a89a;
+  --chart-2: #8b5cf6;
+  --chart-3: #c47f10;
+  --chart-4: #3b82f6;
+  --chart-5: #db2777;
+  --chart-other: #7f93a8;
+  --tone-teal: #2dd4bf;
+  --tone-blue: #38bdf8;
+  --tone-purple: #a78bfa;
+}
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+
+  --color-brand-deep: var(--brand-deep);
+  --color-brand-solid: var(--brand-solid);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-mint: var(--brand-mint);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-end: var(--sidebar-end);
+  --color-tone-teal: var(--tone-teal);
+  --color-tone-blue: var(--tone-blue);
+  --color-tone-purple: var(--tone-purple);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
+
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.06), 0 1px 3px rgb(15 23 42 / 0.04);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.25rem);
+  }
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Thin, unobtrusive scrollbar for the dark navigation panel. */
+  .scrollbar-sidebar {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 0.25) transparent;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-delay: 0ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

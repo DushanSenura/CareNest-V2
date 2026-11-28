@@ -1,0 +1,240 @@
+import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { SESSION_POLICY } from '@carenest/constants';
+import { isRole, type Permission } from '@carenest/permissions';
+import { randomToken, sha256 } from '../../common/security/crypto.js';
+import type { Principal, RequestMeta, TenantScope } from '../../common/security/principal.js';
+import type { Prisma } from '../../generated/prisma/client.js';
+import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { AuditService } from '../audit-logs/audit.service.js';
+import { assignmentOrder, pickAssignment } from '../users/assignment.js';
+import { TokenService } from './token.service.js';
+
+export type RevocationReason =
+  | 'logout'
+  | 'logout_all'
+  | 'revoked_by_user'
+  | 'revoked_by_admin'
+  | 'password_changed'
+  | 'password_reset'
+  | 'account_changed'
+  | 'account_locked'
+  | 'refresh_reuse';
+
+export interface IssuedSession {
+  sessionId: string;
+  userId: string;
+  rememberMe: boolean;
+  refreshToken: string;
+  absoluteExpiresAt: Date;
+}
+
+const TOUCH_INTERVAL_MS = 60_000;
+
+const status = { select: { status: true } } as const;
+
+const sessionInclude = {
+  user: {
+    include: {
+      assignments: {
+        orderBy: assignmentOrder,
+        include: {
+          role: { include: { permissions: true } },
+          organization: status,
+          facility: status,
+          branch: status,
+        },
+      },
+    },
+  },
+} satisfies Prisma.UserSessionInclude;
+
+function idleExpiry(rememberMe: boolean, absolute: Date, now: number): Date {
+  const policy = rememberMe ? SESSION_POLICY.remembered : SESSION_POLICY.standard;
+  return new Date(Math.min(now + policy.idleMinutes * 60_000, absolute.getTime()));
+}
+
+export function unauthenticated(): UnauthorizedException {
+  return new UnauthorizedException({
+    code: 'UNAUTHENTICATED',
+    message: 'Your session has ended. Please sign in again.',
+  });
+}
+
+@Injectable()
+export class SessionService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tokens: TokenService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async create(
+    userId: string,
+    rememberMe: boolean,
+    meta: RequestMeta,
+    tx: Prisma.TransactionClient,
+  ): Promise<IssuedSession> {
+    const now = Date.now();
+    const policy = rememberMe ? SESSION_POLICY.remembered : SESSION_POLICY.standard;
+    const absoluteExpiresAt = new Date(now + policy.absoluteHours * 3_600_000);
+    const refreshToken = randomToken();
+    const session = await tx.userSession.create({
+      data: {
+        userId,
+        rememberMe,
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        idleExpiresAt: idleExpiry(rememberMe, absoluteExpiresAt, now),
+        absoluteExpiresAt,
+        refreshTokens: { create: { tokenHash: sha256(refreshToken) } },
+      },
+    });
+    return { sessionId: session.id, userId, rememberMe, refreshToken, absoluteExpiresAt };
+  }
+
+  /**
+   * Checked on every request, so revocation, suspension and role changes apply immediately.
+   * Activity pushes the idle expiry forward.
+   */
+  async resolve(userId: string, sessionId: string): Promise<Principal | null> {
+    const session = await this.prisma.userSession.findFirst({
+      where: { id: sessionId, userId, revokedAt: null },
+      include: sessionInclude,
+    });
+    const now = Date.now();
+    if (
+      !session ||
+      session.idleExpiresAt.getTime() <= now ||
+      session.absoluteExpiresAt.getTime() <= now
+    ) {
+      return null;
+    }
+    const { user } = session;
+    const assignment = pickAssignment(user.assignments, session.assignmentId);
+    if (user.status !== 'ACTIVE' || !assignment) return null;
+    const role = assignment.roleKey;
+    if (!isRole(role)) return null;
+
+    let { idleExpiresAt } = session;
+    if (now - session.lastActivityAt.getTime() >= TOUCH_INTERVAL_MS) {
+      idleExpiresAt = idleExpiry(session.rememberMe, session.absoluteExpiresAt, now);
+      await this.prisma.userSession.updateMany({
+        where: { id: sessionId, revokedAt: null },
+        data: { lastActivityAt: new Date(now), idleExpiresAt },
+      });
+    }
+
+    return {
+      userId,
+      sessionId,
+      assignmentId: assignment.id,
+      role,
+      permissions: new Set(
+        assignment.role.permissions.map((grant) => grant.permissionKey as Permission),
+      ),
+      scope: await this.narrowedScope(assignment, session),
+      mustChangePassword: user.mustChangePassword,
+      idleExpiresAt,
+    };
+  }
+
+  /**
+   * Applies the session's facility or branch choice. A choice that no longer fits the role is
+   * ignored, which leaves exactly the scope the role itself grants.
+   */
+  private async narrowedScope(
+    assignment: TenantScope,
+    choice: { contextFacilityId: string | null; contextBranchId: string | null },
+  ): Promise<TenantScope> {
+    const own: TenantScope = {
+      organizationId: assignment.organizationId,
+      facilityId: assignment.facilityId,
+      branchId: assignment.branchId,
+    };
+    const facilityId = choice.contextFacilityId;
+    if (!facilityId || !own.organizationId || own.branchId) return own;
+    if (own.facilityId && own.facilityId !== facilityId) return own;
+
+    const facility = await this.prisma.facility.findFirst({
+      where: { id: facilityId, organizationId: own.organizationId, status: 'ACTIVE' },
+      select: {
+        branches: {
+          where: { id: choice.contextBranchId ?? undefined, status: 'ACTIVE' },
+          select: { id: true },
+        },
+      },
+    });
+    if (!facility) return own;
+    const branchId =
+      choice.contextBranchId && facility.branches.length === 1 ? choice.contextBranchId : null;
+    return { organizationId: own.organizationId, facilityId, branchId };
+  }
+
+  /** Exchanges a refresh token for a new one. Replaying a spent token ends the session. */
+  async rotate(refreshToken: string, csrf: unknown, meta: RequestMeta): Promise<IssuedSession> {
+    const stored = await this.prisma.refreshToken.findUnique({
+      where: { tokenHash: sha256(refreshToken) },
+      include: { session: true },
+    });
+    if (!stored) throw unauthenticated();
+    const { session } = stored;
+    if (!this.tokens.isCsrfTokenValid(session.id, csrf)) throw unauthenticated();
+    if (!(await this.resolve(session.userId, session.id))) throw unauthenticated();
+
+    const raceError = new ConflictException({
+      code: 'REFRESH_IN_PROGRESS',
+      message: 'The session is already being refreshed.',
+    });
+    if (stored.usedAt) {
+      if (Date.now() - stored.usedAt.getTime() <= SESSION_POLICY.refreshRaceSeconds * 1000) {
+        throw raceError;
+      }
+      await this.prisma.$transaction(async (tx) => {
+        await this.revoke({ id: session.id }, 'refresh_reuse', tx);
+        await this.audit.record(
+          {
+            category: 'SECURITY',
+            action: 'session.refresh_reuse',
+            resourceType: 'session',
+            resourceId: session.id,
+            actorId: session.userId,
+            outcome: 'DENIED',
+            severity: 'CRITICAL',
+          },
+          meta,
+          tx,
+        );
+      });
+      throw unauthenticated();
+    }
+
+    const next = randomToken();
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.refreshToken.updateMany({
+        where: { id: stored.id, usedAt: null },
+        data: { usedAt: new Date() },
+      });
+      if (claimed.count !== 1) throw raceError;
+      await tx.refreshToken.create({ data: { sessionId: session.id, tokenHash: sha256(next) } });
+    });
+    return {
+      sessionId: session.id,
+      userId: session.userId,
+      rememberMe: session.rememberMe,
+      refreshToken: next,
+      absoluteExpiresAt: session.absoluteExpiresAt,
+    };
+  }
+
+  async revoke(
+    where: Prisma.UserSessionWhereInput,
+    reason: RevocationReason,
+    tx: Prisma.TransactionClient = this.prisma,
+  ): Promise<number> {
+    const result = await tx.userSession.updateMany({
+      where: { ...where, revokedAt: null },
+      data: { revokedAt: new Date(), revokedReason: reason },
+    });
+    return result.count;
+  }
+}

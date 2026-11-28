@@ -1,0 +1,5 @@
+{
+  "extends": "@carenest/typescript-config/node.json",
+  "compilerOptions": { "rootDir": ".", "outDir": "dist" },
+  "include": ["src", "test", "vitest.config.ts", "vitest.integration.config.ts"]
+}

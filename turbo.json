@@ -1,0 +1,25 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": [".env"],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "env": ["API_INTERNAL_URL", "NODE_ENV"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
+    },
+    "db:generate": { "cache": false },
+    "@carenest/api#build": { "dependsOn": ["^build", "db:generate"], "outputs": ["dist/**"] },
+    "lint": { "dependsOn": ["^build"] },
+    "typecheck": { "dependsOn": ["^build"] },
+    "@carenest/api#lint": { "dependsOn": ["^build", "db:generate"] },
+    "@carenest/api#typecheck": { "dependsOn": ["^build", "db:generate"] },
+    "test": { "dependsOn": ["^build"] },
+    "@carenest/api#test": { "dependsOn": ["^build", "db:generate"] },
+    "test:integration": {
+      "dependsOn": ["^build", "db:generate"],
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "REDIS_URL", "S3_*"]
+    },
+    "dev": { "dependsOn": ["^build", "db:generate"], "cache": false, "persistent": true }
+  }
+}

@@ -1,0 +1,2410 @@
+// Tenant hierarchy, identity, sessions and audit.
+// Further entities are added by the phase that implements them. See docs/database/README.md.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OperationalStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+
+  @@map("operational_status")
+}
+
+model Organization {
+  id            String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String                     @db.VarChar(160)
+  slug          String                     @unique @db.VarChar(80)
+  addressLine   String?                    @map("address_line") @db.VarChar(240)
+  contactEmail  String?                    @map("contact_email") @db.VarChar(254)
+  contactPhone  String?                    @map("contact_phone") @db.VarChar(32)
+  status        OperationalStatus          @default(ACTIVE)
+  /// Incremented on every update for optimistic concurrency control.
+  version       Int                        @default(1)
+  createdAt     DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  archivedAt    DateTime?                  @map("archived_at") @db.Timestamptz(3)
+  facilities    Facility[]
+  userRoles     UserRole[]
+  subscriptions OrganizationSubscription[]
+  residents     Resident[]
+
+  vitalThresholds VitalThreshold[]
+
+  medications Medication[]
+
+  @@map("organizations")
+}
+
+model Facility {
+  id             String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String                 @map("organization_id") @db.Uuid
+  organization   Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  code           String                 @db.VarChar(32)
+  name           String                 @db.VarChar(160)
+  timezone       String                 @db.VarChar(64)
+  capacity       Int?
+  addressLine    String?                @map("address_line") @db.VarChar(240)
+  contactEmail   String?                @map("contact_email") @db.VarChar(254)
+  contactPhone   String?                @map("contact_phone") @db.VarChar(32)
+  status         OperationalStatus      @default(ACTIVE)
+  version        Int                    @default(1)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  archivedAt     DateTime?              @map("archived_at") @db.Timestamptz(3)
+  branches       Branch[]
+  userRoles      UserRole[]
+  departments    Department[]
+  services       FacilityService[]
+  settings       FacilitySettings?
+  residents      Resident[]
+  enquiries      AdmissionEnquiry[]
+  applications   AdmissionApplication[]
+  buildings      Building[]
+  rooms          Room[]
+
+  incidents             Incident[]
+  emergencyAlerts       EmergencyAlert[]
+  emergencyInstructions EmergencyInstruction[]
+
+  medicationBatches MedicationBatch[]
+
+  @@unique([organizationId, code])
+  // Target of tenant-consistent composite foreign keys.
+  @@unique([organizationId, id])
+  @@map("facilities")
+}
+
+model Branch {
+  id             String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String                 @map("organization_id") @db.Uuid
+  facilityId     String                 @map("facility_id") @db.Uuid
+  /// Composite key: a branch cannot claim a different organization from its facility.
+  facility       Facility               @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
+  code           String                 @db.VarChar(32)
+  name           String                 @db.VarChar(160)
+  addressLine    String?                @map("address_line") @db.VarChar(240)
+  contactEmail   String?                @map("contact_email") @db.VarChar(254)
+  contactPhone   String?                @map("contact_phone") @db.VarChar(32)
+  status         OperationalStatus      @default(ACTIVE)
+  version        Int                    @default(1)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  archivedAt     DateTime?              @map("archived_at") @db.Timestamptz(3)
+  userRoles      UserRole[]
+  departments    Department[]
+  residents      Resident[]
+  enquiries      AdmissionEnquiry[]
+  applications   AdmissionApplication[]
+  buildings      Building[]
+
+  incidents       Incident[]
+  emergencyAlerts EmergencyAlert[]
+
+  @@unique([facilityId, code])
+  @@unique([facilityId, id])
+  @@index([organizationId, facilityId])
+  @@map("branches")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+
+  @@map("user_status")
+}
+
+model User {
+  id                 String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Always stored lower-cased.
+  email              String     @unique @db.VarChar(254)
+  firstName          String     @map("first_name") @db.VarChar(80)
+  lastName           String     @map("last_name") @db.VarChar(80)
+  phone              String?    @db.VarChar(32)
+  passwordHash       String     @map("password_hash")
+  status             UserStatus @default(ACTIVE)
+  mustChangePassword Boolean    @default(false) @map("must_change_password")
+  emailVerifiedAt    DateTime?  @map("email_verified_at") @db.Timestamptz(3)
+  passwordChangedAt  DateTime   @default(now()) @map("password_changed_at") @db.Timestamptz(3)
+  failedLoginCount   Int        @default(0) @map("failed_login_count")
+  lockedUntil        DateTime?  @map("locked_until") @db.Timestamptz(3)
+  lastLoginAt        DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  /// TOTP secrets are encrypted by the application.
+  mfaSecret          String?    @map("mfa_secret")
+  mfaPendingSecret   String?    @map("mfa_pending_secret")
+  mfaEnabledAt       DateTime?  @map("mfa_enabled_at") @db.Timestamptz(3)
+  /// Last accepted TOTP time step, so a code cannot be replayed.
+  mfaLastStep        Int?       @map("mfa_last_step")
+  version            Int        @default(1)
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  assignments   UserRole[]
+  sessions      UserSession[]
+  accountTokens AccountToken[]
+  recoveryCodes MfaRecoveryCode[]
+  careFor       ResidentAssignment[]
+  headOf        Department[]
+
+  @@map("users")
+}
+
+model Role {
+  key         String           @id @db.VarChar(32)
+  label       String           @db.VarChar(64)
+  permissions RolePermission[]
+  assignments UserRole[]
+
+  @@map("roles")
+}
+
+model Permission {
+  key   String           @id @db.VarChar(64)
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleKey       String     @map("role_key") @db.VarChar(32)
+  permissionKey String     @map("permission_key") @db.VarChar(64)
+  role          Role       @relation(fields: [roleKey], references: [key], onDelete: Cascade)
+  permission    Permission @relation(fields: [permissionKey], references: [key], onDelete: Cascade)
+
+  @@id([roleKey, permissionKey])
+  @@map("role_permissions")
+}
+
+/// One role a user holds and the tenant scope it applies to.
+/// A null facility means organization-wide; a null branch means facility-wide.
+model UserRole {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String        @map("user_id") @db.Uuid
+  /// The role used at sign-in. Exactly one per user (partial unique index).
+  isPrimary      Boolean       @default(false) @map("is_primary")
+  roleKey        String        @map("role_key") @db.VarChar(32)
+  organizationId String?       @map("organization_id") @db.Uuid
+  facilityId     String?       @map("facility_id") @db.Uuid
+  branchId       String?       @map("branch_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           Role          @relation(fields: [roleKey], references: [key], onDelete: Restrict)
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility       Facility?     @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
+  branch         Branch?       @relation(fields: [facilityId, branchId], references: [facilityId, id], onDelete: Restrict)
+
+  sessions UserSession[]
+
+  /// Declared so migrations keep it; the SQL adds NULLS NOT DISTINCT.
+  @@unique([userId, roleKey, organizationId, facilityId, branchId], map: "user_roles_grant_key")
+  @@index([userId])
+  @@index([organizationId, facilityId, branchId])
+  @@index([roleKey])
+  @@map("user_roles")
+}
+
+model UserSession {
+  id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId            String         @map("user_id") @db.Uuid
+  rememberMe        Boolean        @default(false) @map("remember_me")
+  /// The role in use. Null falls back to the primary role.
+  assignmentId      String?        @map("assignment_id") @db.Uuid
+  /// Optional narrowing of the role's scope, validated on every request.
+  contextFacilityId String?        @map("context_facility_id") @db.Uuid
+  contextBranchId   String?        @map("context_branch_id") @db.Uuid
+  ipAddress         String?        @map("ip_address") @db.VarChar(64)
+  userAgent         String?        @map("user_agent") @db.VarChar(400)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastActivityAt    DateTime       @default(now()) @map("last_activity_at") @db.Timestamptz(3)
+  idleExpiresAt     DateTime       @map("idle_expires_at") @db.Timestamptz(3)
+  absoluteExpiresAt DateTime       @map("absolute_expires_at") @db.Timestamptz(3)
+  revokedAt         DateTime?      @map("revoked_at") @db.Timestamptz(3)
+  revokedReason     String?        @map("revoked_reason") @db.VarChar(40)
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens     RefreshToken[]
+  assignment        UserRole?      @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
+
+  @@index([userId, revokedAt])
+  @@map("user_sessions")
+}
+
+model RefreshToken {
+  id        String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId String      @map("session_id") @db.Uuid
+  tokenHash String      @unique @map("token_hash") @db.Char(64)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  usedAt    DateTime?   @map("used_at") @db.Timestamptz(3)
+  session   UserSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@map("refresh_tokens")
+}
+
+enum AccountTokenPurpose {
+  PASSWORD_RESET
+  EMAIL_VERIFICATION
+
+  @@map("account_token_purpose")
+}
+
+/// Expiring, single-use tokens delivered by email. Only hashes are stored.
+model AccountToken {
+  id        String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String              @map("user_id") @db.Uuid
+  purpose   AccountTokenPurpose
+  tokenHash String              @unique @map("token_hash") @db.Char(64)
+  expiresAt DateTime            @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime?           @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@map("account_tokens")
+}
+
+model MfaRecoveryCode {
+  id       String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId   String    @map("user_id") @db.Uuid
+  codeHash String    @map("code_hash") @db.Char(64)
+  usedAt   DateTime? @map("used_at") @db.Timestamptz(3)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@map("mfa_recovery_codes")
+}
+
+enum AuditOutcome {
+  SUCCESS
+  FAILURE
+  DENIED
+
+  @@map("audit_outcome")
+}
+
+enum AuditSeverity {
+  INFO
+  WARNING
+  CRITICAL
+
+  @@map("audit_severity")
+}
+
+/// Append-only and hash-chained. No foreign keys: history must outlive the records it describes.
+model AuditLog {
+  sequence       BigInt        @id @default(autoincrement())
+  id             String        @unique @db.Uuid
+  occurredAt     DateTime      @map("occurred_at") @db.Timestamptz(3)
+  actorId        String?       @map("actor_id") @db.Uuid
+  actorRole      String?       @map("actor_role") @db.VarChar(32)
+  organizationId String?       @map("organization_id") @db.Uuid
+  facilityId     String?       @map("facility_id") @db.Uuid
+  category       String        @db.VarChar(32)
+  action         String        @db.VarChar(64)
+  resourceType   String        @map("resource_type") @db.VarChar(40)
+  resourceId     String?       @map("resource_id") @db.VarChar(64)
+  outcome        AuditOutcome
+  severity       AuditSeverity
+  requestId      String?       @map("request_id") @db.VarChar(64)
+  ipAddress      String?       @map("ip_address") @db.VarChar(64)
+  metadata       Json          @default("{}")
+  previousHash   String        @map("previous_hash") @db.Char(64)
+  hash           String        @unique @db.Char(64)
+
+  @@index([organizationId, occurredAt])
+  @@index([actorId, occurredAt])
+  @@index([category, occurredAt])
+  @@map("audit_logs")
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  CANCELLED
+
+  @@map("subscription_status")
+}
+
+/// What an organization pays the platform for. Unrelated to resident billing.
+model SubscriptionPlan {
+  id            String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code          String                     @unique @db.VarChar(32)
+  name          String                     @db.VarChar(80)
+  description   String?                    @db.VarChar(400)
+  /// Null means unlimited.
+  maxFacilities Int?                       @map("max_facilities")
+  maxUsers      Int?                       @map("max_users")
+  maxResidents  Int?                       @map("max_residents")
+  maxStorageGb  Int?                       @map("max_storage_gb")
+  monthlyPrice  Decimal                    @map("monthly_price") @db.Decimal(12, 2)
+  currency      String                     @db.Char(3)
+  active        Boolean                    @default(true)
+  version       Int                        @default(1)
+  createdAt     DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  subscriptions OrganizationSubscription[]
+
+  @@map("subscription_plans")
+}
+
+/// Rows are never edited into a different agreement: a change supersedes the current row.
+model OrganizationSubscription {
+  id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  planId         String             @map("plan_id") @db.Uuid
+  status         SubscriptionStatus
+  startsOn       DateTime           @map("starts_on") @db.Date
+  endsOn         DateTime?          @map("ends_on") @db.Date
+  createdById    String?            @map("created_by_id") @db.Uuid
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  supersededAt   DateTime?          @map("superseded_at") @db.Timestamptz(3)
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  plan           SubscriptionPlan   @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+  @@index([planId])
+  @@map("organization_subscriptions")
+}
+
+/// Platform-wide settings. Keys and value shapes are defined by the application.
+model PlatformSetting {
+  key         String   @id @db.VarChar(64)
+  value       Json
+  version     Int      @default(1)
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("platform_settings")
+}
+
+// Facility operations
+
+model Department {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  facilityId     String            @map("facility_id") @db.Uuid
+  /// Null means the department serves the whole facility.
+  branchId       String?           @map("branch_id") @db.Uuid
+  code           String            @db.VarChar(32)
+  name           String            @db.VarChar(160)
+  description    String?           @db.VarChar(400)
+  headUserId     String?           @map("head_user_id") @db.Uuid
+  status         OperationalStatus @default(ACTIVE)
+  version        Int               @default(1)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  facility       Facility          @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
+  branch         Branch?           @relation(fields: [facilityId, branchId], references: [facilityId, id], onDelete: Restrict)
+  head           User?             @relation(fields: [headUserId], references: [id], onDelete: SetNull)
+
+  @@unique([facilityId, code])
+  @@index([organizationId, facilityId])
+  @@map("departments")
+}
+
+enum ServiceCategory {
+  ACCOMMODATION
+  PERSONAL_CARE
+  CLINICAL
+  REHABILITATION
+  MEALS
+  ACTIVITIES
+  TRANSPORT
+  OTHER
+
+  @@map("service_category")
+}
+
+model FacilityService {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  facilityId     String            @map("facility_id") @db.Uuid
+  name           String            @db.VarChar(160)
+  category       ServiceCategory
+  description    String?           @db.VarChar(400)
+  status         OperationalStatus @default(ACTIVE)
+  version        Int               @default(1)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  facility       Facility          @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([facilityId, name])
+  @@index([organizationId, facilityId])
+  @@map("facility_services")
+}
+
+/// Operating configuration. A facility without a row uses the defaults.
+model FacilitySettings {
+  facilityId     String   @id @map("facility_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  admissionsOpen Boolean  @default(true) @map("admissions_open")
+  /// Local wall-clock times, HH:MM, in the facility's time zone.
+  visitingFrom   String?  @map("visiting_from") @db.VarChar(5)
+  visitingTo     String?  @map("visiting_to") @db.VarChar(5)
+  emergencyPhone String?  @map("emergency_phone") @db.VarChar(32)
+  operatingNotes String?  @map("operating_notes") @db.VarChar(2000)
+  version        Int      @default(1)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  facility       Facility @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, facilityId])
+  @@map("facility_settings")
+}
+
+// Residents and admissions
+
+enum ResidentStatus {
+  PENDING_ADMISSION
+  ACTIVE
+  TEMPORARILY_ABSENT
+  HOSPITALIZED
+  TRANSFERRED
+  DISCHARGED
+  DECEASED
+  ARCHIVED
+
+  @@map("resident_status")
+}
+
+enum Gender {
+  FEMALE
+  MALE
+  OTHER
+  UNDISCLOSED
+
+  @@map("gender")
+}
+
+model Resident {
+  id                  String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId      String                  @map("organization_id") @db.Uuid
+  facilityId          String                  @map("facility_id") @db.Uuid
+  branchId            String?                 @map("branch_id") @db.Uuid
+  /// Human-readable identifier, unique within the organization.
+  reference           String                  @db.VarChar(24)
+  firstName           String                  @map("first_name") @db.VarChar(80)
+  lastName            String                  @map("last_name") @db.VarChar(80)
+  preferredName       String?                 @map("preferred_name") @db.VarChar(80)
+  dateOfBirth         DateTime                @map("date_of_birth") @db.Date
+  gender              Gender                  @default(UNDISCLOSED)
+  nationalId          String?                 @map("national_id") @db.VarChar(64)
+  preferredLanguage   String?                 @map("preferred_language") @db.VarChar(40)
+  phone               String?                 @db.VarChar(32)
+  careRequirements    String?                 @map("care_requirements") @db.VarChar(2000)
+  mobilityNeeds       String?                 @map("mobility_needs") @db.VarChar(1000)
+  dietaryRequirements String?                 @map("dietary_requirements") @db.VarChar(1000)
+  status              ResidentStatus          @default(PENDING_ADMISSION)
+  admittedOn          DateTime?               @map("admitted_on") @db.Date
+  endedOn             DateTime?               @map("ended_on") @db.Date
+  version             Int                     @default(1)
+  createdAt           DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization        Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility            Facility                @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
+  branch              Branch?                 @relation(fields: [facilityId, branchId], references: [facilityId, id], onDelete: Restrict)
+  contacts            ResidentContact[]
+  consents            ResidentConsent[]
+  assignments         ResidentAssignment[]
+  statusHistory       ResidentStatusHistory[]
+  transfers           ResidentTransfer[]
+  discharge           DischargeRecord?
+  applications        AdmissionApplication[]
+  documents           ResidentDocument[]
+  bedAllocations      BedAllocation[]
+  bedReservations     BedReservation[]
+  carePlans           CarePlan[]
+  assessments         CareAssessment[]
+  careRecords         CareRecord[]
+  observations        CareObservation[]
+  careTasks           CareTask[]
+  handoverItems       HandoverItem[]
+
+  clinicalRecords ClinicalRecord[]
+  allergies       Allergy[]
+  allergyEvents   AllergyEvent[]
+  vitals          VitalSet[]
+  vitalThresholds VitalThreshold[]
+  escalations     ClinicalEscalation[]
+  labRequests     LabRequest[]
+  rehabPlans      RehabPlan[]
+  therapySessions TherapySession[]
+  equipment       AssistiveEquipment[]
+  incidents       Incident[]
+  emergencyAlerts EmergencyAlert[]
+
+  prescriptions   Prescription[]
+  administrations MedicationAdministration[]
+
+  @@unique([organizationId, reference])
+  @@index([organizationId, facilityId, branchId])
+  @@index([status])
+  @@index([lastName, firstName])
+  @@map("residents")
+}
+
+/// Family, guardians and emergency contacts. Removed contacts are kept.
+model ResidentContact {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId     String    @map("resident_id") @db.Uuid
+  name           String    @db.VarChar(160)
+  relationship   String    @db.VarChar(60)
+  phone          String?   @db.VarChar(32)
+  email          String?   @db.VarChar(254)
+  isEmergency    Boolean   @default(false) @map("is_emergency")
+  isGuardian     Boolean   @default(false) @map("is_guardian")
+  /// What authorizes a guardian to decide, for example a court order or power of attorney.
+  legalAuthority String?   @map("legal_authority") @db.VarChar(240)
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  removedAt      DateTime? @map("removed_at") @db.Timestamptz(3)
+  resident       Resident  @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([residentId])
+  @@map("resident_contacts")
+}
+
+enum ConsentType {
+  CARE
+  MEDICAL_TREATMENT
+  INFORMATION_SHARING
+  PHOTOGRAPHY
+  DATA_PROCESSING
+
+  @@map("consent_type")
+}
+
+enum ConsentDecision {
+  GRANTED
+  REFUSED
+  WITHDRAWN
+
+  @@map("consent_decision")
+}
+
+/// Append-only: the newest record of a type is the current decision.
+model ResidentConsent {
+  id           String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId   String          @map("resident_id") @db.Uuid
+  type         ConsentType
+  decision     ConsentDecision
+  givenBy      String          @map("given_by") @db.VarChar(160)
+  relationship String?         @db.VarChar(60)
+  effectiveOn  DateTime        @map("effective_on") @db.Date
+  notes        String?         @db.VarChar(1000)
+  recordedById String          @map("recorded_by_id") @db.Uuid
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  resident     Resident        @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([residentId, type, createdAt])
+  @@map("resident_consents")
+}
+
+enum CareRole {
+  PRIMARY_CAREGIVER
+  CAREGIVER
+  NURSE
+  DOCTOR
+  CARE_MANAGER
+  THERAPIST
+
+  @@map("care_role")
+}
+
+/// Who currently looks after a resident. Ended assignments are kept.
+model ResidentAssignment {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId   String    @map("resident_id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  careRole     CareRole  @map("care_role")
+  assignedById String    @map("assigned_by_id") @db.Uuid
+  startedAt    DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt      DateTime? @map("ended_at") @db.Timestamptz(3)
+  resident     Resident  @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([residentId, endedAt])
+  @@index([userId, endedAt])
+  @@map("resident_assignments")
+}
+
+model ResidentStatusHistory {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId  String          @map("resident_id") @db.Uuid
+  fromStatus  ResidentStatus? @map("from_status")
+  toStatus    ResidentStatus  @map("to_status")
+  reason      String          @db.VarChar(1000)
+  effectiveOn DateTime        @map("effective_on") @db.Date
+  changedById String          @map("changed_by_id") @db.Uuid
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  resident    Resident        @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([residentId, createdAt])
+  @@map("resident_status_history")
+}
+
+/// A move between facilities or branches of one organization.
+model ResidentTransfer {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId     String   @map("resident_id") @db.Uuid
+  fromFacilityId String   @map("from_facility_id") @db.Uuid
+  fromBranchId   String?  @map("from_branch_id") @db.Uuid
+  toFacilityId   String   @map("to_facility_id") @db.Uuid
+  toBranchId     String?  @map("to_branch_id") @db.Uuid
+  reason         String   @db.VarChar(1000)
+  effectiveOn    DateTime @map("effective_on") @db.Date
+  createdById    String   @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  resident       Resident @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([residentId, createdAt])
+  @@map("resident_transfers")
+}
+
+model DischargeRecord {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId   String   @unique @map("resident_id") @db.Uuid
+  dischargedOn DateTime @map("discharged_on") @db.Date
+  destination  String   @db.VarChar(240)
+  reason       String   @db.VarChar(1000)
+  summary      String?  @db.VarChar(4000)
+  createdById  String   @map("created_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  resident     Resident @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@map("discharge_records")
+}
+
+enum EnquiryStatus {
+  OPEN
+  FOLLOW_UP
+  CONVERTED
+  CLOSED
+
+  @@map("enquiry_status")
+}
+
+model AdmissionEnquiry {
+  id              String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String                 @map("organization_id") @db.Uuid
+  facilityId      String                 @map("facility_id") @db.Uuid
+  branchId        String?                @map("branch_id") @db.Uuid
+  reference       String                 @db.VarChar(24)
+  prospectiveName String                 @map("prospective_name") @db.VarChar(160)
+  contactName     String                 @map("contact_name") @db.VarChar(160)
+  contactPhone    String?                @map("contact_phone") @db.VarChar(32)
+  contactEmail    String?                @map("contact_email") @db.VarChar(254)
+  relationship    String?                @db.VarChar(60)
+  notes           String?                @db.VarChar(2000)
+  status          EnquiryStatus          @default(OPEN)
+  version         Int                    @default(1)
+  createdById     String                 @map("created_by_id") @db.Uuid
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  facility        Facility               @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
+  branch          Branch?                @relation(fields: [facilityId, branchId], references: [facilityId, id], onDelete: Restrict)
+  applications    AdmissionApplication[]
+
+  @@unique([organizationId, reference])
+  @@index([organizationId, facilityId, status])
+  @@map("admission_enquiries")
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SUBMITTED
+  ASSESSED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  ADMITTED
+
+  @@map("application_status")
+}
+
+model AdmissionApplication {
+  id                   String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId       String                @map("organization_id") @db.Uuid
+  facilityId           String                @map("facility_id") @db.Uuid
+  branchId             String?               @map("branch_id") @db.Uuid
+  reference            String                @db.VarChar(24)
+  enquiryId            String?               @map("enquiry_id") @db.Uuid
+  status               ApplicationStatus     @default(DRAFT)
+  firstName            String                @map("first_name") @db.VarChar(80)
+  lastName             String                @map("last_name") @db.VarChar(80)
+  preferredName        String?               @map("preferred_name") @db.VarChar(80)
+  dateOfBirth          DateTime?             @map("date_of_birth") @db.Date
+  gender               Gender                @default(UNDISCLOSED)
+  nationalId           String?               @map("national_id") @db.VarChar(64)
+  preferredLanguage    String?               @map("preferred_language") @db.VarChar(40)
+  careRequirements     String?               @map("care_requirements") @db.VarChar(2000)
+  mobilityNeeds        String?               @map("mobility_needs") @db.VarChar(1000)
+  dietaryRequirements  String?               @map("dietary_requirements") @db.VarChar(1000)
+  contactName          String?               @map("contact_name") @db.VarChar(160)
+  contactRelationship  String?               @map("contact_relationship") @db.VarChar(60)
+  contactPhone         String?               @map("contact_phone") @db.VarChar(32)
+  contactEmail         String?               @map("contact_email") @db.VarChar(254)
+  requestedStartOn     DateTime?             @map("requested_start_on") @db.Date
+  financialArrangement String?               @map("financial_arrangement") @db.VarChar(1000)
+  residentId           String?               @map("resident_id") @db.Uuid
+  decisionReason       String?               @map("decision_reason") @db.VarChar(1000)
+  version              Int                   @default(1)
+  createdById          String                @map("created_by_id") @db.Uuid
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  facility             Facility              @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
+  branch               Branch?               @relation(fields: [facilityId, branchId], references: [facilityId, id], onDelete: Restrict)
+  enquiry              AdmissionEnquiry?     @relation(fields: [enquiryId], references: [id], onDelete: Restrict)
+  resident             Resident?             @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  assessments          AdmissionAssessment[]
+  events               AdmissionEvent[]
+  documents            ResidentDocument[]
+
+  @@unique([organizationId, reference])
+  @@index([organizationId, facilityId, status])
+  @@index([residentId])
+  @@map("admission_applications")
+}
+
+enum CareLevel {
+  LOW
+  MEDIUM
+  HIGH
+  SPECIALIST
+
+  @@map("care_level")
+}
+
+enum Recommendation {
+  ACCEPT
+  ACCEPT_WITH_CONDITIONS
+  DECLINE
+
+  @@map("recommendation")
+}
+
+model AdmissionAssessment {
+  id             String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  applicationId  String               @map("application_id") @db.Uuid
+  careLevel      CareLevel            @map("care_level")
+  recommendation Recommendation
+  notes          String               @db.VarChar(4000)
+  assessedOn     DateTime             @map("assessed_on") @db.Date
+  assessedById   String               @map("assessed_by_id") @db.Uuid
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  application    AdmissionApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+
+  @@index([applicationId])
+  @@map("admission_assessments")
+}
+
+model AdmissionEvent {
+  id            String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  applicationId String               @map("application_id") @db.Uuid
+  status        ApplicationStatus
+  note          String?              @db.VarChar(1000)
+  actorId       String               @map("actor_id") @db.Uuid
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  application   AdmissionApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+
+  @@index([applicationId, createdAt])
+  @@map("admission_events")
+}
+
+enum DocumentCategory {
+  ADMISSION
+  IDENTIFICATION
+  CONSENT
+  MEDICAL_REPORT
+  PHOTOGRAPH
+  FINANCIAL
+  OTHER
+
+  @@map("document_category")
+}
+
+/// The file itself is in private object storage. Documents are archived, never deleted.
+model ResidentDocument {
+  id             String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String                @map("organization_id") @db.Uuid
+  residentId     String?               @map("resident_id") @db.Uuid
+  applicationId  String?               @map("application_id") @db.Uuid
+  category       DocumentCategory
+  title          String                @db.VarChar(160)
+  fileName       String                @map("file_name") @db.VarChar(160)
+  mimeType       String                @map("mime_type") @db.VarChar(80)
+  sizeBytes      Int                   @map("size_bytes")
+  sha256         String                @db.Char(64)
+  storageKey     String                @unique @map("storage_key") @db.VarChar(200)
+  /// The earlier version this file replaces.
+  replacesId     String?               @unique @map("replaces_id") @db.Uuid
+  uploadedById   String                @map("uploaded_by_id") @db.Uuid
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  archivedAt     DateTime?             @map("archived_at") @db.Timestamptz(3)
+  archivedReason String?               @map("archived_reason") @db.VarChar(400)
+  resident       Resident?             @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  application    AdmissionApplication? @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  replaces       ResidentDocument?     @relation("versions", fields: [replacesId], references: [id], onDelete: Restrict)
+  replacedBy     ResidentDocument?     @relation("versions")
+
+  labResults     LabResult[]
+  incidentEvents IncidentEvent[]
+
+  @@index([residentId, createdAt])
+  @@index([applicationId])
+  @@map("resident_documents")
+}
+
+/// Gap-free numbering of human-readable references, per organization and year.
+model ReferenceCounter {
+  organizationId String @map("organization_id") @db.Uuid
+  kind           String @db.VarChar(8)
+  year           Int
+  value          Int    @default(0)
+
+  @@id([organizationId, kind, year])
+  @@map("reference_counters")
+}
+
+// Accommodation
+
+model Building {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  facilityId     String            @map("facility_id") @db.Uuid
+  /// Null means the building serves the whole facility. Rooms inherit this.
+  branchId       String?           @map("branch_id") @db.Uuid
+  code           String            @db.VarChar(32)
+  name           String            @db.VarChar(160)
+  status         OperationalStatus @default(ACTIVE)
+  version        Int               @default(1)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  facility       Facility          @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
+  branch         Branch?           @relation(fields: [facilityId, branchId], references: [facilityId, id], onDelete: Restrict)
+  floors         Floor[]
+
+  @@unique([facilityId, code])
+  @@index([organizationId, facilityId])
+  @@map("buildings")
+}
+
+model Floor {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  buildingId String   @map("building_id") @db.Uuid
+  name       String   @db.VarChar(80)
+  /// Ground floor is 0; basements are negative.
+  level      Int
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  building   Building @relation(fields: [buildingId], references: [id], onDelete: Restrict)
+  rooms      Room[]
+
+  @@unique([buildingId, level])
+  @@map("floors")
+}
+
+/// A category of room, shared by the organization.
+model RoomType {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(80)
+  description    String?  @db.VarChar(400)
+  /// A reference figure only. Billing is a later module.
+  monthlyRate    Decimal? @map("monthly_rate") @db.Decimal(12, 2)
+  currency       String?  @db.Char(3)
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  rooms          Room[]
+
+  @@unique([organizationId, name])
+  @@map("room_types")
+}
+
+enum CleaningStatus {
+  CLEAN
+  NEEDS_CLEANING
+  IN_PROGRESS
+
+  @@map("cleaning_status")
+}
+
+enum RoomFeature {
+  WHEELCHAIR_ACCESS
+  ENSUITE
+  CEILING_HOIST
+  NURSE_CALL
+  OXYGEN_POINT
+  WINDOW_VIEW
+
+  @@map("room_feature")
+}
+
+model Room {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  facilityId     String           @map("facility_id") @db.Uuid
+  branchId       String?          @map("branch_id") @db.Uuid
+  floorId        String           @map("floor_id") @db.Uuid
+  roomTypeId     String?          @map("room_type_id") @db.Uuid
+  number         String           @db.VarChar(24)
+  features       RoomFeature[]
+  inService      Boolean          @default(true) @map("in_service")
+  cleaningStatus CleaningStatus   @default(CLEAN) @map("cleaning_status")
+  note           String?          @db.VarChar(400)
+  version        Int              @default(1)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  facility       Facility         @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
+  floor          Floor            @relation(fields: [floorId], references: [id], onDelete: Restrict)
+  roomType       RoomType?        @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+  beds           Bed[]
+  inspections    RoomInspection[]
+
+  @@unique([facilityId, number])
+  @@index([organizationId, facilityId, branchId])
+  @@index([floorId])
+  @@map("rooms")
+}
+
+/// The physical state of a bed. Whether it is occupied or reserved is derived from its records.
+enum BedCondition {
+  IN_SERVICE
+  UNAVAILABLE
+  MAINTENANCE
+
+  @@map("bed_condition")
+}
+
+model Bed {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roomId        String           @map("room_id") @db.Uuid
+  label         String           @db.VarChar(24)
+  condition     BedCondition     @default(IN_SERVICE)
+  conditionNote String?          @map("condition_note") @db.VarChar(400)
+  version       Int              @default(1)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  archivedAt    DateTime?        @map("archived_at") @db.Timestamptz(3)
+  room          Room             @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  allocations   BedAllocation[]
+  reservations  BedReservation[]
+
+  @@unique([roomId, label])
+  @@map("beds")
+}
+
+/// Who slept where. Rows are closed, never rewritten; a move closes one and opens another.
+model BedAllocation {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bedId         String    @map("bed_id") @db.Uuid
+  residentId    String    @map("resident_id") @db.Uuid
+  startsOn      DateTime  @map("starts_on") @db.Date
+  /// The day the bed became free again. Null while occupied.
+  endsOn        DateTime? @map("ends_on") @db.Date
+  temporary     Boolean   @default(false)
+  expectedEndOn DateTime? @map("expected_end_on") @db.Date
+  reason        String?   @db.VarChar(400)
+  endReason     String?   @map("end_reason") @db.VarChar(400)
+  /// The allocation this one moved the resident out of.
+  movedFromId   String?   @unique @map("moved_from_id") @db.Uuid
+  createdById   String    @map("created_by_id") @db.Uuid
+  endedById     String?   @map("ended_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  bed           Bed       @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  resident      Resident  @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([bedId, startsOn])
+  @@index([residentId, startsOn])
+  @@map("bed_allocations")
+}
+
+enum ReservationStatus {
+  ACTIVE
+  FULFILLED
+  CANCELLED
+
+  @@map("reservation_status")
+}
+
+/// A bed held for someone between two dates, both included.
+model BedReservation {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bedId        String            @map("bed_id") @db.Uuid
+  residentId   String            @map("resident_id") @db.Uuid
+  startsOn     DateTime          @map("starts_on") @db.Date
+  endsOn       DateTime          @map("ends_on") @db.Date
+  status       ReservationStatus @default(ACTIVE)
+  note         String?           @db.VarChar(400)
+  closedReason String?           @map("closed_reason") @db.VarChar(400)
+  closedAt     DateTime?         @map("closed_at") @db.Timestamptz(3)
+  createdById  String            @map("created_by_id") @db.Uuid
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  bed          Bed               @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  resident     Resident          @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([bedId, status])
+  @@index([residentId, status])
+  @@map("bed_reservations")
+}
+
+enum InspectionOutcome {
+  PASSED
+  ISSUES_FOUND
+  FAILED
+
+  @@map("inspection_outcome")
+}
+
+model RoomInspection {
+  id            String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roomId        String            @map("room_id") @db.Uuid
+  inspectedOn   DateTime          @map("inspected_on") @db.Date
+  outcome       InspectionOutcome
+  notes         String?           @db.VarChar(2000)
+  inspectedById String            @map("inspected_by_id") @db.Uuid
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  room          Room              @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  @@index([roomId, inspectedOn])
+  @@map("room_inspections")
+}
+
+// Care plans and daily care
+
+enum SupportLevel {
+  INDEPENDENT
+  SOME_HELP
+  FULL_HELP
+
+  @@map("support_level")
+}
+
+enum AssessmentKind {
+  INITIAL
+  PERIODIC
+  CHANGE_IN_CONDITION
+
+  @@map("assessment_kind")
+}
+
+/// A dated judgement of the help a resident needs. Never edited.
+model CareAssessment {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId      String         @map("resident_id") @db.Uuid
+  kind            AssessmentKind
+  assessedOn      DateTime       @map("assessed_on") @db.Date
+  mobility        SupportLevel
+  personalCare    SupportLevel   @map("personal_care")
+  continence      SupportLevel
+  eating          SupportLevel
+  summary         String         @db.VarChar(4000)
+  recommendations String?        @db.VarChar(4000)
+  nextDueOn       DateTime?      @map("next_due_on") @db.Date
+  assessedById    String         @map("assessed_by_id") @db.Uuid
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  resident        Resident       @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([residentId, assessedOn])
+  @@map("care_assessments")
+}
+
+enum CarePlanStatus {
+  DRAFT
+  PENDING_REVIEW
+  ACTIVE
+  SUPERSEDED
+  COMPLETED
+
+  @@map("care_plan_status")
+}
+
+/// Once approved, the content never changes: a revision is a new row in the same series.
+model CarePlan {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId    String           @map("resident_id") @db.Uuid
+  title         String           @db.VarChar(160)
+  status        CarePlanStatus   @default(DRAFT)
+  /// 1 for a resident's first plan, increasing with every new plan or revision.
+  revision      Int
+  startsOn      DateTime         @map("starts_on") @db.Date
+  reviewOn      DateTime         @map("review_on") @db.Date
+  instructions  String?          @db.VarChar(4000)
+  preferences   String?          @db.VarChar(2000)
+  /// The first day the approved plan applies, and the first day it no longer does.
+  activatedOn   DateTime?        @map("activated_on") @db.Date
+  endedOn       DateTime?        @map("ended_on") @db.Date
+  returnNote    String?          @map("return_note") @db.VarChar(1000)
+  createdById   String           @map("created_by_id") @db.Uuid
+  submittedById String?          @map("submitted_by_id") @db.Uuid
+  approvedById  String?          @map("approved_by_id") @db.Uuid
+  approvedAt    DateTime?        @map("approved_at") @db.Timestamptz(3)
+  version       Int              @default(1)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  resident      Resident         @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  goals         CareGoal[]
+  activities    CareActivity[]
+  reviews       CarePlanReview[]
+
+  @@unique([residentId, revision])
+  @@index([status, reviewOn])
+  @@map("care_plans")
+}
+
+model CareGoal {
+  id          String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  planId      String             @map("plan_id") @db.Uuid
+  description String             @db.VarChar(500)
+  targetOn    DateTime?          @map("target_on") @db.Date
+  position    Int
+  plan        CarePlan           @relation(fields: [planId], references: [id], onDelete: Cascade)
+  progress    CareGoalProgress[]
+
+  @@index([planId])
+  @@map("care_goals")
+}
+
+enum ProgressRating {
+  ON_TRACK
+  AT_RISK
+  NOT_PROGRESSING
+  ACHIEVED
+
+  @@map("progress_rating")
+}
+
+model CareGoalProgress {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  goalId       String         @map("goal_id") @db.Uuid
+  rating       ProgressRating
+  note         String         @db.VarChar(1000)
+  recordedById String         @map("recorded_by_id") @db.Uuid
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  goal         CareGoal       @relation(fields: [goalId], references: [id], onDelete: Restrict)
+
+  @@index([goalId, createdAt])
+  @@map("care_goal_progress")
+}
+
+enum CareCategory {
+  HYGIENE
+  BATHING_GROOMING
+  TOILETING
+  MOBILITY
+  MEALS
+  HYDRATION
+  SLEEP
+  WELLBEING
+  ACTIVITY
+  OTHER
+
+  @@map("care_category")
+}
+
+enum CarePriority {
+  ROUTINE
+  IMPORTANT
+  CRITICAL
+
+  @@map("care_priority")
+}
+
+model CareActivity {
+  id           String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  planId       String       @map("plan_id") @db.Uuid
+  category     CareCategory
+  title        String       @db.VarChar(160)
+  instructions String?      @db.VarChar(1000)
+  priority     CarePriority @default(ROUTINE)
+  /// Local times of day, HH:MM.
+  times        String[]     @db.VarChar(5)
+  /// ISO weekdays, 1 (Monday) to 7.
+  weekdays     Int[]
+  position     Int
+  plan         CarePlan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+  records      CareRecord[]
+
+  @@index([planId])
+  @@map("care_activities")
+}
+
+enum ReviewOutcome {
+  CONTINUE
+  REVISE
+  COMPLETE
+
+  @@map("review_outcome")
+}
+
+model CarePlanReview {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  planId       String        @map("plan_id") @db.Uuid
+  outcome      ReviewOutcome
+  notes        String        @db.VarChar(4000)
+  nextReviewOn DateTime?     @map("next_review_on") @db.Date
+  reviewedById String        @map("reviewed_by_id") @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  plan         CarePlan      @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([planId, createdAt])
+  @@map("care_plan_reviews")
+}
+
+model CareTemplate {
+  id             String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String                 @map("organization_id") @db.Uuid
+  name           String                 @db.VarChar(160)
+  description    String?                @db.VarChar(400)
+  active         Boolean                @default(true)
+  version        Int                    @default(1)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  activities     CareTemplateActivity[]
+
+  @@unique([organizationId, name])
+  @@map("care_templates")
+}
+
+model CareTemplateActivity {
+  id           String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  templateId   String       @map("template_id") @db.Uuid
+  category     CareCategory
+  title        String       @db.VarChar(160)
+  instructions String?      @db.VarChar(1000)
+  priority     CarePriority @default(ROUTINE)
+  times        String[]     @db.VarChar(5)
+  weekdays     Int[]
+  position     Int
+  template     CareTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@index([templateId])
+  @@map("care_template_activities")
+}
+
+enum CareOutcome {
+  DONE
+  PARTLY_DONE
+  REFUSED
+  NOT_DONE
+
+  @@map("care_outcome")
+}
+
+/// What actually happened. Rows are never changed: a correction is a new row pointing at the old.
+model CareRecord {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId   String        @map("resident_id") @db.Uuid
+  /// Null for care that no plan scheduled.
+  activityId   String?       @map("activity_id") @db.Uuid
+  careDate     DateTime      @map("care_date") @db.Date
+  /// The scheduled time, HH:MM. Null for unscheduled care.
+  dueTime      String?       @map("due_time") @db.VarChar(5)
+  category     CareCategory
+  title        String        @db.VarChar(160)
+  outcome      CareOutcome
+  note         String?       @db.VarChar(2000)
+  /// Millilitres drunk, or the percentage of a meal eaten.
+  amount       Int?
+  followUp     String?       @map("follow_up") @db.VarChar(1000)
+  correctsId   String?       @unique @map("corrects_id") @db.Uuid
+  recordedById String        @map("recorded_by_id") @db.Uuid
+  recordedAt   DateTime      @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  resident     Resident      @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  activity     CareActivity? @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  corrects     CareRecord?   @relation("corrections", fields: [correctsId], references: [id], onDelete: Restrict)
+  correctedBy  CareRecord?   @relation("corrections")
+
+  @@index([residentId, careDate])
+  @@index([activityId, careDate])
+  @@map("care_records")
+}
+
+enum ObservationCategory {
+  GENERAL
+  MOOD
+  SKIN
+  APPETITE
+  SLEEP
+  MOBILITY
+  DISCOMFORT
+
+  @@map("observation_category")
+}
+
+model CareObservation {
+  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId   String              @map("resident_id") @db.Uuid
+  category     ObservationCategory
+  note         String              @db.VarChar(2000)
+  /// Marked for a colleague's attention. This is not an emergency alert.
+  concern      Boolean             @default(false)
+  recordedById String              @map("recorded_by_id") @db.Uuid
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  resident     Resident            @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([residentId, createdAt])
+  @@map("care_observations")
+}
+
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  DONE
+  CANCELLED
+
+  @@map("task_status")
+}
+
+enum TaskRecurrence {
+  NONE
+  DAILY
+  WEEKLY
+
+  @@map("task_recurrence")
+}
+
+model CareTask {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  facilityId     String         @map("facility_id") @db.Uuid
+  branchId       String?        @map("branch_id") @db.Uuid
+  residentId     String?        @map("resident_id") @db.Uuid
+  title          String         @db.VarChar(160)
+  description    String?        @db.VarChar(2000)
+  priority       CarePriority   @default(ROUTINE)
+  dueOn          DateTime       @map("due_on") @db.Date
+  dueTime        String?        @map("due_time") @db.VarChar(5)
+  recurrence     TaskRecurrence @default(NONE)
+  assigneeId     String?        @map("assignee_id") @db.Uuid
+  status         TaskStatus     @default(OPEN)
+  outcomeNote    String?        @map("outcome_note") @db.VarChar(1000)
+  completedById  String?        @map("completed_by_id") @db.Uuid
+  completedAt    DateTime?      @map("completed_at") @db.Timestamptz(3)
+  /// The occurrence this one followed.
+  previousId     String?        @unique @map("previous_id") @db.Uuid
+  createdById    String         @map("created_by_id") @db.Uuid
+  version        Int            @default(1)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  resident       Resident?      @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, status, dueOn])
+  @@index([assigneeId, status])
+  @@map("care_tasks")
+}
+
+enum ShiftPeriod {
+  MORNING
+  AFTERNOON
+  NIGHT
+
+  @@map("shift_period")
+}
+
+/// What one shift tells the next. Never edited.
+model Handover {
+  id               String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String                    @map("organization_id") @db.Uuid
+  facilityId       String                    @map("facility_id") @db.Uuid
+  branchId         String?                   @map("branch_id") @db.Uuid
+  shiftDate        DateTime                  @map("shift_date") @db.Date
+  period           ShiftPeriod
+  summary          String                    @db.VarChar(4000)
+  createdById      String                    @map("created_by_id") @db.Uuid
+  createdAt        DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  items            HandoverItem[]
+  acknowledgements HandoverAcknowledgement[]
+
+  @@index([organizationId, facilityId, shiftDate])
+  @@map("handovers")
+}
+
+model HandoverItem {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  handoverId String   @map("handover_id") @db.Uuid
+  residentId String   @map("resident_id") @db.Uuid
+  note       String   @db.VarChar(1000)
+  attention  Boolean  @default(false)
+  handover   Handover @relation(fields: [handoverId], references: [id], onDelete: Restrict)
+  resident   Resident @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([handoverId])
+  @@index([residentId])
+  @@map("handover_items")
+}
+
+model HandoverAcknowledgement {
+  handoverId String   @map("handover_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  handover   Handover @relation(fields: [handoverId], references: [id], onDelete: Restrict)
+
+  @@id([handoverId, userId])
+  @@map("handover_acknowledgements")
+}
+
+// Clinical, rehabilitation, incidents and emergencies (Phase 9)
+
+enum ClinicalKind {
+  MEDICAL_HISTORY
+  DIAGNOSIS
+  TREATMENT_PLAN
+  CLINICAL_NOTE
+  NURSING_NOTE
+  CONSULTATION
+  REFERRAL
+  DAILY_HEALTH
+  REHAB_ASSESSMENT
+  REHAB_REFERRAL
+
+  @@map("clinical_kind")
+}
+
+enum AllergyCategory {
+  MEDICATION
+  FOOD
+  ENVIRONMENT
+  OTHER
+
+  @@map("allergy_category")
+}
+
+enum AllergySeverity {
+  MILD
+  MODERATE
+  SEVERE
+  LIFE_THREATENING
+
+  @@map("allergy_severity")
+}
+
+enum AllergyStatus {
+  ACTIVE
+  INACTIVE
+
+  @@map("allergy_status")
+}
+
+enum AllergyEventKind {
+  ADDED
+  UPDATED
+  INACTIVATED
+  REACTIVATED
+  NO_KNOWN_ALLERGIES
+
+  @@map("allergy_event_kind")
+}
+
+enum VitalMeasure {
+  SYSTOLIC
+  DIASTOLIC
+  HEART_RATE
+  TEMPERATURE
+  RESPIRATORY_RATE
+  OXYGEN_SATURATION
+  BLOOD_GLUCOSE
+  WEIGHT
+  PAIN
+
+  @@map("vital_measure")
+}
+
+enum ThresholdSeverity {
+  ALERT
+  URGENT
+
+  @@map("threshold_severity")
+}
+
+enum ThresholdStatus {
+  PROPOSED
+  APPROVED
+  RETIRED
+
+  @@map("threshold_status")
+}
+
+enum Urgency {
+  ROUTINE
+  URGENT
+  EMERGENCY
+
+  @@map("urgency")
+}
+
+enum EscalationSource {
+  VITALS
+  OBSERVATION
+  MEDICATION
+  OTHER
+
+  @@map("escalation_source")
+}
+
+enum EscalationStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+
+  @@map("escalation_status")
+}
+
+enum LabStatus {
+  REQUESTED
+  SAMPLE_COLLECTED
+  RESULTED
+  REVIEWED
+  CANCELLED
+
+  @@map("lab_status")
+}
+
+enum RehabPlanStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  DISCONTINUED
+
+  @@map("rehab_plan_status")
+}
+
+enum TherapySessionStatus {
+  SCHEDULED
+  ATTENDED
+  DECLINED
+  MISSED
+  CANCELLED
+
+  @@map("therapy_session_status")
+}
+
+enum IncidentCategory {
+  FALL
+  INJURY
+  MEDICATION
+  DETERIORATION
+  SAFETY
+  BEHAVIOURAL
+  OPERATIONAL
+
+  @@map("incident_category")
+}
+
+enum IncidentSeverity {
+  LOW
+  MODERATE
+  HIGH
+  CRITICAL
+
+  @@map("incident_severity")
+}
+
+enum IncidentStatus {
+  REPORTED
+  UNDER_REVIEW
+  RESOLVED
+
+  @@map("incident_status")
+}
+
+enum IncidentEventKind {
+  REPORTED
+  NOTE
+  REVIEW_STARTED
+  SEVERITY_CHANGED
+  ACTION_ADDED
+  ACTION_COMPLETED
+  DOCUMENT_ADDED
+  RESOLVED
+  REOPENED
+
+  @@map("incident_event_kind")
+}
+
+enum EmergencyCategory {
+  MEDICAL
+  FALL
+  FIRE
+  MISSING_PERSON
+  SECURITY
+  OTHER
+
+  @@map("emergency_category")
+}
+
+enum EmergencyStatus {
+  ACTIVE
+  ACKNOWLEDGED
+  RESPONDING
+  RESOLVED
+  FALSE_ALARM
+
+  @@map("emergency_status")
+}
+
+enum EmergencyEventKind {
+  RAISED
+  ACKNOWLEDGED
+  RESPONDER_ASSIGNED
+  ESCALATED
+  RESPONDING
+  NOTE
+  RESOLVED
+  FALSE_ALARM
+  REVIEWED
+
+  @@map("emergency_event_kind")
+}
+
+model ClinicalRecord {
+  id              String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId      String                  @map("resident_id") @db.Uuid
+  kind            ClinicalKind
+  authorId        String                  @map("author_id") @db.Uuid
+  currentVersion  Int                     @default(1) @map("current_version")
+  signedAt        DateTime?               @map("signed_at") @db.Timestamptz(3)
+  reviewRequested Boolean                 @default(false) @map("review_requested")
+  reviewedById    String?                 @map("reviewed_by_id") @db.Uuid
+  reviewedAt      DateTime?               @map("reviewed_at") @db.Timestamptz(3)
+  reviewNote      String?                 @map("review_note") @db.VarChar(1000)
+  version         Int                     @default(1)
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  resident        Resident                @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  versions        ClinicalRecordVersion[]
+
+  @@index([residentId, kind, createdAt])
+  @@index([reviewRequested, reviewedAt])
+  @@map("clinical_records")
+}
+
+model ClinicalRecordVersion {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recordId        String         @map("record_id") @db.Uuid
+  number          Int
+  occurredOn      DateTime       @map("occurred_on") @db.Date
+  title           String         @db.VarChar(160)
+  body            String?        @db.VarChar(8000)
+  data            Json
+  amendmentReason String?        @map("amendment_reason") @db.VarChar(1000)
+  authorId        String         @map("author_id") @db.Uuid
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  signedAt        DateTime?      @map("signed_at") @db.Timestamptz(3)
+  record          ClinicalRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
+
+  @@unique([recordId, number])
+  @@map("clinical_record_versions")
+}
+
+model Allergy {
+  id           String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId   String          @map("resident_id") @db.Uuid
+  substance    String          @db.VarChar(160)
+  category     AllergyCategory
+  severity     AllergySeverity
+  reaction     String?         @db.VarChar(1000)
+  status       AllergyStatus   @default(ACTIVE)
+  recordedById String          @map("recorded_by_id") @db.Uuid
+  version      Int             @default(1)
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  resident     Resident        @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  events       AllergyEvent[]
+
+  @@index([residentId, status])
+  @@map("allergies")
+}
+
+model AllergyEvent {
+  id         String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId String           @map("resident_id") @db.Uuid
+  allergyId  String?          @map("allergy_id") @db.Uuid
+  kind       AllergyEventKind
+  detail     Json?
+  note       String?          @db.VarChar(1000)
+  userId     String           @map("user_id") @db.Uuid
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  resident   Resident         @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  allergy    Allergy?         @relation(fields: [allergyId], references: [id], onDelete: Restrict)
+
+  @@index([residentId, createdAt])
+  @@map("allergy_events")
+}
+
+model VitalSet {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId       String    @map("resident_id") @db.Uuid
+  takenAt          DateTime  @map("taken_at") @db.Timestamptz(3)
+  systolic         Int?
+  diastolic        Int?
+  heartRate        Int?      @map("heart_rate")
+  temperature      Decimal?  @db.Decimal(6, 1)
+  respiratoryRate  Int?      @map("respiratory_rate")
+  oxygenSaturation Int?      @map("oxygen_saturation")
+  bloodGlucose     Decimal?  @map("blood_glucose") @db.Decimal(6, 1)
+  weight           Decimal?  @db.Decimal(6, 1)
+  pain             Int?
+  note             String?   @db.VarChar(1000)
+  flags            Json
+  flagged          Boolean   @default(false)
+  correctsId       String?   @unique @map("corrects_id") @db.Uuid
+  correctionReason String?   @map("correction_reason") @db.VarChar(1000)
+  recordedById     String    @map("recorded_by_id") @db.Uuid
+  recordedAt       DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  resident         Resident  @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  corrects         VitalSet? @relation("vitalCorrections", fields: [correctsId], references: [id], onDelete: Restrict)
+  correctedBy      VitalSet? @relation("vitalCorrections")
+
+  @@index([residentId, takenAt])
+  @@index([flagged, takenAt])
+  @@map("vital_sets")
+}
+
+model VitalThreshold {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  residentId     String?           @map("resident_id") @db.Uuid
+  measure        VitalMeasure
+  severity       ThresholdSeverity
+  low            Decimal?          @db.Decimal(6, 1)
+  high           Decimal?          @db.Decimal(6, 1)
+  basis          String            @db.VarChar(1000)
+  status         ThresholdStatus   @default(PROPOSED)
+  proposedById   String            @map("proposed_by_id") @db.Uuid
+  approvedById   String?           @map("approved_by_id") @db.Uuid
+  approvedAt     DateTime?         @map("approved_at") @db.Timestamptz(3)
+  retiredById    String?           @map("retired_by_id") @db.Uuid
+  retiredAt      DateTime?         @map("retired_at") @db.Timestamptz(3)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  resident       Resident?         @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, status])
+  @@map("vital_thresholds")
+}
+
+model ClinicalEscalation {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId       String           @map("resident_id") @db.Uuid
+  urgency          Urgency
+  source           EscalationSource
+  summary          String           @db.VarChar(2000)
+  status           EscalationStatus @default(OPEN)
+  raisedById       String           @map("raised_by_id") @db.Uuid
+  raisedAt         DateTime         @default(now()) @map("raised_at") @db.Timestamptz(3)
+  acknowledgedById String?          @map("acknowledged_by_id") @db.Uuid
+  acknowledgedAt   DateTime?        @map("acknowledged_at") @db.Timestamptz(3)
+  response         String?          @db.VarChar(2000)
+  resolvedById     String?          @map("resolved_by_id") @db.Uuid
+  resolvedAt       DateTime?        @map("resolved_at") @db.Timestamptz(3)
+  resolution       String?          @db.VarChar(2000)
+  version          Int              @default(1)
+  resident         Resident         @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([status, raisedAt])
+  @@index([residentId, raisedAt])
+  @@map("clinical_escalations")
+}
+
+model LabRequest {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId    String      @map("resident_id") @db.Uuid
+  tests         String      @db.VarChar(500)
+  reason        String      @db.VarChar(1000)
+  priority      Urgency     @default(ROUTINE)
+  status        LabStatus   @default(REQUESTED)
+  requestedById String      @map("requested_by_id") @db.Uuid
+  requestedAt   DateTime    @default(now()) @map("requested_at") @db.Timestamptz(3)
+  collectedById String?     @map("collected_by_id") @db.Uuid
+  collectedAt   DateTime?   @map("collected_at") @db.Timestamptz(3)
+  reviewedById  String?     @map("reviewed_by_id") @db.Uuid
+  reviewedAt    DateTime?   @map("reviewed_at") @db.Timestamptz(3)
+  reviewNote    String?     @map("review_note") @db.VarChar(2000)
+  cancelReason  String?     @map("cancel_reason") @db.VarChar(1000)
+  version       Int         @default(1)
+  resident      Resident    @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  results       LabResult[]
+
+  @@index([status, requestedAt])
+  @@index([residentId, requestedAt])
+  @@map("lab_requests")
+}
+
+model LabResult {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requestId    String            @map("request_id") @db.Uuid
+  summary      String            @db.VarChar(4000)
+  abnormal     Boolean           @default(false)
+  documentId   String?           @map("document_id") @db.Uuid
+  recordedById String            @map("recorded_by_id") @db.Uuid
+  recordedAt   DateTime          @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  request      LabRequest        @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  document     ResidentDocument? @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@index([requestId, recordedAt])
+  @@map("lab_results")
+}
+
+model RehabPlan {
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId   String           @map("resident_id") @db.Uuid
+  title        String           @db.VarChar(160)
+  status       RehabPlanStatus  @default(DRAFT)
+  startsOn     DateTime         @map("starts_on") @db.Date
+  reviewOn     DateTime         @map("review_on") @db.Date
+  precautions  String?          @db.VarChar(2000)
+  createdById  String           @map("created_by_id") @db.Uuid
+  approvedById String?          @map("approved_by_id") @db.Uuid
+  approvedAt   DateTime?        @map("approved_at") @db.Timestamptz(3)
+  endedAt      DateTime?        @map("ended_at") @db.Timestamptz(3)
+  closingNote  String?          @map("closing_note") @db.VarChar(2000)
+  version      Int              @default(1)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  resident     Resident         @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  goals        RehabGoal[]
+  exercises    RehabExercise[]
+  sessions     TherapySession[]
+
+  @@index([residentId, status])
+  @@map("rehab_plans")
+}
+
+model RehabGoal {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  planId      String          @map("plan_id") @db.Uuid
+  position    Int
+  description String          @db.VarChar(500)
+  target      String?         @db.VarChar(300)
+  plan        RehabPlan       @relation(fields: [planId], references: [id], onDelete: Restrict)
+  progress    RehabProgress[]
+
+  @@index([planId])
+  @@map("rehab_goals")
+}
+
+model RehabExercise {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  planId       String    @map("plan_id") @db.Uuid
+  position     Int
+  name         String    @db.VarChar(160)
+  instructions String    @db.VarChar(2000)
+  frequency    String    @db.VarChar(160)
+  plan         RehabPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([planId])
+  @@map("rehab_exercises")
+}
+
+model RehabProgress {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  goalId       String         @map("goal_id") @db.Uuid
+  rating       ProgressRating
+  note         String         @db.VarChar(2000)
+  recordedById String         @map("recorded_by_id") @db.Uuid
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  goal         RehabGoal      @relation(fields: [goalId], references: [id], onDelete: Restrict)
+
+  @@index([goalId, createdAt])
+  @@map("rehab_progress")
+}
+
+model TherapySession {
+  id              String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId      String               @map("resident_id") @db.Uuid
+  planId          String?              @map("plan_id") @db.Uuid
+  sessionDate     DateTime             @map("session_date") @db.Date
+  startTime       String               @map("start_time") @db.VarChar(5)
+  durationMinutes Int                  @map("duration_minutes")
+  therapistId     String               @map("therapist_id") @db.Uuid
+  purpose         String               @db.VarChar(300)
+  status          TherapySessionStatus @default(SCHEDULED)
+  notes           String?              @db.VarChar(4000)
+  painBefore      Int?                 @map("pain_before")
+  painAfter       Int?                 @map("pain_after")
+  recordedById    String?              @map("recorded_by_id") @db.Uuid
+  recordedAt      DateTime?            @map("recorded_at") @db.Timestamptz(3)
+  createdById     String               @map("created_by_id") @db.Uuid
+  version         Int                  @default(1)
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  resident        Resident             @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  plan            RehabPlan?           @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([sessionDate, status])
+  @@index([residentId, sessionDate])
+  @@map("therapy_sessions")
+}
+
+model AssistiveEquipment {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId   String    @map("resident_id") @db.Uuid
+  item         String    @db.VarChar(160)
+  identifier   String?   @db.VarChar(80)
+  instructions String?   @db.VarChar(1000)
+  assignedOn   DateTime  @map("assigned_on") @db.Date
+  assignedById String    @map("assigned_by_id") @db.Uuid
+  returnedOn   DateTime? @map("returned_on") @db.Date
+  returnNote   String?   @map("return_note") @db.VarChar(1000)
+  returnedById String?   @map("returned_by_id") @db.Uuid
+  version      Int       @default(1)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  resident     Resident  @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([residentId, returnedOn])
+  @@map("assistive_equipment")
+}
+
+model Incident {
+  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String           @map("organization_id") @db.Uuid
+  facilityId      String           @map("facility_id") @db.Uuid
+  branchId        String?          @map("branch_id") @db.Uuid
+  residentId      String?          @map("resident_id") @db.Uuid
+  reference       String           @db.VarChar(24)
+  category        IncidentCategory
+  severity        IncidentSeverity
+  occurredAt      DateTime         @map("occurred_at") @db.Timestamptz(3)
+  location        String           @db.VarChar(160)
+  description     String           @db.VarChar(4000)
+  immediateAction String?          @map("immediate_action") @db.VarChar(2000)
+  status          IncidentStatus   @default(REPORTED)
+  reportedById    String           @map("reported_by_id") @db.Uuid
+  reportedAt      DateTime         @default(now()) @map("reported_at") @db.Timestamptz(3)
+  reviewerId      String?          @map("reviewer_id") @db.Uuid
+  resolution      String?          @db.VarChar(4000)
+  resolvedAt      DateTime?        @map("resolved_at") @db.Timestamptz(3)
+  version         Int              @default(1)
+  facility        Facility         @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
+  branch          Branch?          @relation(fields: [facilityId, branchId], references: [facilityId, id], onDelete: Restrict)
+  resident        Resident?        @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  events          IncidentEvent[]
+  actions         IncidentAction[]
+  alerts          EmergencyAlert[]
+
+  @@unique([organizationId, reference])
+  @@index([organizationId, facilityId, status])
+  @@index([residentId, occurredAt])
+  @@map("incidents")
+}
+
+model IncidentEvent {
+  id         String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  incidentId String            @map("incident_id") @db.Uuid
+  kind       IncidentEventKind
+  note       String?           @db.VarChar(2000)
+  documentId String?           @map("document_id") @db.Uuid
+  userId     String            @map("user_id") @db.Uuid
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  incident   Incident          @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  document   ResidentDocument? @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@index([incidentId, createdAt])
+  @@map("incident_events")
+}
+
+model IncidentAction {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  incidentId    String    @map("incident_id") @db.Uuid
+  description   String    @db.VarChar(1000)
+  assigneeId    String?   @map("assignee_id") @db.Uuid
+  dueOn         DateTime? @map("due_on") @db.Date
+  completedAt   DateTime? @map("completed_at") @db.Timestamptz(3)
+  completedById String?   @map("completed_by_id") @db.Uuid
+  outcome       String?   @db.VarChar(1000)
+  createdById   String    @map("created_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  incident      Incident  @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+
+  @@index([incidentId])
+  @@map("incident_actions")
+}
+
+model EmergencyAlert {
+  id             String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  facilityId     String               @map("facility_id") @db.Uuid
+  branchId       String?              @map("branch_id") @db.Uuid
+  residentId     String?              @map("resident_id") @db.Uuid
+  incidentId     String?              @map("incident_id") @db.Uuid
+  category       EmergencyCategory
+  location       String               @db.VarChar(160)
+  details        String?              @db.VarChar(2000)
+  status         EmergencyStatus      @default(ACTIVE)
+  level          Int                  @default(1)
+  raisedById     String               @map("raised_by_id") @db.Uuid
+  raisedAt       DateTime             @default(now()) @map("raised_at") @db.Timestamptz(3)
+  acknowledgedAt DateTime?            @map("acknowledged_at") @db.Timestamptz(3)
+  closedAt       DateTime?            @map("closed_at") @db.Timestamptz(3)
+  outcome        String?              @db.VarChar(2000)
+  review         String?              @db.VarChar(4000)
+  reviewedById   String?              @map("reviewed_by_id") @db.Uuid
+  reviewedAt     DateTime?            @map("reviewed_at") @db.Timestamptz(3)
+  version        Int                  @default(1)
+  facility       Facility             @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
+  branch         Branch?              @relation(fields: [facilityId, branchId], references: [facilityId, id], onDelete: Restrict)
+  resident       Resident?            @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  incident       Incident?            @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  responders     EmergencyResponder[]
+  events         EmergencyEvent[]
+
+  @@index([organizationId, facilityId, status])
+  @@map("emergency_alerts")
+}
+
+model EmergencyResponder {
+  alertId        String         @map("alert_id") @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  assignedById   String         @map("assigned_by_id") @db.Uuid
+  assignedAt     DateTime       @default(now()) @map("assigned_at") @db.Timestamptz(3)
+  acknowledgedAt DateTime?      @map("acknowledged_at") @db.Timestamptz(3)
+  alert          EmergencyAlert @relation(fields: [alertId], references: [id], onDelete: Restrict)
+
+  @@id([alertId, userId])
+  @@index([userId])
+  @@map("emergency_responders")
+}
+
+model EmergencyEvent {
+  id        String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  alertId   String             @map("alert_id") @db.Uuid
+  kind      EmergencyEventKind
+  note      String?            @db.VarChar(2000)
+  userId    String             @map("user_id") @db.Uuid
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  alert     EmergencyAlert     @relation(fields: [alertId], references: [id], onDelete: Restrict)
+
+  @@index([alertId, createdAt])
+  @@map("emergency_events")
+}
+
+model EmergencyInstruction {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  facilityId     String            @map("facility_id") @db.Uuid
+  category       EmergencyCategory
+  instructions   String            @db.VarChar(4000)
+  updatedById    String            @map("updated_by_id") @db.Uuid
+  version        Int               @default(1)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  facility       Facility          @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([facilityId, category])
+  @@map("emergency_instructions")
+}
+
+// Medication and pharmacy (Phase 10)
+
+enum MedicationForm {
+  TABLET
+  CAPSULE
+  LIQUID
+  INJECTION
+  INHALER
+  CREAM
+  DROPS
+  PATCH
+  SUPPOSITORY
+  OTHER
+
+  @@map("medication_form")
+}
+
+enum MedicationRoute {
+  ORAL
+  SUBLINGUAL
+  TOPICAL
+  INHALED
+  SUBCUTANEOUS
+  INTRAMUSCULAR
+  INTRAVENOUS
+  OPHTHALMIC
+  OTIC
+  NASAL
+  RECTAL
+  TRANSDERMAL
+  OTHER
+
+  @@map("medication_route")
+}
+
+enum StockMovementKind {
+  RECEIVED
+  DISPENSED
+  RETURNED
+  TRANSFER_OUT
+  TRANSFER_IN
+  ADJUSTMENT
+  DISPOSED
+
+  @@map("stock_movement_kind")
+}
+
+enum PrescriptionStatus {
+  ACTIVE
+  ON_HOLD
+  DISCONTINUED
+  SUPERSEDED
+
+  @@map("prescription_status")
+}
+
+enum PrescriptionEventKind {
+  PRESCRIBED
+  ALLERGY_OVERRIDE
+  VERIFIED
+  QUERY_RAISED
+  QUERY_ANSWERED
+  REVIEWED
+  HELD
+  RESUMED
+  DISCONTINUED
+  AMENDED
+
+  @@map("prescription_event_kind")
+}
+
+enum DispenseRequestStatus {
+  OPEN
+  FULFILLED
+  CANCELLED
+
+  @@map("dispense_request_status")
+}
+
+enum AdministrationOutcome {
+  ADMINISTERED
+  REFUSED
+  MISSED
+  WITHHELD
+
+  @@map("administration_outcome")
+}
+
+model Medication {
+  id             String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String                 @map("organization_id") @db.Uuid
+  name           String                 @db.VarChar(160)
+  strength       String                 @db.VarChar(60)
+  form           MedicationForm
+  unit           String                 @db.VarChar(30)
+  ingredients    String[]               @db.VarChar(120)
+  manufacturer   String?                @db.VarChar(160)
+  supplier       String?                @db.VarChar(160)
+  storage        String?                @db.VarChar(300)
+  active         Boolean                @default(true)
+  version        Int                    @default(1)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization   Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  stockLevels    MedicationStockLevel[]
+  batches        MedicationBatch[]
+  prescriptions  Prescription[]
+
+  @@unique([organizationId, name, strength, form])
+  @@map("medications")
+}
+
+model MedicationStockLevel {
+  facilityId   String     @map("facility_id") @db.Uuid
+  medicationId String     @map("medication_id") @db.Uuid
+  reorderLevel Decimal    @map("reorder_level") @db.Decimal(12, 2)
+  updatedById  String     @map("updated_by_id") @db.Uuid
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  medication   Medication @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+
+  @@id([facilityId, medicationId])
+  @@map("medication_stock_levels")
+}
+
+model MedicationBatch {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  facilityId     String          @map("facility_id") @db.Uuid
+  medicationId   String          @map("medication_id") @db.Uuid
+  batchNumber    String          @map("batch_number") @db.VarChar(60)
+  expiresOn      DateTime        @map("expires_on") @db.Date
+  quantity       Decimal         @db.Decimal(12, 2)
+  supplier       String?         @db.VarChar(160)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  facility       Facility        @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
+  medication     Medication      @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+  movements      StockMovement[]
+  dispensings    Dispensing[]
+
+  @@unique([facilityId, medicationId, batchNumber])
+  @@index([organizationId, facilityId, expiresOn])
+  @@map("medication_batches")
+}
+
+model StockMovement {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  batchId      String            @map("batch_id") @db.Uuid
+  kind         StockMovementKind
+  quantity     Decimal           @db.Decimal(12, 2)
+  balanceAfter Decimal           @map("balance_after") @db.Decimal(12, 2)
+  reason       String?           @db.VarChar(1000)
+  dispensingId String?           @map("dispensing_id") @db.Uuid
+  userId       String            @map("user_id") @db.Uuid
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  batch        MedicationBatch   @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  dispensing   Dispensing?       @relation(fields: [dispensingId], references: [id], onDelete: Restrict)
+
+  @@index([batchId, createdAt])
+  @@index([createdAt])
+  @@map("stock_movements")
+}
+
+model Prescription {
+  id              String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId      String                     @map("resident_id") @db.Uuid
+  medicationId    String                     @map("medication_id") @db.Uuid
+  prescriberId    String                     @map("prescriber_id") @db.Uuid
+  dose            Decimal                    @db.Decimal(12, 2)
+  route           MedicationRoute
+  times           String[]                   @db.VarChar(5)
+  weekdays        Int[]
+  asNeeded        Boolean                    @default(false) @map("as_needed")
+  indication      String?                    @db.VarChar(500)
+  maxPerDay       Int?                       @map("max_per_day")
+  minHoursBetween Int?                       @map("min_hours_between")
+  instructions    String?                    @db.VarChar(2000)
+  startsOn        DateTime                   @map("starts_on") @db.Date
+  endsOn          DateTime?                  @map("ends_on") @db.Date
+  reviewOn        DateTime                   @map("review_on") @db.Date
+  status          PrescriptionStatus         @default(ACTIVE)
+  statusReason    String?                    @map("status_reason") @db.VarChar(1000)
+  allergyOverride String?                    @map("allergy_override") @db.VarChar(1000)
+  replacesId      String?                    @unique @map("replaces_id") @db.Uuid
+  verifiedById    String?                    @map("verified_by_id") @db.Uuid
+  verifiedAt      DateTime?                  @map("verified_at") @db.Timestamptz(3)
+  openQuery       String?                    @map("open_query") @db.VarChar(2000)
+  queriedById     String?                    @map("queried_by_id") @db.Uuid
+  endedAt         DateTime?                  @map("ended_at") @db.Timestamptz(3)
+  version         Int                        @default(1)
+  createdAt       DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  resident        Resident                   @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  medication      Medication                 @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+  replaces        Prescription?              @relation("amendments", fields: [replacesId], references: [id], onDelete: Restrict)
+  replacedBy      Prescription?              @relation("amendments")
+  events          PrescriptionEvent[]
+  requests        DispenseRequest[]
+  dispensings     Dispensing[]
+  administrations MedicationAdministration[]
+
+  @@index([residentId, status])
+  @@index([status, reviewOn])
+  @@map("prescriptions")
+}
+
+model PrescriptionEvent {
+  id             String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  prescriptionId String                @map("prescription_id") @db.Uuid
+  kind           PrescriptionEventKind
+  note           String?               @db.VarChar(2000)
+  userId         String                @map("user_id") @db.Uuid
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  prescription   Prescription          @relation(fields: [prescriptionId], references: [id], onDelete: Restrict)
+
+  @@index([prescriptionId, createdAt])
+  @@map("prescription_events")
+}
+
+model DispenseRequest {
+  id             String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  prescriptionId String                @map("prescription_id") @db.Uuid
+  quantity       Decimal               @db.Decimal(12, 2)
+  note           String?               @db.VarChar(1000)
+  status         DispenseRequestStatus @default(OPEN)
+  requestedById  String                @map("requested_by_id") @db.Uuid
+  requestedAt    DateTime              @default(now()) @map("requested_at") @db.Timestamptz(3)
+  closedById     String?               @map("closed_by_id") @db.Uuid
+  closedAt       DateTime?             @map("closed_at") @db.Timestamptz(3)
+  closeReason    String?               @map("close_reason") @db.VarChar(1000)
+  prescription   Prescription          @relation(fields: [prescriptionId], references: [id], onDelete: Restrict)
+  dispensings    Dispensing[]
+
+  @@index([status, requestedAt])
+  @@index([prescriptionId])
+  @@map("dispense_requests")
+}
+
+model Dispensing {
+  id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  prescriptionId String             @map("prescription_id") @db.Uuid
+  batchId        String             @map("batch_id") @db.Uuid
+  requestId      String?            @map("request_id") @db.Uuid
+  quantity       Decimal            @db.Decimal(12, 2)
+  note           String?            @db.VarChar(1000)
+  dispensedById  String             @map("dispensed_by_id") @db.Uuid
+  dispensedAt    DateTime           @default(now()) @map("dispensed_at") @db.Timestamptz(3)
+  prescription   Prescription       @relation(fields: [prescriptionId], references: [id], onDelete: Restrict)
+  batch          MedicationBatch    @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  request        DispenseRequest?   @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  movements      StockMovement[]
+  returns        MedicationReturn[]
+
+  @@index([prescriptionId])
+  @@index([dispensedAt])
+  @@map("dispensings")
+}
+
+model MedicationReturn {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  dispensingId String     @map("dispensing_id") @db.Uuid
+  quantity     Decimal    @db.Decimal(12, 2)
+  restocked    Boolean
+  reason       String     @db.VarChar(1000)
+  userId       String     @map("user_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  dispensing   Dispensing @relation(fields: [dispensingId], references: [id], onDelete: Restrict)
+
+  @@index([dispensingId])
+  @@map("medication_returns")
+}
+
+model MedicationAdministration {
+  id               String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  prescriptionId   String                    @map("prescription_id") @db.Uuid
+  residentId       String                    @map("resident_id") @db.Uuid
+  scheduledDate    DateTime                  @map("scheduled_date") @db.Date
+  scheduledTime    String?                   @map("scheduled_time") @db.VarChar(5)
+  outcome          AdministrationOutcome
+  occurredAt       DateTime                  @map("occurred_at") @db.Timestamptz(3)
+  dose             Decimal?                  @db.Decimal(12, 2)
+  reason           String?                   @db.VarChar(1000)
+  escalationId     String?                   @map("escalation_id") @db.Uuid
+  correctsId       String?                   @unique @map("corrects_id") @db.Uuid
+  correctionReason String?                   @map("correction_reason") @db.VarChar(1000)
+  recordedById     String                    @map("recorded_by_id") @db.Uuid
+  recordedAt       DateTime                  @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  prescription     Prescription              @relation(fields: [prescriptionId], references: [id], onDelete: Restrict)
+  resident         Resident                  @relation(fields: [residentId], references: [id], onDelete: Restrict)
+  corrects         MedicationAdministration? @relation("administrationCorrections", fields: [correctsId], references: [id], onDelete: Restrict)
+  correctedBy      MedicationAdministration? @relation("administrationCorrections")
+
+  @@index([residentId, scheduledDate])
+  @@index([prescriptionId, scheduledDate])
+  @@map("medication_administrations")
+}
+
+model IdempotencyRecord {
+  userId      String   @map("user_id") @db.Uuid
+  key         String   @db.VarChar(80)
+  requestHash String   @map("request_hash") @db.VarChar(64)
+  response    Json
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([userId, key])
+  @@map("idempotency_records")
+}

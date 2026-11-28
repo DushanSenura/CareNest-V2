@@ -1,0 +1,18 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Security fixes for transitive dependencies. Remove once upstream requires a patched version.
+overrides:
+  # GHSA-7589-6fvf-x4pw (via the Prisma CLI)
+  effect: ^3.22.1
+
+# Only these packages may run install scripts.
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - '@swc/core'
+  - esbuild
+  - msgpackr-extract
+  - prisma
+  - sharp
+  - unrs-resolver

@@ -1,0 +1,11 @@
+{
+  "extends": "@carenest/typescript-config/node.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist",
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "isolatedModules": false
+  },
+  "include": ["src", "test", "prisma.config.ts", "vitest.config.ts", "vitest.integration.config.ts"]
+}
