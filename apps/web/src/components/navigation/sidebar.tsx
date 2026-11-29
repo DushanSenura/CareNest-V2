@@ -197,7 +197,7 @@ export function SidebarContent({
           collapsed && 'justify-center px-2',
         )}
       >
-        <CareNestMark className="h-9 w-auto shrink-0" />
+        <CareNestMark className="h-11 w-auto shrink-0" />
         {!collapsed && (
           <div className="min-w-0 leading-tight">
             <p className="text-lg font-bold">{APP.name}</p>

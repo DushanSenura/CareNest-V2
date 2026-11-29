@@ -8,9 +8,7 @@ import { PageEntrance } from './page-entrance';
 export function Brand() {
   return (
     <div className="flex items-center gap-3">
-      <span className="flex size-11 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-        <CareNestMark className="h-7 w-auto" />
-      </span>
+      <CareNestMark className="h-12 w-auto shrink-0" />
       <div>
         <p className="text-lg font-semibold">{APP.name}</p>
         <p className="text-xs text-muted-foreground">by {APP.developer}</p>

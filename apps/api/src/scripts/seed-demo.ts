@@ -10,7 +10,11 @@ import { ROLE_DETAILS, ROLES, type Role } from '@carenest/permissions';
 import { PrismaService } from '../infrastructure/database/prisma.service.js';
 import { PasswordService } from '../modules/auth/password.service.js';
 import { withApplication } from './context.js';
+import { seedBusiness } from './seed-business.js';
+import { seedDailyLife } from './seed-daily-life.js';
+import { seedFamily } from './seed-family.js';
 import { seedResidents } from './seed-residents.js';
+import { seedWorkforce } from './seed-workforce.js';
 
 const DOMAIN = 'carenest.com';
 /** Used by earlier versions of this script; such accounts are renamed, not duplicated. */
@@ -127,6 +131,48 @@ await withApplication(async (app, env) => {
       doctorId: await idOf('DOCTOR'),
       physiotherapistId: await idOf('PHYSIOTHERAPIST'),
       pharmacistId: await idOf('PHARMACIST'),
+    },
+  );
+
+  const staff = [];
+  // Employment records for everyone based at the facility, plus HR and finance.
+  for (const key of ROLES.filter((r) => r !== 'SUPER_ADMIN' && r !== 'GUEST')) {
+    staff.push({ userId: await idOf(key), jobTitle: ROLE_DETAILS[key].label });
+  }
+  await seedWorkforce(
+    prisma,
+    { organizationId: organization.id, facilityId: facility.id, branchId: branch.id },
+    {
+      hrId: await idOf('HR_MANAGER'),
+      financeId: await idOf('FINANCE_OFFICER'),
+      nurseId: await idOf('NURSE'),
+      staff,
+    },
+  );
+
+  await seedDailyLife(
+    prisma,
+    { organizationId: organization.id, facilityId: facility.id },
+    {
+      kitchenId: await idOf('KITCHEN_MANAGER'),
+      nutritionistId: await idOf('NUTRITIONIST'),
+      coordinatorId: await idOf('ACTIVITIES_COORDINATOR'),
+    },
+  );
+
+  await seedBusiness(
+    prisma,
+    { organizationId: organization.id, facilityId: facility.id },
+    { storesId: await idOf('INVENTORY_OFFICER') },
+  );
+
+  await seedFamily(
+    prisma,
+    { organizationId: organization.id, facilityId: facility.id },
+    {
+      guestId: await idOf('GUEST'),
+      adminId: await idOf('ADMIN'),
+      nurseId: await idOf('NURSE'),
     },
   );
 

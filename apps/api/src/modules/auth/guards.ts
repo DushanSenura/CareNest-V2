@@ -16,6 +16,7 @@ import {
   AUTHENTICATED_ONLY,
   IS_PUBLIC,
   REQUIRED_PERMISSIONS,
+  SIGNED_EXTERNAL,
 } from '../../common/security/decorators.js';
 import { type AuthenticatedRequest, requestMeta } from '../../common/security/principal.js';
 import { ENV, type Env } from '../../config/env.js';
@@ -35,9 +36,20 @@ const csrfRejected = () =>
 /** Every state-changing request, signed in or not, must come from the web app's own origin. */
 @Injectable()
 export class OriginGuard implements CanActivate {
-  constructor(@Inject(ENV) private readonly env: Env) {}
+  constructor(
+    @Inject(ENV) private readonly env: Env,
+    private readonly reflector: Reflector,
+  ) {}
 
   canActivate(context: ExecutionContext): boolean {
+    const targets = [context.getHandler(), context.getClass()];
+    // Only a route that is public and authenticates its caller by signature is exempt.
+    if (
+      this.reflector.getAllAndOverride<boolean>(SIGNED_EXTERNAL, targets) &&
+      this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)
+    ) {
+      return true;
+    }
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     if (SAFE_METHODS.has(request.method)) return true;
     const { origin } = request.headers;

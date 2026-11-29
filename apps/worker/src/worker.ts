@@ -3,12 +3,15 @@ import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import { createEmailProcessor, type Mailer } from './processors/email.processor.js';
+import { createPushProcessor, type PushSender } from './processors/push.processor.js';
 import { createSystemProcessor } from './processors/system.processor.js';
 
 export interface WorkerOptions {
   redisUrl: string;
   logger: Logger;
   email: { mailer: Mailer; from: string };
+  /** Absent when the installation has no push keys. */
+  push?: PushSender;
   /** Queue key prefix; tests use their own to stay isolated from a running worker. */
   prefix?: string;
   heartbeatIntervalMs?: number;
@@ -18,6 +21,7 @@ export async function startWorker({
   redisUrl,
   logger,
   email,
+  push,
   prefix = QUEUE_PREFIX,
   heartbeatIntervalMs = WORKER_HEARTBEAT.intervalMs,
 }: WorkerOptions) {
@@ -34,6 +38,11 @@ export async function startWorker({
       concurrency: 5,
     }),
   ];
+  if (push) {
+    workers.push(
+      new Worker(QUEUES.push, createPushProcessor(push), { connection, prefix, concurrency: 5 }),
+    );
+  }
   for (const worker of workers) {
     // Job data holds addresses and single-use links, so it is never logged.
     worker.on('failed', (job, error) =>

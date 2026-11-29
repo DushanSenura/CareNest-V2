@@ -90,7 +90,7 @@ function Sessions() {
 
 export default function SessionsPage() {
   return (
-    <RequireAccess anyOf={['security.monitor']}>
+    <RequireAccess anyOf={['security.monitor', 'sessions.manage']}>
       <Sessions />
     </RequireAccess>
   );

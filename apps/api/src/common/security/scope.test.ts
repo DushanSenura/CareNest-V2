@@ -22,7 +22,8 @@ describe('tenant scope', () => {
     expect(facilityScope(admin)).toEqual({ organizationId: 'o1', id: 'f1' });
     expect(branchScope(admin)).toEqual({ organizationId: 'o1', facilityId: 'f1' });
     expect(userScope(admin)).toEqual({
-      assignments: { some: { organizationId: 'o1', facilityId: 'f1' } },
+      // Roles a platform administrator added for testing do not bring them into a tenant.
+      assignments: { some: { organizationId: 'o1', facilityId: 'f1', testing: false } },
     });
   });
 

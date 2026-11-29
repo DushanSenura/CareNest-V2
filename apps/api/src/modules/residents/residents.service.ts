@@ -29,9 +29,12 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { releaseAccommodation } from '../accommodation/release.js';
 import { AuditService } from '../audit-logs/audit.service.js';
+import { releaseEngagement } from '../engagement-release.js';
+import { releaseMeals } from '../meals/release.js';
 import { releaseCare } from '../care/release.js';
 import { releaseClinical } from '../clinical/release.js';
 import { releaseMedication } from '../medication/release.js';
+import { releaseAppointments } from '../scheduling/release.js';
 import { documentCategories, ENDED, residentScope, resolvePlace, seesProfiles } from './access.js';
 import { canChangeStatus } from './lifecycle.js';
 import { assertFreePlace, fromDate, namesOf, ref, toDate } from './records.js';
@@ -360,6 +363,14 @@ export class ResidentsService {
         await releaseCare(tx, { residentId: id, on: input.effectiveOn, ended: true });
         await releaseClinical(tx, { residentId: id, on: input.effectiveOn, ended: true });
         await releaseMedication(tx, { residentId: id, ended: true, actorId: actor.userId });
+        await releaseAppointments(tx, { residentId: id, ended: true, actorId: actor.userId });
+        await releaseMeals(tx, { residentId: id, on: input.effectiveOn, ended: true });
+        await releaseEngagement(tx, {
+          residentId: id,
+          on: input.effectiveOn,
+          ended: true,
+          actorId: actor.userId,
+        });
         await releaseAccommodation(tx, {
           residentId: id,
           on: input.effectiveOn,
@@ -407,6 +418,14 @@ export class ResidentsService {
         await releaseCare(tx, { residentId: id, on: input.effectiveOn, ended: false });
         await releaseClinical(tx, { residentId: id, on: input.effectiveOn, ended: false });
         await releaseMedication(tx, { residentId: id, ended: false, actorId: actor.userId });
+        await releaseAppointments(tx, { residentId: id, ended: false, actorId: actor.userId });
+        await releaseMeals(tx, { residentId: id, on: input.effectiveOn, ended: false });
+        await releaseEngagement(tx, {
+          residentId: id,
+          on: input.effectiveOn,
+          ended: false,
+          actorId: actor.userId,
+        });
       }
       await releaseAccommodation(tx, {
         residentId: id,
@@ -457,6 +476,14 @@ export class ResidentsService {
       await releaseCare(tx, { residentId: id, on: dischargedOn, ended: true });
       await releaseClinical(tx, { residentId: id, on: dischargedOn, ended: true });
       await releaseMedication(tx, { residentId: id, ended: true, actorId: actor.userId });
+      await releaseAppointments(tx, { residentId: id, ended: true, actorId: actor.userId });
+      await releaseMeals(tx, { residentId: id, on: dischargedOn, ended: true });
+      await releaseEngagement(tx, {
+        residentId: id,
+        on: dischargedOn,
+        ended: true,
+        actorId: actor.userId,
+      });
       await tx.dischargeRecord.create({
         data: {
           ...input,

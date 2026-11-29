@@ -12,8 +12,9 @@ import { humanise } from '@/lib/format';
 export type PlaceOption = Named & { branches: Named[] };
 
 /** Facilities and branches the current role works in. */
-export function usePlaces() {
+export function usePlaces(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ['operations', 'places'],
     queryFn: ({ signal }) => getData<PlaceOption[]>('/operations/places', signal),
   });

@@ -14,6 +14,10 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
   SMTP_FROM: z.string().min(3),
+  // Without a valid key pair, push messages are not sent.
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  VAPID_SUBJECT: z.string().default('mailto:admin@carenest.local'),
 });
 
 export type WorkerConfig = z.infer<typeof schema>;
@@ -24,6 +28,14 @@ export function parseConfig(source: Record<string, string | undefined>): WorkerC
   // Variable names only; values may be secrets.
   const names = result.error.issues.map((issue) => issue.path.join('.')).join(', ');
   throw new Error(`Invalid worker configuration: ${names}`);
+}
+
+/** The key pair, when both halves have the shape of real keys. */
+export function pushKeys(config: WorkerConfig) {
+  const { VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey } = config;
+  return /^[A-Za-z0-9_-]{87}$/.test(publicKey ?? '') && /^[A-Za-z0-9_-]{43}$/.test(privateKey ?? '')
+    ? { subject: config.VAPID_SUBJECT, publicKey: publicKey!, privateKey: privateKey! }
+    : null;
 }
 
 export function loadConfig(): WorkerConfig {

@@ -120,7 +120,7 @@ function Facilities() {
       {can('branches.read') && (
         <ResourceList<BranchSummary>
           title="Branches"
-          headingLevel="h2"
+          headingLevel={can('facilities.read') ? 'h2' : 'h1'}
           path="branches"
           searchLabel="Search branches"
           filters={{ facilityId: facilityFilter }}

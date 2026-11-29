@@ -1,4 +1,8 @@
 import {
+  BadRequestException,
+  StreamableFile,
+  UploadedFile,
+  UseInterceptors,
   Body,
   Controller,
   Get,
@@ -11,7 +15,8 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import {
   assigneeQuerySchema,
   assessmentRecordSchema,
@@ -58,11 +63,19 @@ import {
   type UpdateTaskInput,
   updateTemplateSchema,
   type UpdateTemplateInput,
+  taskCheckSchema,
+  type TaskCheckInput,
+  taskChecklistSchema,
+  type TaskChecklistInput,
+  taskCommentSchema,
+  type TaskCommentInput,
 } from '@carenest/validation';
 import { CurrentPrincipal, Meta, RequirePermission } from '../../common/security/decorators.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import { ApiZodBody, ZodPipe } from '../../common/zod.js';
+import { TaskCollaborationService } from './collaboration.service.js';
 import { CareAccess } from './common.js';
+import { MAX_FILE_BYTES } from '../documents/files.js';
 import { DailyCareService } from './daily.service.js';
 import { PlansService } from './plans.service.js';
 import { TeamworkService } from './teamwork.service.js';
@@ -413,8 +426,96 @@ export class TeamworkController {
   }
 }
 
+@ApiTags('task collaboration')
+@Controller('care')
+export class CollaborationController {
+  constructor(private readonly service: TaskCollaborationService) {}
+
+  @RequirePermission('tasks.read')
+  @Get('tasks/:id')
+  detail(@Param('id', ParseUUIDPipe) id: Id, @CurrentPrincipal() actor: Principal) {
+    return this.service.detail(actor, id);
+  }
+
+  @RequirePermission('tasks.update_assigned', 'tasks.manage')
+  @Post('tasks/:id/checklist')
+  @ApiZodBody(taskChecklistSchema)
+  addItem(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(taskChecklistSchema)) body: TaskChecklistInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.addItem(actor, id, body, meta);
+  }
+
+  @RequirePermission('tasks.update_assigned', 'tasks.manage')
+  @Post('task-items/:id')
+  @HttpCode(200)
+  @ApiZodBody(taskCheckSchema)
+  check(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(taskCheckSchema)) body: TaskCheckInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.check(actor, id, body, meta);
+  }
+
+  @RequirePermission('tasks.update_assigned', 'tasks.manage')
+  @Post('tasks/:id/comments')
+  @ApiZodBody(taskCommentSchema)
+  comment(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(taskCommentSchema)) body: TaskCommentInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.comment(actor, id, body, meta);
+  }
+
+  @RequirePermission('tasks.update_assigned', 'tasks.manage')
+  @Post('tasks/:id/attachments')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 1 } }),
+  )
+  attach(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @UploadedFile() file: { originalname: string; buffer: Buffer } | undefined,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    if (!file) {
+      throw new BadRequestException({
+        code: 'FILE_REFUSED',
+        message: 'Choose a file.',
+        details: [{ path: 'file', message: 'Choose a file.' }],
+      });
+    }
+    return this.service.attach(actor, id, file, meta);
+  }
+
+  @RequirePermission('tasks.read')
+  @Get('task-attachments/:id/download')
+  async download(@Param('id', ParseUUIDPipe) id: Id, @CurrentPrincipal() actor: Principal) {
+    const file = await this.service.download(actor, id);
+    return new StreamableFile(file.stream, {
+      type: file.mimeType,
+      disposition: `attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+      length: file.sizeBytes,
+    });
+  }
+}
+
 @Module({
-  controllers: [PlansController, DailyCareController, TeamworkController],
-  providers: [CareAccess, DailyCareService, PlansService, TeamworkService],
+  controllers: [PlansController, DailyCareController, TeamworkController, CollaborationController],
+  providers: [
+    CareAccess,
+    DailyCareService,
+    PlansService,
+    TeamworkService,
+    TaskCollaborationService,
+  ],
 })
 export class CareModule {}

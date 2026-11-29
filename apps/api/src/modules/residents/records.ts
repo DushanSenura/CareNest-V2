@@ -11,7 +11,22 @@ export const fromDate = (value: Date) => value.toISOString().slice(0, 10);
 export async function nextReference(
   tx: Prisma.TransactionClient,
   organizationId: string,
-  kind: 'RES' | 'ENQ' | 'ADM' | 'INC',
+  kind:
+    | 'RES'
+    | 'ENQ'
+    | 'ADM'
+    | 'INC'
+    | 'EMP'
+    | 'VIS'
+    | 'TRP'
+    | 'PR'
+    | 'PO'
+    | 'GRN'
+    | 'MR'
+    | 'WO'
+    | 'INV'
+    | 'RCT'
+    | 'EXP',
   now = new Date(),
 ): Promise<string> {
   const year = now.getUTCFullYear();

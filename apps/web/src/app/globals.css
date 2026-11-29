@@ -40,3 +40,18 @@
 /* Short phones: shed hero content so the form appears sooner. */
 @custom-variant short (@media (max-height: 46rem) and (max-width: 56.24rem));
 @custom-variant tiny (@media (max-height: 38rem) and (max-width: 56.24rem));
+
+/* A message never blocks the control beneath it; only its close button takes clicks. */
+[data-sonner-toaster] [data-sonner-toast] {
+  pointer-events: none;
+}
+[data-sonner-toaster] [data-sonner-toast] [data-close-button] {
+  pointer-events: auto;
+}
+/* The library's coloured message text falls just short of AA contrast. */
+html [data-sonner-toaster][data-sonner-theme='light'] {
+  --success-text: hsl(140 100% 21%);
+  --error-text: hsl(360 100% 36%);
+  --warning-text: hsl(31 92% 28%);
+  --info-text: hsl(210 92% 35%);
+}

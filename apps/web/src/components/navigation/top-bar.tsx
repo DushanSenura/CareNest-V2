@@ -27,8 +27,9 @@ import { usePathname } from 'next/navigation';
 import { toast } from 'sonner';
 import { ThemeSwitcher } from '@/components/navigation/theme-switcher';
 import { useSignOut, useUser } from '@/features/auth/session';
+import { NotificationBell } from '@/features/communication/notifications';
 import { useOnline } from '@/features/auth/use-online';
-import { isWithin, pagesFor, roleLabel } from '@/features/navigation/config';
+import { isWithin, pagesFor, roleLabel, TEST_ROLES } from '@/features/navigation/config';
 import { useQuickActions } from '@/features/navigation/quick-actions';
 import { errorMessage } from '@/lib/api';
 import { useShell } from '@/stores/shell';
@@ -36,7 +37,7 @@ import { useShell } from '@/stores/shell';
 function Breadcrumbs() {
   const { user, href } = useUser();
   const pathname = usePathname();
-  const page = pagesFor(user.permissions).find((item) =>
+  const page = [...pagesFor(user.permissions), TEST_ROLES].find((item) =>
     isWithin(pathname, href(item.segment), item.segment),
   );
   return (
@@ -223,6 +224,7 @@ export function TopBar({
         </Button>
         <QuickActionsMenu />
         <ConnectionState />
+        <NotificationBell />
         <div className="hidden md:block">
           <ThemeSwitcher compact />
         </div>

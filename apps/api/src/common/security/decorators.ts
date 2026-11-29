@@ -8,6 +8,7 @@ export const REQUIRED_PERMISSIONS = 'carenest:permissions';
 export const ALLOW_PENDING_PASSWORD = 'carenest:allow-pending-password';
 export const SENSITIVE_RATE_LIMIT = 'carenest:sensitive-rate-limit';
 export const ALLOW_DURING_MAINTENANCE = 'carenest:allow-during-maintenance';
+export const SIGNED_EXTERNAL = 'carenest:signed-external';
 
 /** No session required. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
@@ -20,6 +21,11 @@ export const RequirePermission = (...permissions: [Permission, ...Permission[]])
 export const AllowPendingPasswordChange = () => SetMetadata(ALLOW_PENDING_PASSWORD, true);
 /** Account security actions stay available while the platform is in maintenance. */
 export const AllowDuringMaintenance = () => SetMetadata(ALLOW_DURING_MAINTENANCE, true);
+/**
+ * A request from another server, which sends no origin. The handler must verify its signature
+ * before doing anything with it. Never use this on a route a browser calls.
+ */
+export const SignedExternalRequest = () => SetMetadata(SIGNED_EXTERNAL, true);
 /** Applies the stricter sign-in rate limit. */
 export const SensitiveRateLimit = () => SetMetadata(SENSITIVE_RATE_LIMIT, true);
 

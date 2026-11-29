@@ -9,6 +9,7 @@ const jobSchema = z.object({
     'email-changed',
     'password-changed',
     'test-message',
+    'notification',
   ]),
   to: z.email(),
   firstName: z.string().max(80),
@@ -68,6 +69,11 @@ const templates: Record<Job['template'], (job: Job) => { subject: string; lines:
   'test-message': () => ({
     subject: `${APP.name} test message`,
     lines: ['This confirms that the platform can send email. No action is needed.'],
+  }),
+  // Deliberately says nothing about the resident or the subject.
+  notification: (job) => ({
+    subject: `You have a new ${APP.name} notification`,
+    lines: ['Sign in to read it:', requireLink(job)],
   }),
   'password-changed': () => ({
     subject: `${APP.name} password changed`,

@@ -68,7 +68,41 @@ modelled yet.
   or two users cannot duplicate a dose or a stock change.
 - Emergency alerts are polled; real-time delivery waits for the communication phase.
 
-## Deferred dependencies
+## Meals, activities and transport
 
-TanStack Table, FullCalendar, Socket.IO, Serwist, Class Transformer and the AI service
-are added by the phase that first needs them.
+- Meal warnings are computed from current records every time they matter, and a review is valid only
+  for the exact warnings the reviewer saw.
+- Visiting hours come from the facility settings; an exception needs a written reason.
+- Trip progress is recorded by people. No tracking provider is integrated.
+
+## Money and stock
+
+- The ledger is double entry. Records such as invoices keep their own state for the interface; the
+  journal is the audit trail and the source of cash and revenue figures.
+- Amounts are decimals with a currency and are never converted or summed across currencies.
+- No payment provider ships with the project. An adapter implements `PaymentProvider` and is
+  registered only after its documentation and merchant account are verified.
+
+## Communication, reports and scheduled work
+
+- Messages and counts are polled. WebSockets wait for a deployment that needs them.
+- Email goes through the existing queue; the delivery record takes the job's ID and learns the
+  outcome from queue events.
+- Scheduled announcements and reports run from a one-minute timer in the API. Each item is claimed
+  with a conditional update, so several instances do not repeat it.
+- The XLSX and PDF writers are small and local, avoiding large dependencies for plain tables.
+
+## Installable application, integrations and deployment
+
+- The service worker is a short script of our own, served per build, so that its caching rules can
+  be read and tested. Serwist is not used.
+- External services sit behind small provider interfaces with empty registries. Nothing is
+  simulated in the running application.
+- Containers: one Dockerfile with a target per service. Caddy ends HTTPS and routes `/api` to the
+  API so client addresses are correct. Migrations run as their own step before the API.
+- Releases publish images on request; nothing deploys or migrates by itself.
+
+## Dependencies not used
+
+TanStack Table, FullCalendar, Socket.IO, Serwist, Motion beyond existing transitions and Class
+Transformer were not needed.

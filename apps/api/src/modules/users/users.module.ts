@@ -23,10 +23,13 @@ import {
   type UpdateUserInput,
   userQuerySchema,
   type UserQuery,
+  addTestRoleSchema,
+  type AddTestRoleInput,
 } from '@carenest/validation';
 import { CurrentPrincipal, Meta, RequirePermission } from '../../common/security/decorators.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import { ApiZodBody, ZodPipe } from '../../common/zod.js';
+import { TestRolesService } from './test-roles.service.js';
 import { UsersService } from './users.service.js';
 
 @ApiTags('users')
@@ -157,5 +160,48 @@ export class UsersController {
   }
 }
 
-@Module({ controllers: [UsersController], providers: [UsersService] })
+/** The caller's own account only, and only where role testing is switched on. */
+@ApiTags('role testing')
+@RequirePermission('platform.monitor')
+@Controller('test-roles')
+export class TestRolesController {
+  constructor(private readonly service: TestRolesService) {}
+
+  @Get()
+  overview(@CurrentPrincipal() actor: Principal) {
+    return this.service.overview(actor);
+  }
+
+  @Post()
+  @ApiZodBody(addTestRoleSchema)
+  add(
+    @Body(new ZodPipe(addTestRoleSchema)) body: AddTestRoleInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.add(actor, body, meta);
+  }
+
+  @Post('removal')
+  @HttpCode(200)
+  removeAll(@CurrentPrincipal() actor: Principal, @Meta() meta: RequestMeta) {
+    return this.service.remove(actor, null, meta);
+  }
+
+  @Post(':id/removal')
+  @HttpCode(200)
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.remove(actor, id, meta);
+  }
+}
+
+@Module({
+  controllers: [UsersController, TestRolesController],
+  providers: [UsersService, TestRolesService],
+  exports: [UsersService],
+})
 export class UsersModule {}

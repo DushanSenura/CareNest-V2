@@ -40,6 +40,8 @@ export const CONSENT_TYPES = [
   'INFORMATION_SHARING',
   'PHOTOGRAPHY',
   'DATA_PROCESSING',
+  'HEALTH_DEVICES',
+  'TELEMEDICINE',
 ] as const;
 export const CONSENT_DECISIONS = ['GRANTED', 'REFUSED', 'WITHDRAWN'] as const;
 export const CARE_ROLES = [

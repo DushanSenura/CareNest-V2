@@ -3,11 +3,12 @@
 import type { ContextOptions, RoleAssignment } from '@carenest/types';
 import { Alert, Badge, Button, Dialog, DialogContent, SelectField } from '@carenest/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Check } from 'lucide-react';
+import { Check, Plus } from 'lucide-react';
+import Link from 'next/link';
 import { useState } from 'react';
 import { useSwitchContext, useUser } from '@/features/auth/session';
 import { errorMessage, getData } from '@/lib/api';
-import { roleLabel } from './config';
+import { roleLabel, TEST_ROLES } from './config';
 
 export const placeOf = (assignment: RoleAssignment) =>
   [
@@ -19,7 +20,7 @@ export const placeOf = (assignment: RoleAssignment) =>
 
 /** Switches between the user's own roles, and narrows the current one to a facility or branch. */
 export function ContextDialog({ onClose }: { onClose: () => void }) {
-  const { user } = useUser();
+  const { user, href } = useUser();
   const switchContext = useSwitchContext();
   const [facilityId, setFacilityId] = useState(user.context.facility?.id ?? '');
   const [branchId, setBranchId] = useState(user.context.branch?.id ?? '');
@@ -41,7 +42,17 @@ export function ContextDialog({ onClose }: { onClose: () => void }) {
       >
         <div className="grid gap-5">
           {change.error && <Alert tone="danger">{errorMessage(change.error)}</Alert>}
-          <ul className="grid gap-2" aria-label="Your roles">
+          {user.roleTesting && user.assignment.role === 'SUPER_ADMIN' && (
+            <Link
+              href={href(TEST_ROLES.segment)}
+              onClick={onClose}
+              className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-primary text-sm font-medium text-primary hover:bg-primary/10"
+            >
+              <Plus aria-hidden className="size-4" />
+              Add roles and locations
+            </Link>
+          )}
+          <ul className="grid max-h-[50dvh] gap-2 overflow-y-auto" aria-label="Your roles">
             {user.assignments.map((assignment) => {
               const active = assignment.id === user.assignment.id;
               return (

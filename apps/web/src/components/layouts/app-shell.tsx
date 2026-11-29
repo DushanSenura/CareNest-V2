@@ -12,6 +12,7 @@ import { ThemeSwitcher } from '@/components/navigation/theme-switcher';
 import { TopBar } from '@/components/navigation/top-bar';
 import { useUser } from '@/features/auth/session';
 import { bottomNavigation } from '@/features/navigation/config';
+import { OfflineBanner } from '@/features/pwa/pwa';
 import { ContextDialog } from '@/features/navigation/context-dialog';
 import { GlobalSearch } from '@/features/navigation/global-search';
 import { NoticeBanner } from '@/features/platform/notice-banner';
@@ -28,20 +29,22 @@ function BottomBar({ onMore }: { onMore: () => void }) {
       aria-label="Quick navigation"
       className="fixed inset-x-0 bottom-0 z-30 flex border-t bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden"
     >
-      {bottomNavigation(user.permissions).map(({ label, shortLabel, segment, icon: Icon }) => {
-        const active = href(segment) === pathname;
-        return (
-          <Link
-            key={segment}
-            href={href(segment)}
-            aria-current={active ? 'page' : undefined}
-            className={cn(item, active ? 'text-primary' : 'text-muted-foreground')}
-          >
-            <Icon aria-hidden className="size-5" />
-            {shortLabel ?? label}
-          </Link>
-        );
-      })}
+      {bottomNavigation(user.assignment.role, user.permissions).map(
+        ({ label, shortLabel, segment, icon: Icon }) => {
+          const active = href(segment) === pathname;
+          return (
+            <Link
+              key={segment}
+              href={href(segment)}
+              aria-current={active ? 'page' : undefined}
+              className={cn(item, active ? 'text-primary' : 'text-muted-foreground')}
+            >
+              <Icon aria-hidden className="size-5" />
+              {shortLabel ?? label}
+            </Link>
+          );
+        },
+      )}
       <button type="button" onClick={onMore} className={cn(item, 'text-muted-foreground')}>
         <Ellipsis aria-hidden className="size-5" />
         More
@@ -128,6 +131,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           tabIndex={-1}
           className="mx-auto w-full max-w-[100rem] px-4 py-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(5.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] sm:px-5 sm:py-5 lg:pb-6"
         >
+          <OfflineBanner />
           <NoticeBanner />
           <EmergencyBanner />
           <PageEntrance key={pathname}>{children}</PageEntrance>

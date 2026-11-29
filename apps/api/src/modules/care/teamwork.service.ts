@@ -25,7 +25,7 @@ import { fromDate, namesOf, toDate } from '../residents/records.js';
 import { CareAccess, named, residentName, rule } from './common.js';
 import { nowIn } from './schedule.js';
 
-const taskInclude = { resident: named } as const;
+const taskInclude = { resident: named, department: { select: { id: true, name: true } } } as const;
 type TaskRow = Prisma.CareTaskGetPayload<{ include: typeof taskInclude }>;
 
 const invalid = (path: string, message: string) =>
@@ -45,9 +45,36 @@ export class TeamworkService {
     return {
       AND: [
         placeFilter(actor),
-        actor.permissions.has('tasks.manage') ? {} : { assigneeId: actor.userId },
+        actor.permissions.has('tasks.manage')
+          ? {}
+          : {
+              OR: [
+                { assigneeId: actor.userId },
+                // A team task belongs to everyone currently employed in its department.
+                {
+                  department: {
+                    employees: { some: { userId: actor.userId, status: { not: 'OFFBOARDED' } } },
+                  },
+                },
+              ],
+            },
       ],
     };
+  }
+
+  /** One task the caller may see. */
+  async task(actor: Principal, id: string): Promise<CareTaskSummary> {
+    const row = await this.prisma.careTask.findFirst({
+      where: { AND: [{ id }, this.taskScope(actor)] },
+      include: taskInclude,
+    });
+    if (!row) throw new NotFoundException('Task not found.');
+    const [summary] = await this.present(actor, [row]);
+    return summary!;
+  }
+
+  place(id: string) {
+    return this.prisma.careTask.findUniqueOrThrow({ where: { id } });
   }
 
   async tasks(actor: Principal, query: TaskQuery) {
@@ -113,6 +140,7 @@ export class TeamworkService {
         input.assigneeId,
         input.residentId,
       );
+      await this.assertTeam(tx, at.facilityId, input.departmentId);
       const { dueOn, ...fields } = input;
       const row = await tx.careTask.create({
         data: {
@@ -122,6 +150,9 @@ export class TeamworkService {
           dueOn: toDate(dueOn),
           createdById: actor.userId,
         },
+      });
+      await tx.taskEvent.create({
+        data: { taskId: row.id, kind: 'CREATED', userId: actor.userId },
       });
       await this.access.record(actor, 'task.created', 'task', row.id, row, meta, tx);
       return { id: row.id };
@@ -144,12 +175,16 @@ export class TeamworkService {
         row.residentId,
       );
     }
+    await this.assertTeam(this.prisma, row.facilityId, fields.departmentId);
     await this.prisma.$transaction(async (tx) => {
       const updated = await tx.careTask.updateMany({
         where: { id, version, status: { in: ['OPEN', 'IN_PROGRESS'] } },
         data: { ...fields, dueOn: toDate(dueOn), version: { increment: 1 } },
       });
       if (updated.count !== 1) throw new ConflictException(versionConflict());
+      await tx.taskEvent.create({
+        data: { taskId: id, kind: 'UPDATED', userId: actor.userId },
+      });
       await this.access.record(actor, 'task.updated', 'task', id, row, meta, tx);
     });
   }
@@ -178,6 +213,9 @@ export class TeamworkService {
         },
       });
       if (updated.count !== 1) throw new ConflictException(versionConflict());
+      await tx.taskEvent.create({
+        data: { taskId: id, kind: 'STATUS_CHANGED', detail: input.status, userId: actor.userId },
+      });
       if (done && row.recurrence !== 'NONE') {
         // The next occurrence follows the due date, and is never created already late.
         const step = row.recurrence === 'DAILY' ? 1 : 7;
@@ -197,6 +235,7 @@ export class TeamworkService {
             dueTime: row.dueTime,
             recurrence: row.recurrence,
             assigneeId: row.assigneeId,
+            departmentId: row.departmentId,
             previousId: row.id,
             createdById: row.createdById,
           },
@@ -387,6 +426,21 @@ export class TeamworkService {
     }
   }
 
+  private async assertTeam(
+    db: Prisma.TransactionClient,
+    facilityId: string,
+    departmentId: string | null | undefined,
+  ) {
+    if (
+      departmentId &&
+      !(await db.department.count({
+        where: { id: departmentId, facilityId, status: 'ACTIVE' },
+      }))
+    ) {
+      throw invalid('departmentId', 'Choose a department of this facility.');
+    }
+  }
+
   private async findTask(actor: Principal, id: string) {
     const row = await this.prisma.careTask.findFirst({
       where: { AND: [{ id }, this.taskScope(actor)] },
@@ -419,6 +473,7 @@ export class TeamworkService {
         dueTime: row.dueTime,
         recurrence: row.recurrence,
         assignee: row.assigneeId ? { id: row.assigneeId, name: names(row.assigneeId) } : null,
+        department: row.department,
         status: row.status,
         overdue:
           (row.status === 'OPEN' || row.status === 'IN_PROGRESS') &&

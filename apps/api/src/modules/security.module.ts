@@ -1,11 +1,13 @@
 import { Global, Module } from '@nestjs/common';
 import { EmailQueue } from '../infrastructure/queue/email.queue.js';
+import { PushQueue } from '../infrastructure/queue/push.queue.js';
 import { AuditService } from './audit-logs/audit.service.js';
 import { CredentialService } from './auth/credential.service.js';
 import { PasswordService } from './auth/password.service.js';
 import { SessionService } from './auth/session.service.js';
 import { TokenService } from './auth/token.service.js';
 import { SettingsService } from './platform/settings.service.js';
+import { RequestCounters } from './monitoring/counters.js';
 import { RoleSyncService } from './roles/role-sync.service.js';
 import { SubscriptionLimits } from './subscriptions/limits.js';
 
@@ -14,6 +16,8 @@ const providers = [
   CredentialService,
   EmailQueue,
   PasswordService,
+  PushQueue,
+  RequestCounters,
   RoleSyncService,
   SessionService,
   SettingsService,

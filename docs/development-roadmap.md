@@ -1,63 +1,92 @@
 # Development roadmap
 
-| Phase | Scope                                         | Status                                            |
-| ----- | --------------------------------------------- | ------------------------------------------------- |
-| 1     | Project foundation                            | Verified; CI and source control open              |
-| 2     | Authentication, access control, organizations | Verified for twenty roles; approval workflow open |
-| 3     | Design system and application shell           | Verified; see open items                          |
-| 4     | Super Admin portal                            | Verified for the pages built; see open items      |
-| 5     | Admin, facility and branch management         | Verified; see open items                          |
-| 6     | Residents and admissions                      | Verified; see open items                          |
-| 7     | Rooms and beds                                | Verified; see open items                          |
-| 8     | Care plans and daily care                     | Verified; see open items                          |
-| 9     | Clinical and health                           | Verified; see open items                          |
-| 10    | Medication and pharmacy                       | Verified; see open items                          |
-| 11    | Staff, HR and payroll                         | Not started — next                                |
-| 12    | Tasks, shifts and appointments                | Not started                                       |
-| 13    | Meals, nutrition and kitchen                  | Not started                                       |
-| 14    | Activities, visitors and transportation       | Not started                                       |
-| 15    | Inventory, procurement and maintenance        | Not started                                       |
-| 16    | Finance, billing and payments                 | Not started                                       |
-| 17    | Communication and family portal               | Not started                                       |
-| 18    | Reporting, security and audit management      | Not started                                       |
-| 19    | PWA, AI and integrations                      | Not started                                       |
-| 20    | Testing, optimisation and deployment          | Not started                                       |
+| Phase | Scope                                         | Status                                                  |
+| ----- | --------------------------------------------- | ------------------------------------------------------- |
+| 1     | Project foundation                            | Verified; CI and source control open                    |
+| 2     | Authentication, access control, organizations | Verified for twenty roles; approval workflow open       |
+| 3     | Design system and application shell           | Verified; see open items                                |
+| 4     | Super Admin portal                            | Verified for the pages built; see open items            |
+| 5     | Admin, facility and branch management         | Verified; see open items                                |
+| 6     | Residents and admissions                      | Verified; see open items                                |
+| 7     | Rooms and beds                                | Verified; see open items                                |
+| 8     | Care plans and daily care                     | Verified; see open items                                |
+| 9     | Clinical and health                           | Verified; see open items                                |
+| 10    | Medication and pharmacy                       | Verified; see open items                                |
+| 11    | Staff, HR and payroll                         | Verified; see open items                                |
+| 12    | Tasks, shifts and appointments                | Verified; see open items                                |
+| 13    | Meals, nutrition and kitchen                  | Verified; see open items                                |
+| 14    | Activities, visitors and transportation       | Verified; see open items                                |
+| 15    | Inventory, procurement and maintenance        | Verified; see open items                                |
+| 16    | Finance, billing and payments                 | Verified except a live payment gateway                  |
+| 17    | Communication and family portal               | Verified except web push and live delivery              |
+| 18    | Reporting, security and audit management      | Verified; see open items                                |
+| 19    | PWA, AI and integrations                      | Verified; AI, video and payments disabled — no provider |
+| 20    | Testing, optimisation and deployment          | Built and run locally; external reviews open            |
+| 2.1   | Daily Resident Report                         | Built and run locally; clinical review open             |
 
 ## Open items carried forward
 
-| Item                                                                   | Needed by                     |
-| ---------------------------------------------------------------------- | ----------------------------- |
-| Put the project under Git and run CI                                   | now                           |
-| Super Admin dashboard mock-up                                          | whenever available            |
-| Approved CareNest logo file                                            | whenever available            |
-| Review grants of the roles not yet given portals                       | Phases 11–17                  |
-| Second-person approval of privileged role changes                      | unscheduled                   |
-| Shared data table, tabs and charts                                     | Data table: when first needed |
-| Facility selectors beyond 100 entries                                  | Phase 18                      |
-| Malware scanning of uploaded files                                     | before real data              |
-| Billing from room rates                                                | Phase 16                      |
-| Second reviewer for care plan approval                                 | decision                      |
-| Clinical review of safety rules by a qualified person                  | before real data              |
-| Interaction and cross-sensitivity checking (needs a data source)       | decision                      |
-| Alerts for overdue doses, escalations, emergencies and abnormal vitals | Phase 17                      |
-| Controlled-drug register and witnessed administration                  | decision                      |
-| Purchase requests and supplier records for pharmacy                    | Phase 15                      |
-| Barcode checking of resident and medicine                              | unscheduled                   |
-| Appointments for clinicians and therapists                             | Phase 12                      |
-| Laboratory and telemedicine integration                                | Phase 19                      |
-| Attachments on operational incidents without a resident                | Phase 18                      |
-| Offline care recording                                                 | Phase 19                      |
-| Overdue care alerts and notifications                                  | Phase 17                      |
-| Maintenance work orders for beds and rooms                             | Phase 15                      |
-| Document retention rules and previews                                  | Phase 18                      |
-| Resident profile photographs                                           | unscheduled                   |
-| Facility archival and branding, regional settings                      | Phase 18                      |
-| Platform invoices, feature flags, backup management                    | Phase 16–20                   |
-| Platform analytics and scheduled reports                               | Phase 18                      |
-| Support requests and help center                                       | Phase 17                      |
-| Resident and storage limits enforced                                   | Storage: Phase 18             |
-| Notification and message controls in the top bar                       | Phase 17                      |
-| “Install application” and help entries in the account menu             | Phase 19                      |
+| Item                                                                               | Needed by                     |
+| ---------------------------------------------------------------------------------- | ----------------------------- |
+| Commit the work and confirm the new CI passes on GitHub                            | now                           |
+| Super Admin dashboard mock-up                                                      | whenever available            |
+| Approved CareNest logo file                                                        | whenever available            |
+| Review grants of every role against local policy                                   | before real data              |
+| Second-person approval of privileged role changes                                  | unscheduled                   |
+| Shared data table, tabs and charts                                                 | Data table: when first needed |
+| Facility selectors beyond 100 entries                                              | unscheduled                   |
+| Malware scanning of uploaded files                                                 | before real data              |
+| Second reviewer for care plan approval                                             | decision                      |
+| Clinical review of safety rules by a qualified person                              | before real data              |
+| Interaction and cross-sensitivity checking (needs a data source)                   | decision                      |
+| Alerts for overdue doses, escalations, emergencies and abnormal vitals             | unscheduled                   |
+| Controlled-drug register and witnessed administration                              | decision                      |
+| Barcode checking of resident and medicine                                          | unscheduled                   |
+| Statutory payroll rules validated by a qualified person                            | before real pay               |
+| Recruitment                                                                        | unscheduled                   |
+| Appointment and shift reminders by email, push or SMS                              | unscheduled                   |
+| Live message delivery (WebSockets); messages are fetched every few seconds         | unscheduled                   |
+| Online payment by families (needs a payment gateway)                               | decision                      |
+| Report builder, further report filters and per-record reports                      | unscheduled                   |
+| Off-site copy, retention and failure alerts for backups; WAL archiving             | before real data              |
+| Receiving purchases into kitchen or medication stock                               | unscheduled                   |
+| Kitchen staff page, ingredient batch tracking                                      | unscheduled                   |
+| Food and fluid intake between meals in the nutrition record                        | decision                      |
+| Clinical review of dietary warning and activity restriction rules                  | before real data              |
+| Activity and transport notifications                                               | unscheduled                   |
+| Vehicle document files and driver self-service                                     | unscheduled                   |
+| Live vehicle location (needs a provider and consent)                               | decision                      |
+| Payment gateway: choose a provider, verify the merchant account, add its adapter   | decision                      |
+| Tax calculation on invoices, validated by a qualified person                       | before real billing           |
+| Accounting review of the ledger and export to accounting software                  | before real billing           |
+| Bank payments and bank statement import                                            | decision                      |
+| Pro-rata charges; charges drawn from therapy, meals or transport records           | decision                      |
+| Currency conversion; stock valued in more than one currency                        | decision                      |
+| Camera scanning of barcodes and QR tags; unit conversions beyond one purchase unit | unscheduled                   |
+| Attachments for supplier invoices, expenses and asset documents                    | unscheduled                   |
+| Invoice delivery to payers and payment reminders                                   | unscheduled                   |
+| External calendar synchronization                                                  | unscheduled                   |
+| Attendance devices and offline clock-in                                            | unscheduled                   |
+| Laboratory connection; a video provider and joining screen                         | decision                      |
+| AI provider, and review of its output quality and contract                         | decision                      |
+| Wearable vendor connectors; device silence notifications                           | unscheduled                   |
+| Attachments on operational incidents without a resident                            | unscheduled                   |
+| Offline care recording (needs a reviewed security and conflict design)             | decision                      |
+| Document retention rules and previews                                              | unscheduled                   |
+| Resident profile photographs                                                       | unscheduled                   |
+| Facility archival and branding, regional settings                                  | unscheduled                   |
+| Platform subscription invoices and feature flags                                   | unscheduled                   |
+| Support requests and help center                                                   | unscheduled                   |
+| Resident and storage limits enforced                                               | unscheduled                   |
+| Help entry in the account menu                                                     | unscheduled                   |
+
+| Independent security review and penetration test | before real data |
+| Testing on real iOS and Android devices, Safari, Firefox and screen readers | before real data |
+| Load testing with production-sized data and slow networks | before real data |
+| Licence | decision |
+| Clinical review of the daily report’s lists, shift hours and alert rules | before real data |
+| Wound photographs shown in the daily report | decision |
+| Marking late entries in source modules | decision |
 
 ## Phase completion
 

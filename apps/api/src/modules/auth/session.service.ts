@@ -1,12 +1,13 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { SESSION_POLICY } from '@carenest/constants';
 import { isRole, type Permission } from '@carenest/permissions';
 import { randomToken, sha256 } from '../../common/security/crypto.js';
 import type { Principal, RequestMeta, TenantScope } from '../../common/security/principal.js';
+import { ENV, type Env } from '../../config/env.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuditService } from '../audit-logs/audit.service.js';
-import { assignmentOrder, pickAssignment } from '../users/assignment.js';
+import { assignmentOrder, pickAssignment, usable } from '../users/assignment.js';
 import { TokenService } from './token.service.js';
 
 export type RevocationReason =
@@ -66,6 +67,7 @@ export class SessionService {
     private readonly prisma: PrismaService,
     private readonly tokens: TokenService,
     private readonly audit: AuditService,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   async create(
@@ -110,7 +112,10 @@ export class SessionService {
       return null;
     }
     const { user } = session;
-    const assignment = pickAssignment(user.assignments, session.assignmentId);
+    const assignment = pickAssignment(
+      usable(user.assignments, this.env.ROLE_TESTING_ENABLED),
+      session.assignmentId,
+    );
     if (user.status !== 'ACTIVE' || !assignment) return null;
     const role = assignment.roleKey;
     if (!isRole(role)) return null;
@@ -135,6 +140,36 @@ export class SessionService {
       scope: await this.narrowedScope(assignment, session),
       mustChangePassword: user.mustChangePassword,
       idleExpiresAt,
+    };
+  }
+
+  /**
+   * The authority one of a person's roles carries now, for work done on their behalf outside a
+   * request. Null when the account, the role or its place no longer allows it.
+   */
+  async standing(userId: string, assignmentId: string): Promise<Principal | null> {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, status: 'ACTIVE' },
+      include: sessionInclude.user.include,
+    });
+    const assignment =
+      user && pickAssignment(usable(user.assignments, this.env.ROLE_TESTING_ENABLED), assignmentId);
+    if (!user || assignment?.id !== assignmentId || !isRole(assignment.roleKey)) return null;
+    return {
+      userId,
+      sessionId: '',
+      assignmentId,
+      role: assignment.roleKey,
+      permissions: new Set(
+        assignment.role.permissions.map((grant) => grant.permissionKey as Permission),
+      ),
+      scope: {
+        organizationId: assignment.organizationId,
+        facilityId: assignment.facilityId,
+        branchId: assignment.branchId,
+      },
+      mustChangePassword: user.mustChangePassword,
+      idleExpiresAt: new Date(),
     };
   }
 

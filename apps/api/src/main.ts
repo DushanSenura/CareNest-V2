@@ -8,6 +8,8 @@ import { loadEnv } from './config/env.js';
 const env = loadEnv();
 const app = await NestFactory.create<NestExpressApplication>(AppModule.register(env), {
   bufferLogs: true,
+  // Payment notifications are verified against the exact bytes received.
+  rawBody: true,
 });
 configureApp(app, env);
 // Outlive the idle connections that the web server and reverse proxies keep open; otherwise a

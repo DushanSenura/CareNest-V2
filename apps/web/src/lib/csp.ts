@@ -13,6 +13,7 @@ export function contentSecurityPolicy(nonce: string, development: boolean): stri
     'style-src': ["'self'", "'unsafe-inline'"],
     'img-src': ["'self'", 'data:', 'blob:'],
     'font-src': ["'self'"],
+    'worker-src': ["'self'"],
     'connect-src': ["'self'", ...(development ? ['ws:'] : [])],
     'object-src': ["'none'"],
     'base-uri': ["'self'"],

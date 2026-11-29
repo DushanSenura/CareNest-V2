@@ -47,6 +47,7 @@ export function userScope(principal: Principal): Prisma.UserWhereInput {
         organizationId,
         ...(facilityId ? { facilityId } : {}),
         ...(branchId ? { branchId } : {}),
+        testing: false,
       },
     },
   };

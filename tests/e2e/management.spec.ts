@@ -117,6 +117,8 @@ test('Admin edits, suspends and reactivates an account', async ({ page, browser 
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`signed-in pages are accessible in ${colorScheme} mode`, async ({ page }) => {
+    // Several full accessibility scans, the first of a home page with many panels.
+    test.setTimeout(90_000);
     await page.emulateMedia({ colorScheme });
     await page.goto('/login');
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();

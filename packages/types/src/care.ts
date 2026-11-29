@@ -175,6 +175,7 @@ export interface CareTaskSummary {
   dueTime: string | null;
   recurrence: 'NONE' | 'DAILY' | 'WEEKLY';
   assignee: Named | null;
+  department: Named | null;
   status: TaskStatus;
   overdue: boolean;
   outcomeNote: string | null;

@@ -16,7 +16,22 @@ export type AuditCategory =
   | 'ADMISSION'
   | 'CLINICAL'
   | 'MEDICATION'
-  | 'INCIDENT';
+  | 'INCIDENT'
+  | 'WORKFORCE'
+  | 'PAYROLL'
+  | 'SCHEDULE'
+  | 'NUTRITION'
+  | 'KITCHEN'
+  | 'ENGAGEMENT'
+  | 'VISITOR'
+  | 'TRANSPORT'
+  | 'INVENTORY'
+  | 'PROCUREMENT'
+  | 'MAINTENANCE'
+  | 'FINANCE'
+  | 'FAMILY'
+  | 'COMMUNICATION'
+  | 'REPORT';
 
 export interface AuditEvent {
   category: AuditCategory;

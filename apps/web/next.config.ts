@@ -26,7 +26,13 @@ const config: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || '.next',
   typescript: { tsconfigPath: process.env.NEXT_DIST_DIR ? 'tsconfig.e2e.json' : 'tsconfig.json' },
   images: { formats: ['image/avif', 'image/webp'], qualities: [75, 85] },
+  // A self-contained server for container images; local builds are served by `next start`.
+  ...(process.env.NEXT_OUTPUT === 'standalone'
+    ? { output: 'standalone' as const, outputFileTracingRoot: join(process.cwd(), '../..') }
+    : {}),
   poweredByHeader: false,
+  // Changes with every build, so browsers notice a new version.
+  env: { NEXT_PUBLIC_BUILD_ID: process.env.BUILD_ID || new Date().toISOString() },
   // The floating development badge covers the sidebar footer. Errors are still reported.
   devIndicators: false,
   reactStrictMode: true,

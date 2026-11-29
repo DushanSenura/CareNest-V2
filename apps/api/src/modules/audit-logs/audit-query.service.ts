@@ -135,6 +135,8 @@ export class AuditQueryService {
       AND: [
         auditScope(actor),
         {
+          actorId: query.actorId,
+          resourceId: query.resourceId,
           category: query.category,
           outcome: query.outcome,
           severity: query.severity,

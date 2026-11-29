@@ -6,6 +6,8 @@ export const PERMISSIONS = [
   'subscriptions.manage',
   'backups.manage',
   'security.monitor',
+  'sessions.manage',
+  'access_reviews.manage',
   'platform_settings.manage',
   // Organization structure and accounts
   'facilities.read',
@@ -25,6 +27,10 @@ export const PERMISSIONS = [
   'admissions.create',
   'admissions.approve',
   'linked_resident.read',
+  'family_access.manage',
+  'family_updates.write',
+  'family_updates.publish',
+  'family_requests.handle',
   // Care
   'assessments.read',
   'assessments.create',
@@ -71,6 +77,28 @@ export const PERMISSIONS = [
   'medications.administer',
   'medication_stock.read',
   'medication_stock.manage',
+  // Telemedicine, health devices and AI assistance
+  'telemedicine.read',
+  'telemedicine.manage',
+  'telemedicine.consult',
+  'devices.read',
+  'devices.manage',
+  'ai.use',
+  // Daily Resident Reports
+  'daily_reports.read',
+  'daily_reports.read_clinical',
+  'daily_reports.create',
+  'daily_reports.add_care_entry',
+  'daily_reports.add_nursing_entry',
+  'daily_reports.add_medical_entry',
+  'daily_reports.review',
+  'daily_reports.schedule',
+  'daily_reports.request_amendment',
+  'daily_reports.amend_finalized',
+  'daily_reports.export',
+  'daily_reports.monitor',
+  'daily_reports.manage_jobs',
+  'daily_reports.grant_access',
   // Operations and workforce
   'tasks.read',
   'tasks.manage',
@@ -115,6 +143,7 @@ export const PERMISSIONS = [
   'nutrition.manage',
   'diet_requirements.read',
   'meals.read',
+  'meals.serve',
   'kitchen.manage',
   'menus.approve',
   // Engagement, visitors and transportation
@@ -147,6 +176,7 @@ export const PERMISSIONS = [
   'payroll.read',
   'payroll.prepare',
   'payroll.approve',
+  'payroll.pay',
   // Role administration
   'roles.assign',
   // Own account

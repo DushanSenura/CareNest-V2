@@ -32,6 +32,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "setup:env": "node infrastructure/scripts/create-env.mjs",
+    "setup:env:production": "node infrastructure/scripts/create-env.mjs --production",
+    "docs:reference": "turbo run build --filter=@carenest/api && node apps/api/dist/scripts/api-reference.js && node infrastructure/scripts/er-diagrams.mjs && prettier --write docs",
     "infra:up": "docker compose up -d --wait",
     "infra:down": "docker compose down",
     "db:generate": "pnpm --filter @carenest/api db:generate",
@@ -39,6 +41,9 @@
     "db:deploy": "pnpm --filter @carenest/api db:deploy",
     "db:status": "pnpm --filter @carenest/api db:status",
     "db:seed": "turbo run build --filter=@carenest/api && pnpm --filter @carenest/api db:seed",
+    "db:backup": "turbo run build --filter=@carenest/api && pnpm --filter @carenest/api db:backup",
+    "db:backup:verify": "turbo run build --filter=@carenest/api && pnpm --filter @carenest/api db:backup:verify",
+    "db:backup:objects": "turbo run build --filter=@carenest/api && pnpm --filter @carenest/api db:backup:objects",
     "admin:create": "turbo run build --filter=@carenest/api && pnpm --filter @carenest/api admin:create",
     "db:test:prepare": "node infrastructure/scripts/prepare-test-db.mjs"
   }

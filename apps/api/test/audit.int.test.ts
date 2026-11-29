@@ -24,7 +24,8 @@ describe('audit log', () => {
         audit.record({ ...event, metadata: { index, nested: ['b', 'a'] } }, null),
       ),
     );
-    const result = await audit.verifyChain(7);
+    // Several batches; the test database keeps the records of earlier runs.
+    const result = await audit.verifyChain(500);
     expect(result.brokenAt).toBeNull();
     expect(result.checked).toBeGreaterThanOrEqual(15);
   });
@@ -47,7 +48,9 @@ describe('audit log', () => {
       /append-only/,
     );
     await expect(prisma.auditLog.deleteMany()).rejects.toThrow(/append-only/);
-    await expect(prisma.$executeRaw`TRUNCATE audit_logs`).rejects.toThrow(/append-only/);
+    // Refused outright because reviews refer to it, and by the trigger when they are included.
+    await expect(prisma.$executeRaw`TRUNCATE audit_logs`).rejects.toThrow(/foreign key/);
+    await expect(prisma.$executeRaw`TRUNCATE audit_logs CASCADE`).rejects.toThrow(/append-only/);
   });
 
   it('detects tampering by someone who bypasses the triggers', async () => {

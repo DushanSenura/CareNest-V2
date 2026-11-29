@@ -202,13 +202,19 @@ describe('account management', () => {
     const nurse = await world.user('NURSE', facilityScoped(a));
     const peer = await world.user('ADMIN', orgWide(a));
 
-    for (const role of ['SUPER_ADMIN', 'ADMIN', 'GUEST']) {
+    for (const role of ['SUPER_ADMIN', 'ADMIN']) {
       const response = await admin.browser.post(
         '/users',
         account({ role, facilityId: a.facilityId }),
       );
       expect(response.body.error.code, role).toBe('ROLE_NOT_ALLOWED');
     }
+    // A family account exists only with a resident link, so it is not created here.
+    const family = await admin.browser.post(
+      '/users',
+      account({ role: 'GUEST', facilityId: a.facilityId }),
+    );
+    expect(family.body.error.code).toBe('INVALID_ASSIGNMENT');
     const promoted = await admin.browser.put(`/users/${nurse.id}/role`, {
       role: 'ADMIN',
       version: 1,

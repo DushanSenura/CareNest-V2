@@ -5,6 +5,7 @@ import { MotionConfig } from 'motion/react';
 import { ThemeProvider } from 'next-themes';
 import { type ReactNode, useState } from 'react';
 import { Toaster } from 'sonner';
+import { ServiceWorkerRegistration } from '@/features/pwa/pwa';
 
 export function AppProviders({ children, nonce }: { children: ReactNode; nonce?: string }) {
   // One cache per browser session, held in memory only: nothing sensitive is persisted.
@@ -23,6 +24,7 @@ export function AppProviders({ children, nonce }: { children: ReactNode; nonce?:
       <QueryClientProvider client={queryClient}>
         <MotionConfig reducedMotion="user" nonce={nonce}>
           {children}
+          <ServiceWorkerRegistration />
           {/* Below the header, so a message never covers the menu or account buttons. */}
           <Toaster
             position="top-center"

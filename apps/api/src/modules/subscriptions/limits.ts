@@ -18,7 +18,7 @@ export async function countUsage(tx: Prisma.TransactionClient, organizationId: s
   // One after the other: a transaction has a single connection.
   const facilities = await tx.facility.count({ where: { organizationId } });
   const users = await tx.user.count({
-    where: { status: 'ACTIVE', assignments: { some: { organizationId } } },
+    where: { status: 'ACTIVE', assignments: { some: { organizationId, testing: false } } },
   });
   const residents = await tx.resident.count({
     where: {

@@ -4,7 +4,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "env": ["API_INTERNAL_URL", "NODE_ENV"],
+      "env": ["API_INTERNAL_URL", "BUILD_ID", "NEXT_OUTPUT", "NODE_ENV"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
     },
     "db:generate": { "cache": false },

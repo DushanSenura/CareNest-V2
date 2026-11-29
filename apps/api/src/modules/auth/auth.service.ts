@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import type { CurrentUser, LoginHistoryEntry, SessionSummary } from '@carenest/types';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
+import { ENV, type Env } from '../../config/env.js';
 import type { User } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuditService } from '../audit-logs/audit.service.js';
@@ -9,6 +10,7 @@ import {
   assignmentSelect,
   isTenantOpen,
   toAssignment,
+  usable,
 } from '../users/assignment.js';
 import { CredentialService } from './credential.service.js';
 import { MfaService } from './mfa.service.js';
@@ -39,6 +41,7 @@ export class AuthService {
     private readonly credentials: CredentialService,
     private readonly mfa: MfaService,
     private readonly audit: AuditService,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   async login(
@@ -149,7 +152,10 @@ export class AuthService {
       firstName: user.firstName,
       lastName: user.lastName,
       assignment: toAssignment(active),
-      assignments: user.assignments.map(toAssignment),
+      assignments: usable(user.assignments, this.env.ROLE_TESTING_ENABLED).map(toAssignment),
+      roleTesting:
+        this.env.ROLE_TESTING_ENABLED &&
+        user.assignments.some((item) => item.roleKey === 'SUPER_ADMIN' && !item.testing),
       context: { facility, branch },
       permissions: [...principal.permissions].sort(),
       mustChangePassword: user.mustChangePassword,

@@ -113,7 +113,7 @@ export class PlatformController {
 }
 
 @ApiTags('security')
-@RequirePermission('security.monitor')
+@RequirePermission('security.monitor', 'sessions.manage')
 @Controller('security')
 export class SecurityController {
   constructor(private readonly platform: PlatformService) {}

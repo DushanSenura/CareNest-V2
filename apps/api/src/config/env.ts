@@ -36,6 +36,24 @@ const envSchema = z
     APP_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:3000'),
     /** Password of the fictional accounts created by the development seed. */
     DEMO_PASSWORD: z.string().min(12).optional(),
+    /** Public half of the web push key pair; without both halves push is unavailable. */
+    VAPID_PUBLIC_KEY: z.string().optional(),
+    VAPID_PRIVATE_KEY: z.string().optional(),
+    /**
+     * Set only once an AI provider's contract, consent, privacy and security requirements are
+     * satisfied. Until then no record about a person is ever sent to a model.
+     */
+    AI_CLINICAL_PROCESSING_APPROVED: flag.default(false),
+    /**
+     * Lets a platform administrator add roles to their own account to test them. For
+     * development and test installations; refused in production.
+     */
+    ROLE_TESTING_ENABLED: flag.default(false),
+    /** Enables `/metrics` for a monitoring system that presents this value. */
+    METRICS_TOKEN: z
+      .string()
+      .optional()
+      .transform((value) => (value && value.length >= 32 ? value : undefined)),
     /** Namespace for queues and rate-limit counters. */
     QUEUE_PREFIX: z.string().min(1).default('carenest'),
   })
@@ -56,6 +74,9 @@ const envSchema = z
       if (env[key].includes('change-me')) {
         reject(key, 'Example secret must be replaced in production');
       }
+    }
+    if (env.ROLE_TESTING_ENABLED) {
+      reject('ROLE_TESTING_ENABLED', 'Role testing must be off in production');
     }
     if (env.COOKIE_SECURE === false) {
       reject('COOKIE_SECURE', 'Cookies must be secure in production');

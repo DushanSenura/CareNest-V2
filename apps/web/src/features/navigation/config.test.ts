@@ -23,6 +23,7 @@ describe('navigation', () => {
       'Home',
       'Residents',
       'Daily care',
+      'Daily reports',
       'Care plans',
       'Tasks',
       'Shift handover',
@@ -46,6 +47,26 @@ describe('navigation', () => {
       'Assistive equipment',
       'Incidents',
       'Emergency alerts',
+      'Diet requirements',
+      'Meal orders',
+      'Menus',
+      'Meal reports',
+      'Activities',
+      'Activity reports',
+      'Trips',
+      'Calendar',
+      'Shifts',
+      'Appointments',
+      'My work',
+      'Maintenance requests',
+      'Consultations',
+      'Health devices',
+      'AI drafts',
+      'Messages',
+      'Announcements',
+      'Notifications',
+      'Family updates',
+      'Report centre',
       'My account',
     ]);
     expect(labels('KITCHEN_MANAGER')).not.toContain('Care reports');
@@ -58,10 +79,24 @@ describe('navigation', () => {
       'Admissions',
       'Enquiries',
       'Emergency alerts',
+      'Visits',
+      'Visitors',
+      'Calls',
+      'Deliveries',
+      'Trips',
+      'Calendar',
+      'Shifts',
+      'Appointments',
+      'My work',
       'Rooms & beds',
       'Reservations',
       'Occupancy',
       'Buildings & categories',
+      'Maintenance requests',
+      'Messages',
+      'Announcements',
+      'Notifications',
+      'Family requests',
       'My account',
     ]);
     expect(labels('CAREGIVER')).not.toContain('Rooms & beds');
@@ -69,8 +104,19 @@ describe('navigation', () => {
 
   it('keeps the bottom bar short', () => {
     for (const role of ROLES) {
-      expect(bottomNavigation(ROLE_PERMISSIONS[role]).length).toBeLessThanOrEqual(4);
+      const items = bottomNavigation(role, ROLE_PERMISSIONS[role]);
+      expect(items, role).toHaveLength(4);
+      expect(items[0]!.label).toBe('Home');
     }
+  });
+
+  it('puts each role’s own work on the bottom bar', () => {
+    const bar = (role: (typeof ROLES)[number]) =>
+      bottomNavigation(role, ROLE_PERMISSIONS[role]).map((item) => item.segment);
+    expect(bar('SUPER_ADMIN')).toEqual(['', 'organizations', 'users', 'reports']);
+    expect(bar('CAREGIVER')).toEqual(['', 'daily-care', 'residents', 'tasks']);
+    expect(bar('NURSE')).toEqual(['', 'residents', 'medication-schedule', 'vitals']);
+    expect(bar('GUEST')).toEqual(['', 'family', 'messages', 'requests']);
   });
 
   it('does not invent portals', () => {

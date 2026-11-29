@@ -28,6 +28,8 @@ export interface CurrentUser {
   assignment: RoleAssignment;
   /** Every role the account holds. */
   assignments: RoleAssignment[];
+  /** Whether this person may add test roles to their own account. */
+  roleTesting: boolean;
   /** The facility and branch currently in view; null means everything the role covers. */
   context: { facility: NamedRef | null; branch: NamedRef | null };
   permissions: string[];
@@ -127,4 +129,15 @@ export interface CreatedUser {
   user: UserSummary;
   /** Shown once to the creator; the account must change it at first sign-in. */
   temporaryPassword: string;
+}
+
+export interface TestRoleOverview {
+  enabled: boolean;
+  /** The caller's own test roles. */
+  items: RoleAssignment[];
+  organizations: {
+    id: string;
+    name: string;
+    facilities: { id: string; name: string; branches: NamedRef[] }[];
+  }[];
 }

@@ -44,6 +44,10 @@ export class OperationsController {
     'residents.read_directory',
     'admissions.read',
     'admission_enquiries.manage',
+    // Filtering the daily report board.
+    'daily_reports.read',
+    // Choosing where a new account works.
+    'staff.manage',
   )
   @Get('places')
   places(@CurrentPrincipal() actor: Principal) {

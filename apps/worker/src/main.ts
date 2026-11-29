@@ -1,6 +1,7 @@
 import { createTransport } from 'nodemailer';
 import { pino } from 'pino';
-import { loadConfig } from './config.js';
+import { sendNotification } from 'web-push';
+import { loadConfig, pushKeys } from './config.js';
 import { startWorker } from './worker.js';
 
 const config = loadConfig();
@@ -11,13 +12,24 @@ const mailer = createTransport({
   secure: config.SMTP_SECURE,
   auth: config.SMTP_USER ? { user: config.SMTP_USER, pass: config.SMTP_PASSWORD } : undefined,
 });
+const keys = pushKeys(config);
 const worker = await startWorker({
   redisUrl: config.REDIS_URL,
   prefix: config.QUEUE_PREFIX,
   email: { mailer, from: config.SMTP_FROM },
+  push: keys
+    ? {
+        send: (subscription, payload) =>
+          sendNotification(subscription, payload, {
+            vapidDetails: keys,
+            TTL: 3_600,
+            timeout: 10_000,
+          }),
+      }
+    : undefined,
   logger,
 });
-logger.info('Worker started');
+logger.info({ push: !!keys }, 'Worker started');
 
 let stopping = false;
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

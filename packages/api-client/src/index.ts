@@ -74,8 +74,11 @@ export function createApiClient({ baseUrl, timeoutMs = 15_000, ...options }: Api
     options.onResponse?.(response);
     const payload: unknown = await response.json().catch(() => undefined);
     if (!isApiResponse<T>(payload)) {
+      // A proxy answers in its own words when the API is stopped or restarting.
       throw new ApiError(
-        'Unexpected response from the server.',
+        response.status >= 500
+          ? 'The server is not available right now. The operation has not been confirmed.'
+          : 'Unexpected response from the server.',
         'INVALID_RESPONSE',
         response.status,
       );

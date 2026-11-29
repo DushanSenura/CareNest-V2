@@ -1,16 +1,30 @@
 /**
- * Creates a local `.env` from `.env.example` with freshly generated secrets.
+ * Creates a local `.env` from `.env.example` with freshly generated secrets, or with
+ * `--production` the deployment's `.env` from its own template.
  * Existing values are never changed; variables added to the example later are appended.
  */
-import { randomBytes } from 'node:crypto';
+import { createECDH, randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 
 const root = new URL('../../', import.meta.url);
-const target = new URL('.env', root);
+const production = process.argv.includes('--production');
+const target = new URL(production ? 'infrastructure/deploy/.env' : '.env', root);
+const template = production ? 'infrastructure/deploy/production.env.example' : '.env.example';
 const secrets = new Map();
 
-const generated = readFileSync(new URL('.env.example', root), 'utf8').replace(
+// Web push needs a matching P-256 key pair, not two unrelated random strings.
+const vapid = createECDH('prime256v1');
+vapid.generateKeys();
+secrets.set('change-me-local-vapidpublic', vapid.getPublicKey('base64url'));
+secrets.set(
+  'change-me-local-vapidprivate',
+  Buffer.concat([Buffer.alloc(32), vapid.getPrivateKey()])
+    .subarray(-32)
+    .toString('base64url'),
+);
+
+const generated = readFileSync(new URL(template, root), 'utf8').replace(
   /change-me-local-[a-z]+/g,
   (placeholder) => {
     // The same placeholder (e.g. in a connection URL) gets the same secret.

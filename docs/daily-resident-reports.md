@@ -1,0 +1,152 @@
+# Daily Resident Report (V2.1)
+
+**Status: built and tested locally. Not reviewed by clinical staff and not run with real data.**
+
+One report per resident per local calendar day, filled in by caregivers, nurses and doctors,
+saved as a draft all day, locked at midnight and amended afterwards only by authorized managers.
+
+## 1. Where information is kept
+
+The report reads existing records and stores only what nothing else records. Nothing is copied
+back into a source module.
+
+| Section         | Read from                                                    | Stored by the report                    |
+| --------------- | ------------------------------------------------------------ | --------------------------------------- |
+| Vital signs     | Vital signs                                                  | State, position, method, swelling       |
+| Personal care   | Daily care records                                           | Nothing: saved as a daily care record   |
+| Nutrition       | Meal orders (intake, fluid), daily care                      | Intake, appetite, swallowing            |
+| Hydration       | Daily care and meal fluids, diet plan target                 | Drinks, amounts, signs                  |
+| Elimination     | —                                                            | Events, Bristol type, urine features    |
+| Medication      | Prescriptions, administrations, allergies (read only)        | Observations about effects              |
+| Mobility        | Daily care, therapy sessions, fall incidents                 | Ability, aids, repositioning            |
+| Skin and wounds | Care observations                                            | Location, findings, change, dressing    |
+| Wellbeing       | Mood observations, activities                                | Reported and observed mood, orientation |
+| Sleep           | Daily care                                                   | Sleep and naps                          |
+| Symptoms        | Escalations, signed nursing, clinical and consultation notes | Symptoms, or that none were reported    |
+| Safety          | Incidents                                                    | Room and equipment checks               |
+| Handover        | Shift handover                                               | Notes for the next shift                |
+
+Report observations are rows of one table, `daily_report_entries`, with the section's fields in
+a JSON column. The fields are described once in `packages/validation` and validated strictly: an
+unknown field or value is refused. The same description draws the forms, the screen and the PDF.
+
+## 2. Lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT: caregiver or manager starts today's report
+  DRAFT --> FINALIZED: system, after local midnight
+  FINALIZED --> AMENDED: authorized amendment, with reason
+  AMENDED --> AMENDED: further amendment
+```
+
+- The day, the timezone and the deadline (the next local midnight, held in UTC) are fixed when
+  the report is created. Daylight saving days are 23 or 25 hours.
+- Every change locks the report and compares the **database** clock with the deadline. A trigger
+  refuses late entries even if application code were wrong. Locking never waits for a job.
+- A delayed job per report and a job each minute finalize ended reports inside the API process
+  (queue `daily-reports`). Both are safe to repeat. An ended draft is also finalized when opened.
+- At finalization an expected check with nothing to show becomes **Missed**. Nothing else is
+  filled in. A resident with no report is listed as missing; no report is made up.
+- Revision 1 is a stored copy of everything shown. Later changes to source records do not alter
+  it. Reports, entries, marks, revisions and amendments cannot be deleted or edited.
+- No request finalizes, unlocks or deletes a report.
+- An observation belongs to the local date on which it was made. A sleep that began the evening
+  before is recorded once, on the day it ends.
+
+## 3. Filling in
+
+- Entries are never edited. The author may replace an own entry; the earlier one stays visible.
+- While a form is typed it is saved as a **private draft on the server** after a short pause,
+  with its state shown. Nothing is kept in browser storage or by the service worker. A draft is
+  not part of the report until recorded, and is discarded at finalization.
+- A request repeated with the same key records once.
+- **Checks** come from the approved care plan and from additional checks set on the resident's
+  profile. A check counts as done when a record shows it; otherwise staff say why (declined, not
+  applicable, needs review). It is overdue two hours after its time. Completion leaves out what
+  does not apply.
+- Fluid is totalled from report entries, care records and delivered meals. A percentage appears
+  only when the resident has an individual target. Record each drink in one place.
+- Review is a separate note on a report. Neither review nor finalization is a clinical sign-off.
+
+## 4. After midnight
+
+- Super Admin (under a grant), Admin, Facility Manager and Branch Manager may amend, with a
+  reason of at least ten characters and the current version. Each amendment adds a revision and
+  records who, in what role, why and the difference.
+- Amending gives no clinical power. A clinical section changes only to carry out a **correction
+  request** from someone who records that section. Professional classifications and doses are
+  corrected in their own records.
+- A section can be taken again from its source records.
+- Caregivers, nurses and doctors ask for corrections; a manager amends or declines with an answer.
+
+## 5. Who may do what
+
+Every use is also limited by organization, facility, branch and, for caregivers, assignment.
+
+| Role             | Reads                         | Starts | Records                | Amends        | PDF |
+| ---------------- | ----------------------------- | ------ | ---------------------- | ------------- | --- |
+| Caregiver        | Assigned residents            | Yes    | Care sections          | Asks          | No  |
+| Nurse            | Facility, all sections        | No     | Care and nursing       | Asks          | Yes |
+| Doctor           | Facility, all sections        | No     | Medical                | Asks          | Yes |
+| Care Manager     | Facility, all sections        | No     | Review and checks only | No            | Yes |
+| Admin            | Organization, all sections    | Yes    | No                     | Yes           | Yes |
+| Facility Manager | Facility, care sections       | Yes    | No                     | Yes           | Yes |
+| Branch Manager   | Branch, care sections         | Yes    | No                     | Yes           | Yes |
+| Super Admin      | Totals; one resident by grant | No     | No                     | Under a grant | No  |
+| Guest and others | Nothing                       | No     | No                     | No            | No  |
+
+Facility and Branch Managers see clinical sections only as checks done or not done. Records from
+other modules also need that module's read permission.
+
+**Exceptional access.** A Super Admin names one resident by reference and writes a reason. An
+administrator of that organization approves or denies it. Approval lasts 24 hours and can be
+ended early. Each request, decision and view is audited with a warning severity.
+
+## 6. Screens and interface
+
+- **Daily reports**: the day's residents with state, progress and a start or open button;
+  filters for date, facility, state, missing, missed checks and review.
+- **Report**: identity, countdown, last saved, alerts, shift selector, sections, records and
+  forms, progress, contributors, history, corrections and amendments. Three columns on wide
+  screens, one on phones.
+- **Overview**: counts by day, facility and contributor, and the finalization jobs.
+- **Corrections**, **Exceptional access**, and a **Daily reports** tab on the resident profile
+  with a month calendar and additional checks.
+- **PDF**: A4 with embedded Latin, Sinhala and Tamil fonts, a draft watermark, revision,
+  amendment history, page numbers and a confidentiality line. It contains only what the caller
+  may see, and each export is audited.
+
+Reminders at 22:00 and 23:30 facility time tell the assigned caregivers and the report's starter
+that checks are open. They name no resident.
+
+## 7. Endpoints
+
+`/daily-reports` (list, start), `/statistics`, `/jobs`, `/jobs/recovery`,
+`/correction-requests`, `/:id`, `/:id/revisions/:number`, `/:id/entries`,
+`/:id/drafts/:category`, `/:id/marks`, `/:id/review`, `/:id/amendments`,
+`/:id/correction-requests`, `/:id/export`; `/residents/:id/daily-reports`,
+`/daily-reports-missing`, `/daily-schedule`; `/daily-schedule/:id/end`;
+`/report-access-grants`. See the [API reference](api-reference.md).
+
+## 8. Migrations
+
+Additive only: `20261129600000_daily_resident_reports` (tables, triggers,
+`care_records.assistance`), `20261129610000_daily_report_mark_deadline` (trigger correction) and
+`20261129620000_daily_entry_drafts`.
+
+## 9. Limits
+
+- A recording tool, not an emergency or clinical decision system. Escalate and report incidents
+  at once through their own modules.
+- Assessment lists, shift hours, the overdue period and alert rules need review by qualified
+  clinical staff.
+- The shift hours are fixed: morning 06:00, afternoon 12:00, evening 17:00, night 21:00.
+- Wound photographs are kept under the resident's documents and are not shown in the report.
+- Other modules still accept late entries for a short time without marking them “late”; they
+  enter a finalized report only through an amendment.
+- The directory is a responsive list, without a separate table or card switch. Role home pages
+  have no report figures; they are on the Overview page.
+- No offline recording.
+- The worker process takes no part: finalization needs the API to be running, and catches up
+  when it starts.

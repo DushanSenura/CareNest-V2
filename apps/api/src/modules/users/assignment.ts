@@ -6,6 +6,7 @@ const named = { select: { id: true, name: true, status: true } } as const;
 export const assignmentSelect = {
   id: true,
   isPrimary: true,
+  testing: true,
   roleKey: true,
   organizationId: true,
   facilityId: true,
@@ -35,6 +36,18 @@ export function isTenantOpen(assignment: TenantUnits): boolean {
   return [assignment.organization, assignment.facility, assignment.branch].every(
     (unit) => unit === null || unit.status === 'ACTIVE',
   );
+}
+
+/**
+ * The grants that count. One added for testing counts only where role testing is on, and only
+ * while the account still administers the platform.
+ */
+export function usable<T extends { testing: boolean; roleKey: string }>(
+  assignments: readonly T[],
+  testingEnabled: boolean,
+): T[] {
+  const platform = assignments.some((a) => a.roleKey === 'SUPER_ADMIN' && !a.testing);
+  return assignments.filter((a) => !a.testing || (testingEnabled && platform));
 }
 
 /**

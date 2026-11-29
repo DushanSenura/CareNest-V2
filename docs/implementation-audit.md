@@ -155,6 +155,168 @@ care can be recorded for today and the two days before.
 Doses are due from one hour before their time and overdue one hour after. Entries can be made for
 today and yesterday.
 
+## Phase 11: Staff, HR and payroll
+
+| Requirement (brief §36, §37)                                 | Finding                                                         |
+| ------------------------------------------------------------ | --------------------------------------------------------------- |
+| Directory, profiles, identifiers, contracts, departments     | Verified; employee records attach to existing accounts          |
+| Onboarding, offboarding                                      | Verified; completion suspends the account                       |
+| Qualifications, certifications, training, expiry             | Verified                                                        |
+| Reviews, staff documents                                     | Verified; files are not malware-scanned                         |
+| Attendance, leave, balances, approvals                       | Verified; entitlements are entered, none assumed                |
+| Salary structures, overtime, allowances, bonuses, deductions | Verified in decimal arithmetic                                  |
+| Tax and statutory rules                                      | Configurable and separately approved; no rates supplied         |
+| Preparation, approval, payment authorization                 | Verified: three different people, also enforced in the database |
+| Payslips, history, reports                                   | Verified; payment is recorded, not executed                     |
+| Weekly or fortnightly pay, recruitment                       | Not built                                                       |
+
+## Phase 12: Tasks, shifts and appointments
+
+| Requirement (brief §38)                                                                   | Finding                                          |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Individual, team and resident tasks; checklists, comments, files, history; list and board | Verified                                         |
+| Shift patterns, recurrence, conflicts, availability, swaps, coverage                      | Verified; overlaps also refused by the database  |
+| Appointments, rescheduling, cancellation, completion, transport need                      | Verified; transport trips added in Phase 14      |
+| Day, week, month and agenda views, filters, export                                        | Verified; built in-house instead of FullCalendar |
+| Reminders                                                                                 | In-app only                                      |
+| Calendar synchronization                                                                  | One-time `.ics` download only                    |
+
+## Phase 13: Meals, nutrition and kitchen
+
+| Requirement (brief §35)                                  | Finding                                                             |
+| -------------------------------------------------------- | ------------------------------------------------------------------- |
+| Assessments, goals, weight, diet plans and reviews       | Verified; assessments append-only, a plan in force cannot be edited |
+| Restrictions, food allergies, textures, special diets    | Verified; the kitchen sees only what serving needs                  |
+| Daily and weekly menus, recipes, ingredients, portions   | Verified; approval by someone other than the editor                 |
+| Meal orders, preparation, delivery, missed meals, intake | Verified                                                            |
+| Dietary conflict warnings with staff review              | Verified; name matching only, nothing substituted                   |
+| Kitchen stock, waste, food safety and cleaning checks    | Verified; checks are as recorded by staff                           |
+| Food and fluid intake                                    | Recorded with meals only                                            |
+| Supplier requests, kitchen staff page                    | Not built (Phase 15)                                                |
+
+## Phase 14: Activities, visitors and transportation
+
+| Requirement (brief §39–§41)                                                  | Finding                                               |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Activities, capacity, resources, staff, attendance, feedback, analytics      | Verified; resources are a description                 |
+| Preferences, consent notes, clinical restrictions                            | Verified; restrictions block enrolment                |
+| Visitor profiles, requests, approval, check-in and out, passes, restrictions | Verified; no identity documents collected             |
+| Visiting hours, history, reception dashboard, calls, deliveries              | Verified                                              |
+| Family self-booking, notifications                                           | Not built (Phase 17)                                  |
+| Requests, scheduling, assignment, trip states, history                       | Verified; double booking also refused by the database |
+| Vehicles, drivers, fuel, expenses, service and document dates                | Verified; document files are not stored               |
+| Live tracking                                                                | Not built and not simulated                           |
+
+## Phase 15: Inventory, procurement and maintenance
+
+| Requirement (brief §42, §43)                                                 | Finding                                                                  |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Catalogue, categories, SKU, barcode values, units                            | Verified; one purchase unit per item, no camera scanning                 |
+| Locations, receipts, issues, transfers, counts, adjustments, reorder levels  | Verified; ledger enforced by the database                                |
+| Batches, expiry, valuation, movement history                                 | Verified; weighted average cost, single currency assumed                 |
+| Suppliers, requests, approvals, orders, goods received, returns, performance | Verified; approver is never the author, each delivery note received once |
+| Supplier invoices and payment status                                         | Verified in finance                                                      |
+| Asset register, QR tags, warranty, transfer, retirement, history             | Verified                                                                 |
+| Requests, work orders, priority, technicians, contractors, checklists, costs | Verified                                                                 |
+| Routines, inspections, verification, room availability                       | Verified; due work is opened by a person, reminders are on the dashboard |
+
+## Phase 16: Finance, billing and payments
+
+| Requirement (brief §44, §49)                                                | Finding                                                    |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Billing profiles, charges, plans, room rates, discounts                     | Verified; whole months only, other charges entered by hand |
+| Invoices, recurring drafts, partial payments, allocation, overdue, receipts | Verified                                                   |
+| Refunds, credits, debits, write-offs                                        | Verified; a second person approves                         |
+| Expenses, supplier payments, receivable, payable                            | Verified                                                   |
+| Ledger, reconciliation, cash flow, financial reports, CSV, print            | Verified; XLSX and PDF not built                           |
+| Payroll approvals                                                           | Verified in Phase 11; payment now posts to the ledger      |
+| Manual card payments                                                        | Verified; card numbers are refused                         |
+| Hosted checkout, signed webhooks, idempotency, amount verification          | Tested with a stand-in; **no real provider connected**     |
+| Online refunds, tax                                                         | Not built                                                  |
+
+## Phase 17: Communication and family portal
+
+| Requirement (brief §14, §46–§48)                                                    | Finding                                                                  |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Family access on consent or legal authority, per kind of information, revocable     | Verified; checked on every request                                       |
+| Updates, shared documents, photographs with consent                                 | Verified; a second person publishes, health news needs a nurse or doctor |
+| Visit booking, enquiries, feedback, service requests, complaints                    | Verified                                                                 |
+| Appointments, activities, invoices and receipts for families                        | Verified                                                                 |
+| Online family payments                                                              | **Not built**: no payment gateway is connected                           |
+| Direct, group, department and family messages, files, search, unread, read receipts | Verified                                                                 |
+| Real-time messaging                                                                 | Fetched every 5 seconds while open; **no WebSockets**                    |
+| Announcements: audiences, scheduling, expiry, acknowledgement                       | Verified                                                                 |
+| In-app notifications, preferences, history, email with delivery status and retry    | Verified                                                                 |
+| Web push                                                                            | **Not built** (Phase 19)                                                 |
+
+## Phase 18: Reporting, security and audit management
+
+| Requirement (brief §49, §50)                                                          | Finding                                                                               |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Central report centre across platform, resident, care, workforce, operations, finance | Verified; fixed reports of counts and totals                                          |
+| Date and facility filters, chart, preview, print                                      | Verified; no report builder                                                           |
+| CSV, XLSX and PDF export                                                              | Verified; PDF fonts cover Latin text only                                             |
+| Saved and scheduled reports                                                           | Verified; run with the owner's current permissions                                    |
+| Audit filters, event review, read-only command view                                   | Verified                                                                              |
+| Access reviews and session administration                                             | Verified                                                                              |
+| Backup administration                                                                 | Script and read-only history verified; **no scheduling, off-site copy or encryption** |
+| Alerts to administrators on security events                                           | Not built                                                                             |
+
+## Phase 19: PWA, AI and integrations
+
+| Requirement (brief §52–§55, §62, §64)                         | Finding                                                          |
+| ------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Manifest, icons, install prompt and instructions, detection   | Verified in Chromium                                             |
+| Versioned caches, offline page, update prompt, safe caching   | Verified; online only, no synchronisation                        |
+| Web push with preferences, delivery status and retry          | Implemented; **not tested against a real push service**          |
+| Role-specific phone navigation                                | Verified                                                         |
+| AI drafts with human review                                   | Tested with a stand-in; **disabled: no provider**                |
+| Telemedicine scheduling, consent, notes, family invitation    | Verified; **no video**; follow-up is a date only                 |
+| Health devices: consent, keys, ingestion, duplicates, quality | Verified; no vendor connector; silence is flagged, not announced |
+| Integration management                                        | Status and tests only; no credential or enable screens           |
+
+## Phase 20: Testing, optimisation and deployment
+
+| Requirement (brief §69, §72–§77)                              | Finding                                              |
+| ------------------------------------------------------------- | ---------------------------------------------------- |
+| Unit, integration and browser tests for twenty roles          | Verified locally                                     |
+| Every route: session, origin, no server errors                | Verified                                             |
+| Every page: accessibility checks and 320 px layout            | Verified                                             |
+| Production containers, HTTPS proxy, migrations, health checks | See the deployment document                          |
+| Encrypted backups, file copies, restore check                 | Verified on development data                         |
+| Monitoring                                                    | Metrics endpoint; no monitoring system or alerts     |
+| CI with sharded browser tests, images, migration check        | Written; **not yet run on GitHub**                   |
+| Controlled release                                            | Manual image publishing; installation by an operator |
+| Documentation (§76)                                           | Written; no licence chosen                           |
+| Independent security, clinical and compliance review          | **Not done**                                         |
+
+## Version 2.1: Daily Resident Report
+
+| Requirement                                              | Finding                                                    |
+| -------------------------------------------------------- | ---------------------------------------------------------- |
+| One report per resident per local day, drafts all day    | Verified                                                   |
+| Locked at facility midnight, in the API and the database | Verified, including daylight saving                        |
+| Finalization, recovery, repeats                          | Verified by direct calls; the timed worker is off in tests |
+| Originals preserved; authorized, reasoned amendments     | Verified                                                   |
+| Role and scope limits; exceptional access                | Verified                                                   |
+| Autosave without browser storage                         | Verified: private server drafts                            |
+| PDF with Latin, Sinhala and Tamil text                   | Rendered and inspected                                     |
+| Nine screen sizes, accessibility                         | Verified in Edge                                           |
+| Evening reminders                                        | Verified in tests; push not tried with a real service      |
+| Clinical review                                          | **Not done**                                               |
+
+Departures: report observations use one table with strictly validated JSON fields, not one table
+per section; the finalization queue is processed by the API, which owns the database; CSS
+transitions are used instead of an animation library. Details and limits are in
+[daily resident reports](daily-resident-reports.md).
+
+## Role testing for the platform administrator
+
+Added on request: on development and test installations the Super Admin can add roles at chosen
+places to their own account and use their dashboards. This deliberately relaxes two earlier rules
+(platform roles never combine with tenant roles; no automatic access to medical records) where
+the setting is on. It is explicit, audited, refused in production and ignored elsewhere.
+
 ## Corrections made
 
 - Removed the passwordless demonstration sign-in endpoint, not only its interface.
@@ -167,6 +329,7 @@ today and yesterday.
 | Class Validator/Transformer | Zod schemas shared with the web    |
 | MinIO or S3-compatible      | SeaweedFS (S3 API)                 |
 | Vitest and Jest             | Vitest only                        |
+| FullCalendar                | Own calendar views                 |
 | Secondary text `#64748B`    | `#5B6B80`, for AA contrast         |
 | Input and status colours    | Adjusted where needed for contrast |
 
@@ -177,6 +340,7 @@ today and yesterday.
   written specification, so its likeness to the intended reference cannot be confirmed.
 - The welcome banner reuses the residence drawing made for the sign-in page; no facility artwork has
   been supplied.
-- `apps/web/src/assets/Nest Care Healthcare Logo.png` reads “Nest Care” and is not used. The
-  heart-and-home mark in the sign-in mock-up was redrawn as SVG
-  (`components/auth/login-brand.tsx`). An approved CareNest logo file should replace it.
+- The emblem of `apps/web/src/assets/Nest Care Healthcare Logo.png` is the application’s mark
+  and icon, as requested. Its lettering reads “Nest Care”, which is not the product name, so the
+  name is written in text instead. `infrastructure/scripts/brand-icons.mjs` regenerates the
+  images. A logo file lettered “CareNest” would allow the full artwork to be used.

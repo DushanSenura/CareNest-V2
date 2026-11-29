@@ -23,6 +23,7 @@ import {
   ResidentPlans,
 } from '@/features/care/resident-care';
 import { RequireAccess } from '@/features/auth/require-access';
+import { ResidentDailyReports } from '@/features/daily-reports/resident-panel';
 import { useUser } from '@/features/auth/session';
 import { useSave } from '@/features/organizations/shared';
 import { Loaded, PageTitle, Panel } from '@/features/platform/section';
@@ -32,6 +33,9 @@ import { LabsList } from '@/features/clinical/labs';
 import { RecordsList } from '@/features/clinical/records-list';
 import { CLINICAL_READ } from '@/features/clinical/shared';
 import { VitalsList } from '@/features/clinical/vitals';
+import { EngagementProfilePanel } from '@/features/engagement/activities';
+import { ResidentNutrition } from '@/features/meals/nutrition-record';
+import { InvoicesList } from '@/features/finance/billing';
 import { RaiseAlertDialog } from '@/features/incidents/emergencies';
 import { AdministrationsList } from '@/features/medication/administration';
 import { PrescriptionsList } from '@/features/medication/prescriptions';
@@ -39,6 +43,7 @@ import { IncidentsList } from '@/features/incidents/incidents';
 import { EquipmentList } from '@/features/rehab/equipment';
 import { RehabPlansList } from '@/features/rehab/plans';
 import { SessionsList } from '@/features/rehab/sessions';
+import { AppointmentsList } from '@/features/schedule/appointments';
 import { DocumentsPanel } from '@/features/residents/documents-panel';
 import { CareTeam, Consents, Contacts, Timeline } from '@/features/residents/resident-sections';
 import {
@@ -302,6 +307,11 @@ function Profile({ resident }: { resident: ResidentDetail }) {
         </div>
       ),
     },
+    (can('schedule.read') || can('appointments.manage') || can('schedule.manage')) && {
+      key: 'appointments',
+      label: 'Appointments',
+      content: <AppointmentsList resident={person} headingLevel="h2" />,
+    },
     can('vitals.read') && {
       key: 'vitals',
       label: 'Vital signs',
@@ -343,10 +353,30 @@ function Profile({ resident }: { resident: ResidentDetail }) {
       label: 'Daily care',
       content: <ResidentCareRecords {...careProps} />,
     },
+    can('daily_reports.read') && {
+      key: 'daily-reports',
+      label: 'Daily reports',
+      content: <ResidentDailyReports residentId={resident.id} closed={closed} />,
+    },
     can('assessments.read') && {
       key: 'assessments',
       label: 'Assessments',
       content: <ResidentAssessments {...careProps} />,
+    },
+    can('nutrition.read') && {
+      key: 'nutrition',
+      label: 'Nutrition',
+      content: <ResidentNutrition residentId={resident.id} />,
+    },
+    can('activities.read') && {
+      key: 'activities',
+      label: 'Activities',
+      content: <EngagementProfilePanel residentId={resident.id} />,
+    },
+    can('billing.read') && {
+      key: 'billing',
+      label: 'Billing',
+      content: <InvoicesList residentId={resident.id} />,
     },
     {
       key: 'accommodation',

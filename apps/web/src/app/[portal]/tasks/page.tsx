@@ -11,11 +11,14 @@ import {
   updateTaskSchema,
 } from '@carenest/validation';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { EntityDialog, type FieldConfig } from '@/components/forms/entity-dialog';
 import { ResourceList } from '@/components/tables/resource-list';
 import { PriorityBadge, useCareResidents } from '@/features/care/shared';
+import { TaskBoard } from '@/features/care/task-board';
+import { useScheduleOptions } from '@/features/schedule/shared';
 import { RequireAccess } from '@/features/auth/require-access';
 import { useUser } from '@/features/auth/session';
 import { useSave } from '@/features/organizations/shared';
@@ -33,6 +36,7 @@ function TaskDialog({ task, onClose }: { task: CareTaskSummary | null; onClose: 
   const save = useSave();
   const place = usePlaceFields();
   const residents = useCareResidents();
+  const options = useScheduleOptions();
   const [chosen, setChosen] = useState({ facilityId: '', residentId: '' });
   const facilityId = task?.facility.id ?? (chosen.facilityId || place.defaults.facilityId || '');
   const residentId = task?.resident?.id ?? chosen.residentId;
@@ -67,6 +71,17 @@ function TaskDialog({ task, onClose }: { task: CareTaskSummary | null; onClose: 
         label: person.name,
       })),
     },
+    {
+      name: 'departmentId',
+      label: 'Team',
+      type: 'select',
+      placeholder: 'No team',
+      options: (form) =>
+        (
+          options.data?.facilities.find((f) => f.id === (form.facilityId ?? facilityId))
+            ?.departments ?? []
+        ).map((department) => ({ value: department.id, label: department.name })),
+    },
     { name: 'description', label: 'Details', type: 'textarea' },
   ];
   const values = {
@@ -76,6 +91,7 @@ function TaskDialog({ task, onClose }: { task: CareTaskSummary | null; onClose: 
     dueTime: task?.dueTime ?? '',
     recurrence: task?.recurrence ?? 'NONE',
     assigneeId: task?.assignee?.id ?? null,
+    departmentId: task?.department?.id ?? null,
     description: task?.description ?? '',
   };
   return task ? (
@@ -127,7 +143,7 @@ function TaskDialog({ task, onClose }: { task: CareTaskSummary | null; onClose: 
 }
 
 function Tasks() {
-  const { user, can } = useUser();
+  const { can, href } = useUser();
   const save = useSave();
   const manage = can('tasks.manage');
   const [status, setStatus] = useState('OPEN');
@@ -147,113 +163,144 @@ function Tasks() {
       ),
     onError: (error) => toast.error(errorMessage(error)),
   });
+  const [board, setBoard] = useState(false);
   return (
-    <>
-      <ResourceList<CareTaskSummary>
-        title={manage ? 'Tasks' : 'My tasks'}
-        path="care/tasks"
-        searchLabel="Search tasks"
-        filters={{
-          status: status || undefined,
-          mine: who === 'mine' ? 'true' : undefined,
-          overdue: who === 'overdue' ? 'true' : undefined,
-        }}
-        filterControls={
-          <div className="grid gap-3 sm:flex">
-            <FilterSelect
-              label="Status"
-              all="All statuses"
-              value={status}
-              onChange={setStatus}
-              options={choices(TASK_STATUSES)}
-            />
-            <FilterSelect
-              label="Show"
-              all="Everything"
-              value={who}
-              onChange={setWho}
-              options={[
-                { value: 'mine', label: 'Assigned to me' },
-                { value: 'overdue', label: 'Overdue' },
-              ]}
-            />
+    <div className="grid gap-4">
+      <div role="group" aria-label="View" className="flex gap-2">
+        {[false, true].map((value) => (
+          <Button
+            key={String(value)}
+            size="sm"
+            variant={board === value ? 'primary' : 'secondary'}
+            aria-pressed={board === value}
+            onClick={() => setBoard(value)}
+          >
+            {value ? 'Board' : 'List'}
+          </Button>
+        ))}
+      </div>
+      {board ? (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-2xl font-semibold">{manage ? 'Tasks' : 'My tasks'}</h1>
+            {manage && <Button onClick={() => setEditing('new')}>New task</Button>}
           </div>
-        }
-        create={manage ? { label: 'New task', onClick: () => setEditing('new') } : undefined}
-        renderItem={(task) => {
-          const open = task.status === 'OPEN' || task.status === 'IN_PROGRESS';
-          const mayAct = manage || task.assignee?.id === user.id;
-          return (
-            <>
-              <div className="min-w-0 text-sm">
-                <p className="font-medium">{task.title}</p>
-                <p className="text-muted-foreground">
-                  {[
-                    task.resident?.name,
-                    task.facility.name,
-                    `due ${formatDay(task.dueOn)}${task.dueTime ? ` ${task.dueTime}` : ''}`,
-                    task.recurrence !== 'NONE' && `repeats ${task.recurrence.toLowerCase()}`,
-                    task.assignee ? task.assignee.name : 'not assigned',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-                {task.description && <p className="text-muted-foreground">{task.description}</p>}
-                {task.outcomeNote && <p className="text-muted-foreground">{task.outcomeNote}</p>}
-                {task.completedBy && (
-                  <p className="text-muted-foreground">Completed by {task.completedBy}</p>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {task.overdue && <Badge tone="danger">Overdue</Badge>}
-                <PriorityBadge priority={task.priority} />
-                <Badge tone={task.status === 'DONE' ? 'success' : 'neutral'}>
-                  {humanise(task.status)}
-                </Badge>
-                {open && mayAct && can('tasks.update_assigned') && task.status === 'OPEN' && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    aria-label={`Start ${task.title}`}
-                    onClick={() => start.mutate(task)}
+          <TaskBoard />
+        </>
+      ) : (
+        <ResourceList<CareTaskSummary>
+          title={manage ? 'Tasks' : 'My tasks'}
+          path="care/tasks"
+          searchLabel="Search tasks"
+          filters={{
+            status: status || undefined,
+            mine: who === 'mine' ? 'true' : undefined,
+            overdue: who === 'overdue' ? 'true' : undefined,
+          }}
+          filterControls={
+            <div className="grid gap-3 sm:flex">
+              <FilterSelect
+                label="Status"
+                all="All statuses"
+                value={status}
+                onChange={setStatus}
+                options={choices(TASK_STATUSES)}
+              />
+              <FilterSelect
+                label="Show"
+                all="Everything"
+                value={who}
+                onChange={setWho}
+                options={[
+                  { value: 'mine', label: 'Assigned to me' },
+                  { value: 'overdue', label: 'Overdue' },
+                ]}
+              />
+            </div>
+          }
+          create={manage ? { label: 'New task', onClick: () => setEditing('new') } : undefined}
+          renderItem={(task) => {
+            const open = task.status === 'OPEN' || task.status === 'IN_PROGRESS';
+            // People without management rights see only their own and their team's tasks.
+            const mayAct = manage || can('tasks.update_assigned');
+            return (
+              <>
+                <div className="min-w-0 text-sm">
+                  <Link
+                    href={`${href('tasks')}/${task.id}`}
+                    className="inline-flex min-h-11 items-center font-medium text-primary underline"
                   >
-                    Start
-                  </Button>
-                )}
-                {open && mayAct && (
-                  <Button
-                    size="sm"
-                    aria-label={`Done: ${task.title}`}
-                    onClick={() => setClosing({ task, status: 'DONE' })}
-                  >
-                    Done
-                  </Button>
-                )}
-                {open && manage && (
-                  <>
+                    {task.title}
+                  </Link>
+                  <p className="text-muted-foreground">
+                    {[
+                      task.resident?.name,
+                      task.facility.name,
+                      `due ${formatDay(task.dueOn)}${task.dueTime ? ` ${task.dueTime}` : ''}`,
+                      task.recurrence !== 'NONE' && `repeats ${task.recurrence.toLowerCase()}`,
+                      task.assignee?.name ?? (task.department ? null : 'not assigned'),
+                      task.department && `team ${task.department.name}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                  {task.description && <p className="text-muted-foreground">{task.description}</p>}
+                  {task.outcomeNote && <p className="text-muted-foreground">{task.outcomeNote}</p>}
+                  {task.completedBy && (
+                    <p className="text-muted-foreground">Completed by {task.completedBy}</p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {task.overdue && <Badge tone="danger">Overdue</Badge>}
+                  <PriorityBadge priority={task.priority} />
+                  <Badge tone={task.status === 'DONE' ? 'success' : 'neutral'}>
+                    {humanise(task.status)}
+                  </Badge>
+                  {open && mayAct && can('tasks.update_assigned') && task.status === 'OPEN' && (
                     <Button
                       variant="secondary"
                       size="sm"
-                      aria-label={`Edit ${task.title}`}
-                      onClick={() => setEditing(task)}
+                      aria-label={`Start ${task.title}`}
+                      onClick={() => start.mutate(task)}
                     >
-                      Edit
+                      Start
                     </Button>
+                  )}
+                  {open && mayAct && (
                     <Button
-                      variant="ghost"
                       size="sm"
-                      aria-label={`Cancel ${task.title}`}
-                      onClick={() => setClosing({ task, status: 'CANCELLED' })}
+                      aria-label={`Done: ${task.title}`}
+                      onClick={() => setClosing({ task, status: 'DONE' })}
                     >
-                      Cancel
+                      Done
                     </Button>
-                  </>
-                )}
-              </div>
-            </>
-          );
-        }}
-      />
+                  )}
+                  {open && manage && (
+                    <>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        aria-label={`Edit ${task.title}`}
+                        onClick={() => setEditing(task)}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Cancel ${task.title}`}
+                        onClick={() => setClosing({ task, status: 'CANCELLED' })}
+                      >
+                        Cancel
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </>
+            );
+          }}
+        />
+      )}
       {editing && (
         <TaskDialog task={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
       )}
@@ -282,7 +329,7 @@ function Tasks() {
           onClose={() => setClosing(null)}
         />
       )}
-    </>
+    </div>
   );
 }
 

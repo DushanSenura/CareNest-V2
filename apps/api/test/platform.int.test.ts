@@ -42,7 +42,8 @@ const newPlan = (limits: object = {}) => ({
 });
 
 type Method = 'get' | 'post' | 'put' | 'patch';
-const ROUTES: [Method, string, Permission][] = [
+/** A route with several permissions admits any one of them. */
+const ROUTES: [Method, string, Permission | Permission[]][] = [
   ['get', '/platform/overview', 'platform.monitor'],
   ['get', '/platform/health', 'platform.monitor'],
   ['post', '/platform/jobs/email/1/retry', 'platform.monitor'],
@@ -50,8 +51,8 @@ const ROUTES: [Method, string, Permission][] = [
   ['post', '/platform/integrations/storage/test', 'platform_settings.manage'],
   ['get', '/platform/settings', 'platform_settings.manage'],
   ['put', '/platform/settings/maintenance', 'platform_settings.manage'],
-  ['get', '/security/sessions', 'security.monitor'],
-  ['post', `/security/sessions/${id}/revoke`, 'security.monitor'],
+  ['get', '/security/sessions', ['security.monitor', 'sessions.manage']],
+  ['post', `/security/sessions/${id}/revoke`, ['security.monitor', 'sessions.manage']],
   ['get', '/audit-logs', 'audit_logs.read'],
   ['post', '/audit-logs/export', 'audit_logs.read'],
   ['get', '/audit-logs/verify', 'security.monitor'],
@@ -76,7 +77,7 @@ describe('platform authorization', () => {
     const { browser } = await world.signedIn(role, scope);
     for (const [method, path, permission] of ROUTES) {
       const response = await browser.send(method, path);
-      if (hasPermission(role, permission)) {
+      if ([permission].flat().some((p) => hasPermission(role, p))) {
         expect(response.status, `${method} ${path}`).not.toBe(403);
       } else {
         expect(response.body.error?.code, `${method} ${path}`).toBe('FORBIDDEN');
@@ -108,7 +109,12 @@ describe('platform monitoring', () => {
     );
     expect(states.Database).toBe('up');
     expect(health.databaseBytes).toBeGreaterThan(0);
-    expect(health.queues.map((q: { name: string }) => q.name).sort()).toEqual(['email', 'system']);
+    expect(health.queues.map((q: { name: string }) => q.name).sort()).toEqual([
+      'daily-reports',
+      'email',
+      'push',
+      'system',
+    ]);
   });
 
   it('never claims an unbuilt integration works', async () => {

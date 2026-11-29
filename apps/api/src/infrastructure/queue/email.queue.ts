@@ -19,9 +19,10 @@ export class EmailQueue implements OnModuleDestroy {
   }
 
   /** Never fails the caller: an unavailable queue is logged and the user can request again. */
-  async send(job: EmailJob): Promise<void> {
+  async send(job: EmailJob, jobId?: string): Promise<void> {
     try {
       await this.queue.add(job.template, job, {
+        jobId,
         attempts: 5,
         backoff: { type: 'exponential', delay: 5_000 },
         // Payloads can contain single-use links, so they are not retained.

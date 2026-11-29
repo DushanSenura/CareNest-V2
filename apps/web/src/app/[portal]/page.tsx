@@ -21,11 +21,20 @@ import { useUser } from '@/features/auth/session';
 import { roleLabel } from '@/features/navigation/config';
 import { placeOf } from '@/features/navigation/context-dialog';
 import { CarePanels } from '@/features/care/care-panels';
+import { FamilyPanel } from '@/features/family/portal';
 import { ClinicalPanels, RehabPanels } from '@/features/clinical/clinical-panels';
 import { MedicationPanels } from '@/features/medication/medication-panels';
 import { PlatformDashboard } from '@/features/platform/dashboard';
 import { OperationsPanels, useOperationsSummary } from '@/features/residents/operations-panels';
 import { useQuickActions } from '@/features/navigation/quick-actions';
+import {
+  ActivityPanel,
+  MealPanels,
+  ReceptionPanel,
+  TransportPanel,
+} from '@/features/engagement/panels';
+import { FinancePanels, InventoryPanel, MaintenancePanel } from '@/features/finance/panels';
+import { RemindersPanel, WorkforcePanels } from '@/features/schedule/work-panels';
 import { api, errorMessage, getData } from '@/lib/api';
 import { formatDateTime, humanise } from '@/lib/format';
 
@@ -181,6 +190,7 @@ export default function PortalHomePage() {
         <PlatformDashboard />
       ) : (
         <>
+          {can('linked_resident.read') && <FamilyPanel />}
           {statistics.length > 0 && (
             <section
               aria-label="Overview"
@@ -192,12 +202,31 @@ export default function PortalHomePage() {
             </section>
           )}
 
+          {(can('staff.read') || can('payroll.read') || can('leave.approve')) && (
+            <WorkforcePanels />
+          )}
+          {can('shifts.read_own') && <RemindersPanel />}
           {can('vitals.read') && <ClinicalPanels />}
           {(can('medications.read') || can('medication_stock.read')) && <MedicationPanels />}
           {can('rehabilitation.manage') && <RehabPanels />}
 
           {(can('care_plans.read') || can('daily_care.read') || can('tasks.read')) && (
             <CarePanels />
+          )}
+          {(can('meals.read') || can('kitchen.manage')) && <MealPanels />}
+          {(can('visitors.read') || can('activities.read') || can('transportation.read')) && (
+            <div className="grid items-start gap-4 lg:grid-cols-2">
+              {can('visitors.read') && <ReceptionPanel />}
+              {can('activities.read') && <ActivityPanel />}
+              {can('transportation.read') && <TransportPanel />}
+            </div>
+          )}
+          {can('billing.read') && <FinancePanels />}
+          {(can('inventory.manage') || can('maintenance.manage')) && (
+            <div className="grid items-start gap-4 lg:grid-cols-2">
+              {can('inventory.manage') && <InventoryPanel />}
+              {can('maintenance.manage') && <MaintenancePanel />}
+            </div>
           )}
           {summary.data && <OperationsPanels data={summary.data} />}
 

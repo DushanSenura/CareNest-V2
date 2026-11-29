@@ -79,7 +79,7 @@ export function ResourceList<T extends { id: string }>({
   const Heading = headingLevel;
 
   return (
-    <section className="grid gap-4">
+    <section className="grid grid-cols-1 gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Heading
           className={headingLevel === 'h1' ? 'text-2xl font-semibold' : 'text-lg font-semibold'}

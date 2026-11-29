@@ -237,7 +237,7 @@ test('an Admin reads their own audit trail but no platform pages', async ({ page
   await expect(page.getByRole('heading', { level: 1, name: 'Audit logs' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Verify integrity' })).toHaveCount(0);
-  for (const path of ['platform-settings', 'system-health', 'subscriptions', 'sessions']) {
+  for (const path of ['platform-settings', 'system-health', 'subscriptions', 'backups']) {
     await page.goto(`/admin/${path}`);
     await expect(page.getByText('You do not have access to this page')).toBeVisible();
   }

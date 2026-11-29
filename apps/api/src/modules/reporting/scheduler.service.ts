@@ -1,0 +1,55 @@
+/**
+ * Work that falls due by the clock: scheduled announcements and scheduled reports. Both claim
+ * their item before acting, so several API instances can run this safely.
+ */
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+} from '@nestjs/common';
+import { ENV, type Env } from '../../config/env.js';
+import { AnnouncementsService } from '../messaging/announcements.service.js';
+import { ReportsService } from './reports.service.js';
+
+const EVERY_MS = 60_000;
+
+@Injectable()
+export class SchedulerService implements OnApplicationBootstrap, OnApplicationShutdown {
+  private readonly logger = new Logger(SchedulerService.name);
+  private timer: NodeJS.Timeout | undefined;
+  private running = false;
+
+  constructor(
+    @Inject(ENV) private readonly env: Env,
+    private readonly announcements: AnnouncementsService,
+    private readonly reports: ReportsService,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    // Tests call the due work directly.
+    if (this.env.NODE_ENV === 'test') return;
+    this.timer = setInterval(() => void this.tick(), EVERY_MS);
+    this.timer.unref();
+  }
+
+  onApplicationShutdown(): void {
+    clearInterval(this.timer);
+  }
+
+  async tick(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      await this.announcements.dispatchDue();
+      await this.reports.runDue();
+    } catch (error) {
+      this.logger.error(
+        `Scheduled work failed: ${error instanceof Error ? error.name : 'unknown'}`,
+      );
+    } finally {
+      this.running = false;
+    }
+  }
+}

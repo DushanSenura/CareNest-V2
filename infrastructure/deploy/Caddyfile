@@ -1,0 +1,22 @@
+# HTTPS is obtained and renewed automatically for a public host name. For `localhost` Caddy uses
+# a certificate from its own local authority.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+	# Monitoring reads these from inside the server's network only.
+	handle /api/v1/metrics {
+		respond 404
+	}
+	# Straight to the API, so that it sees each client's own address for rate limiting. Caddy
+	# discards any X-Forwarded-For a client sends.
+	handle /api/* {
+		request_body {
+			max_size 12MB
+		}
+		reverse_proxy api:4000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

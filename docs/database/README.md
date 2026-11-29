@@ -102,6 +102,39 @@ erDiagram
 - `idempotency_records` stores the result of critical medication requests per user and key. It is
   not yet pruned.
 
+- Attendance entries are corrected by new rows; one may be open per employee. Contracts, salaries,
+  approved rule figures, shared reviews, task comments and history cannot be rewritten.
+- Exclusion constraints cover shifts per person, appointments per resident, leave per employee and
+  live pay runs per organization, currency and period.
+- Pay lines are writable only while their run is a draft.
+
+- One diet plan in force and one draft per resident; one live meal order per resident, day and
+  meal. A plan's content is fixed once it leaves draft.
+- A deferred constraint trigger keeps each kitchen stock quantity equal to its movements.
+- Assessments, diet reviews, kitchen movements, waste, safety checks, vehicle logs and trip events
+  are append-only; diet plans, restrictions, visits and trips are never deleted.
+- Exclusion constraints stop a vehicle or driver being on two assigned or running trips at once.
+
+- A deferred trigger keeps each inventory lot equal to its movements. One open count per
+  location; a purchase request has at most one live order.
+- Every journal entry has lines summing to zero. Allocations and refunds cannot exceed a payment,
+  allocations cannot exceed an invoice, and each issued invoice's balance must match its records.
+- One live recurring invoice per resident and month; a payment reference is recorded once per
+  method; a supplier invoice number once per supplier.
+- Movements, receipts, asset and work history, costs, ledger entries, allocations, supplier
+  payments, reconciliations and webhook events are append-only.
+
+- One active family link per person and resident, legal authority needs a note, a family update
+  is never published by its author and is fixed once it leaves draft.
+- Messages, family replies, report runs and security acknowledgements are append-only; access
+  review decisions cannot be changed.
+
+- Consultations need consent before they wait or start, never overlap for a clinician, and are
+  fixed once closed. AI output is never rewritten. Device readings and events are append-only.
+- A security acknowledgement refers to its audit record.
+
+Entity relationship diagrams: [diagrams.md](diagrams.md).
+
 ## Conventions
 
 - UUID primary keys; `timestamptz` columns stored in UTC.
@@ -120,7 +153,7 @@ erDiagram
 - Migrations are committed and never edited after release.
 - Never run `prisma migrate reset` or `db push` against shared or production data.
 - Rules Prisma cannot express (checks, partial indexes) are added to the migration SQL and tested.
-- Back up before deploying. Backup and restore procedures are Phase 20.
+- Back up before deploying; see [backup and recovery](../backup-and-recovery.md).
 
 ## Migrating data from the original CareNest
 

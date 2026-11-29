@@ -1,10 +1,11 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import type { ContextOptions } from '@carenest/types';
 import type { SwitchContextInput } from '@carenest/validation';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
+import { ENV, type Env } from '../../config/env.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuditService } from '../audit-logs/audit.service.js';
-import { assignmentSelect, isTenantOpen } from '../users/assignment.js';
+import { assignmentSelect, isTenantOpen, usable } from '../users/assignment.js';
 
 /** One refusal for unknown, foreign and unavailable choices. */
 const unavailable = () =>
@@ -19,6 +20,7 @@ export class ContextService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   /** Facilities and branches the active role may narrow to, regardless of the current choice. */
@@ -91,10 +93,13 @@ export class ContextService {
 
   /** Only the caller's own, currently usable assignments. */
   private async own(principal: Principal, assignmentId: string) {
-    const assignment = await this.prisma.userRole.findFirst({
-      where: { id: assignmentId, userId: principal.userId },
+    const held = await this.prisma.userRole.findMany({
+      where: { userId: principal.userId },
       select: assignmentSelect,
     });
+    const assignment = usable(held, this.env.ROLE_TESTING_ENABLED).find(
+      (row) => row.id === assignmentId,
+    );
     if (!assignment || !isTenantOpen(assignment)) throw unavailable();
     return assignment;
   }

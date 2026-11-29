@@ -12,13 +12,13 @@ const none: readonly Role[] = [];
 
 /**
  * Which account roles each role may create and modify. This stops privilege escalation: nobody
- * outside the platform team can create administrators. Guest accounts need a resident link and
- * become creatable with the resident module.
+ * outside the platform team can create administrators. Administrators manage family accounts,
+ * which are only created together with a resident link.
  */
 export const MANAGEABLE_ROLES: Record<Role, readonly Role[]> = {
   ...(Object.fromEntries(ROLES.map((role) => [role, none])) as Record<Role, readonly Role[]>),
   SUPER_ADMIN: ['SUPER_ADMIN', 'ADMIN'],
-  ADMIN: TENANT_ROLES,
+  ADMIN: [...TENANT_ROLES, 'GUEST'],
   HR_MANAGER: HR_GRANTABLE,
 };
 

@@ -47,7 +47,8 @@ const userSelect = {
   mfaEnabledAt: true,
   lastLoginAt: true,
   version: true,
-  assignments: { select: assignmentSelect, orderBy: assignmentOrder },
+  // Test roles are managed by their owner and give nobody else a say over the account.
+  assignments: { where: { testing: false }, select: assignmentSelect, orderBy: assignmentOrder },
 } satisfies Prisma.UserSelect;
 
 type SelectedUser = Prisma.UserGetPayload<{ select: typeof userSelect }>;
@@ -92,6 +93,7 @@ export class UsersService {
       roleKey: query.role,
       organizationId: query.organizationId,
       facilityId: query.facilityId,
+      testing: false,
     };
     const where: Prisma.UserWhereInput = {
       // Filters can only narrow the caller's scope, never widen it.
@@ -404,6 +406,10 @@ export class UsersService {
         code: 'ROLE_NOT_ALLOWED',
         message: 'You cannot grant this role.',
       });
+    }
+    if (role === 'GUEST') {
+      // A family account without a verified resident link would have no basis.
+      throw invalidAssignment('Family accounts are created from family access.');
     }
     if (role === 'SUPER_ADMIN') {
       if (input.organizationId || input.facilityId || input.branchId) {

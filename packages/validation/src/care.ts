@@ -230,6 +230,8 @@ const taskFields = {
   dueTime: optionalTime,
   recurrence: z.enum(TASK_RECURRENCES),
   assigneeId: optionalId,
+  /** A team task, shared by the members of a department. */
+  departmentId: optionalId,
 };
 export const createTaskSchema = z.strictObject({
   facilityId: z.uuid('Choose a facility'),

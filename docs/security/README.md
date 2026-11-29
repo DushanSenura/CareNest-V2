@@ -119,6 +119,119 @@
 - Responders see alerts for their place; others see only what they raised or were assigned to.
   Emergency contacts are shown to responders while an alert is open.
 
+## Workforce and payroll
+
+- Directory roles see names, post and place. Contracts, identity numbers and checklists need staff
+  management; documents, reviews, salaries and leave each need their own permission.
+- Nobody changes their own employment status, pay, attendance correction or leave decision.
+- A pay run needs three different people to prepare, approve and authorize payment; a database
+  check enforces this. Lines change only while a run is a draft.
+- CareNest holds no tax or contribution rates. Rules need approval by someone other than the
+  proposer. **Payment authorization moves no money.**
+- Salary figures are never written to audit records. Payslip views and exports are audited.
+
+## Schedules
+
+- Database exclusion constraints refuse overlapping shifts for a person and overlapping
+  appointments for a resident.
+- Appointment notes follow resident record access. Calendar exports carry only the kind, time and
+  facility of the person's own events.
+- Reminders appear only inside CareNest. Nothing is emailed or pushed.
+
+## Meals and nutrition
+
+- Kitchen roles see name, room, diet instructions and non-medication allergies, not resident
+  records. Caregivers see only assigned residents.
+- Warnings compare recorded names. **No warning is not evidence that a meal is safe.** A warned
+  meal cannot be prepared or delivered until a nurse or nutritionist records why it is acceptable,
+  and a changed diet or allergy voids that review.
+
+## Activities, visitors and transport
+
+- Only clinical roles add or lift activity restrictions.
+- Visitor records hold a name, optional phone and relationship; no identity numbers.
+- The desk can add a visiting restriction but cannot lift one.
+- People who may only request transport see their own requests and residents they look after.
+- No vehicle location is collected.
+
+## Inventory and maintenance
+
+- Stock changes only with a movement; adjustments, opening stock and posting counts need
+  `inventory.adjust`.
+- Requests, orders and completed work are approved or verified by someone else, also enforced in
+  the database.
+- Staff without maintenance access see only their own reports. A QR tag encodes the asset tag only.
+
+## Finance
+
+- Finance roles see a billed resident's name and reference, not care records.
+- Every money event writes a balanced, append-only ledger entry in the same transaction. Issued
+  invoices cannot be rewritten; balances are checked by the database.
+- Credits, refunds, supplier invoices and expenses need a second person.
+- Payments require an idempotency key. References, notes and payer names that pass as a card number
+  are refused and not echoed back. **CareNest never moves money.**
+- `POST /payment-notifications/:provider` is the only route that skips the origin check. It is
+  public, answers 404 unless that provider is registered, and acts only after the provider's
+  adapter verifies the signature over the raw bytes. Events are processed once, amounts must match,
+  and a browser returning from checkout changes nothing.
+
+## Families
+
+- A family account exists only with a resident link, resting on recorded consent to information
+  sharing or a stated legal authority. Consent, scope, residency and revocation are applied on
+  every request; an unlinked resident answers as if absent.
+- The portal returns only published updates, explicitly shared documents and the kinds of
+  information the link allows. Clinical records are never exposed. Photographs also need
+  photograph consent. Health updates are published by a nurse or doctor, never by their author.
+- A new account's temporary password is shown once to the administrator and must be replaced.
+- Views, downloads, sharing and revocation are audited.
+
+## Messages and notifications
+
+- Membership is checked on every request; families can write only to the care team, and only while
+  their link is in force. Messages cannot be edited or deleted.
+- Notification titles and emails are general and name no resident.
+- Announcements reach family accounts only when addressed to them.
+
+## Reports and security administration
+
+- Reports are fixed queries returning counts and totals within the caller's tenant and scope.
+  No query text, column or SQL is accepted from the client. Exports are audited; spreadsheet
+  formulas are neutralised.
+- Scheduled reports run with the authority their owner holds at that moment, and files are only
+  downloadable by an owner who could still produce them.
+- The audit terminal accepts a fixed list of commands that become audit log queries.
+- Organization administrators see and end only the sessions of accounts whose every role they
+  manage. In access reviews nobody decides their own access.
+- Backups are written by an operator's script, never from the application. Backup files contain
+  all data, are **not encrypted**, and must be protected and moved off the server.
+
+## Installed application and push
+
+- The service worker stores only the application's own public files and an offline page.
+- Push subscriptions end with the sign-in; payloads name nobody; the server posts only to known
+  push services.
+
+## Consultations, devices and AI
+
+- Consultations need recorded consent; only the clinician starts and writes them; closed ones
+  cannot change.
+- A device authenticates with a random key stored only as a hash. Consent, assignment and
+  residency are checked on every delivery. Readings are append-only and separate from clinical
+  records.
+- AI processing of anything about a person needs an explicit server setting. See [AI](../ai.md).
+
+## Role testing
+
+`ROLE_TESTING_ENABLED` lets a platform administrator grant their own account tenant roles,
+**including clinical access**, to try them. Production start-up refuses it. Such grants are marked,
+ignored wherever the setting is off, audited as critical, and excluded from account management,
+plan limits and access reviews. Keep it off on any installation holding real data.
+
+## Monitoring
+
+`/metrics` is off without a token, returns counts only and is blocked at the proxy.
+
 ## Documents
 
 - Stored in a private bucket under random keys; downloaded only through the API, as attachments.
@@ -129,17 +242,16 @@
 
 ## Known gaps
 
-| Item                                                                                       | Planned                    |
-| ------------------------------------------------------------------------------------------ | -------------------------- |
-| Behind the Next.js server alone, all clients share one rate-limit address (see below)      | Phase 20                   |
-| Verification of email addresses is requested but not required to sign in                   | decision                   |
-| Parallel password guesses can slightly exceed the lockout threshold before it applies      | review                     |
-| Second-person approval of privileged role changes                                          | not yet                    |
-| Resident-level access rules and guest links                                                | Guest links: Phase 17      |
-| File validation, malware quarantine, signed URLs                                           | Scanning: before real data |
-| Audit viewer, security event monitoring                                                    | Viewer done; alerting 18   |
-| Exceptional, audited platform support access                                               | not designed               |
-| HTTPS, reverse proxy, restricted database roles, encryption at rest, backups, key rotation | Phase 20                   |
+| Item                                                                                  | Planned                    |
+| ------------------------------------------------------------------------------------- | -------------------------- |
+| Behind the Next.js server alone, all clients share one rate-limit address (see below) | Use the deployment proxy   |
+| Verification of email addresses is requested but not required to sign in              | decision                   |
+| Parallel password guesses can slightly exceed the lockout threshold before it applies | review                     |
+| Second-person approval of privileged role changes                                     | not yet                    |
+| File validation, malware quarantine, signed URLs                                      | Scanning: before real data |
+| Automatic alerting on security events                                                 | not yet                    |
+| Exceptional, audited platform support access                                          | not designed               |
+| Restricted database roles, encryption at rest, key rotation, web application firewall | before real data           |
 
 ## Production cautions
 

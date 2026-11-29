@@ -2,7 +2,7 @@
 
 import { Skeleton } from '@carenest/ui';
 import { useParams, usePathname, useRouter } from 'next/navigation';
-import { type ReactNode, Suspense, useEffect } from 'react';
+import { type ReactNode, Suspense, useEffect, useRef } from 'react';
 import { useUser } from '@/features/auth/session';
 import { roleOfPortal } from '@/features/navigation/config';
 
@@ -19,8 +19,21 @@ export function PortalGate({ children }: { children: ReactNode }) {
   const own = href();
   const elsewhere = !!requested && own !== `/${portal}`;
 
+  // The role changed while this page was open, rather than someone following another role's link.
+  const previous = useRef(own);
+  const switched = useRef(false);
+
   useEffect(() => {
-    if (elsewhere) router.replace(`${own}${pathname.slice(portal.length + 1)}`);
+    if (previous.current !== own) {
+      previous.current = own;
+      switched.current = true;
+    }
+    if (!elsewhere) {
+      switched.current = false;
+      return;
+    }
+    // A new role starts at its own dashboard.
+    router.replace(switched.current ? own : `${own}${pathname.slice(portal.length + 1)}`);
   }, [elsewhere, own, pathname, portal, router]);
 
   if (elsewhere) return <Skeleton className="h-64" />;

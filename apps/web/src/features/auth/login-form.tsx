@@ -43,7 +43,7 @@ function OfflineNotice() {
 }
 
 const submitClasses =
-  'h-13 w-full rounded-xl bg-brand-solid text-base font-semibold text-white hover:bg-brand-deep hover:shadow-lg pointer-coarse:h-13 [&_svg]:size-5';
+  'h-13 w-full rounded-xl bg-brand-solid text-base font-semibold text-white hover:bg-brand-deep hover:shadow-lg hover:brightness-100 pointer-coarse:h-13 [&_svg]:size-5';
 
 export function LoginForm() {
   const signedIn = useSignedIn();

@@ -11,7 +11,13 @@ export type ResidentStatus =
   | 'ARCHIVED';
 export type Gender = 'FEMALE' | 'MALE' | 'OTHER' | 'UNDISCLOSED';
 export type ConsentType =
-  'CARE' | 'MEDICAL_TREATMENT' | 'INFORMATION_SHARING' | 'PHOTOGRAPHY' | 'DATA_PROCESSING';
+  | 'CARE'
+  | 'MEDICAL_TREATMENT'
+  | 'INFORMATION_SHARING'
+  | 'PHOTOGRAPHY'
+  | 'DATA_PROCESSING'
+  | 'HEALTH_DEVICES'
+  | 'TELEMEDICINE';
 export type ConsentDecision = 'GRANTED' | 'REFUSED' | 'WITHDRAWN';
 export type CareRole =
   'PRIMARY_CAREGIVER' | 'CAREGIVER' | 'NURSE' | 'DOCTOR' | 'CARE_MANAGER' | 'THERAPIST';

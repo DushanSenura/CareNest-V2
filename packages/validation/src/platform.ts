@@ -77,6 +77,8 @@ export const updateSettingSchema = z
 
 export const auditQuerySchema = paginationQuerySchema.extend({
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
+  actorId: z.uuid().optional(),
+  resourceId: z.string().trim().min(1).max(100).optional(),
   category: z
     .enum([
       'AUTH',
@@ -89,6 +91,21 @@ export const auditQuerySchema = paginationQuerySchema.extend({
       'CLINICAL',
       'MEDICATION',
       'INCIDENT',
+      'WORKFORCE',
+      'PAYROLL',
+      'SCHEDULE',
+      'NUTRITION',
+      'KITCHEN',
+      'ENGAGEMENT',
+      'VISITOR',
+      'TRANSPORT',
+      'INVENTORY',
+      'PROCUREMENT',
+      'MAINTENANCE',
+      'FINANCE',
+      'FAMILY',
+      'COMMUNICATION',
+      'REPORT',
     ])
     .optional(),
   outcome: z.enum(['SUCCESS', 'FAILURE', 'DENIED']).optional(),
@@ -104,3 +121,12 @@ export type UpdatePlanInput = z.infer<typeof updatePlanSchema>;
 export type AssignSubscriptionInput = z.infer<typeof assignSubscriptionSchema>;
 export type UpdateSettingInput = z.infer<typeof updateSettingSchema>;
 export type AuditQuery = z.infer<typeof auditQuerySchema>;
+
+/** A role the platform administrator adds to their own account in order to test it. */
+export const addTestRoleSchema = z.strictObject({
+  role: z.string('Choose a role').min(1, 'Choose a role').max(32),
+  organizationId: z.uuid('Choose an organization'),
+  facilityId: z.union([z.literal('').transform(() => null), z.uuid()]).nullish(),
+  branchId: z.union([z.literal('').transform(() => null), z.uuid()]).nullish(),
+});
+export type AddTestRoleInput = z.output<typeof addTestRoleSchema>;

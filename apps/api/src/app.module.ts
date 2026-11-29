@@ -16,10 +16,30 @@ import { AdmissionsModule } from './modules/admissions/admissions.module.js';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module.js';
 import { CareModule } from './modules/care/care.module.js';
 import { ClinicalModule } from './modules/clinical/clinical.module.js';
+import { HrModule } from './modules/hr/hr.module.js';
 import { IncidentsModule } from './modules/incidents/incidents.module.js';
+import { PayrollModule } from './modules/payroll/payroll.module.js';
+import { SchedulingModule } from './modules/scheduling/scheduling.module.js';
+import { ActivitiesModule } from './modules/activities/activities.module.js';
+import { AiModule } from './modules/ai/ai.module.js';
+import { DailyReportsModule } from './modules/daily-reports/daily-reports.module.js';
+import { DevicesModule } from './modules/devices/devices.module.js';
+import { TelemedicineModule } from './modules/telemedicine/telemedicine.module.js';
+import { FinanceModule } from './modules/finance/finance.module.js';
+import { InventoryModule } from './modules/inventory/inventory.module.js';
+import { MaintenanceModule } from './modules/maintenance/maintenance.module.js';
+import { MealsModule } from './modules/meals/meals.module.js';
+import { TransportModule } from './modules/transport/transport.module.js';
+import { VisitorsModule } from './modules/visitors/visitors.module.js';
 import { MedicationModule } from './modules/medication/medication.module.js';
+import { MetricsModule } from './modules/monitoring/metrics.module.js';
 import { RehabModule } from './modules/rehab/rehab.module.js';
 import { DocumentsModule } from './modules/documents/documents.module.js';
+import { FamilyModule } from './modules/family/family.module.js';
+import { MessagingModule } from './modules/messaging/messaging.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { ReportingModule } from './modules/reporting/reporting.module.js';
+import { SecurityAdminModule } from './modules/security-admin/security-admin.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { AuthGuard, OriginGuard, PermissionsGuard } from './modules/auth/guards.js';
 import { HealthModule } from './modules/health/health.module.js';
@@ -76,6 +96,7 @@ export class AppModule {
           }),
         }),
         SecurityModule,
+        NotificationsModule,
         HealthModule,
         AuthModule,
         OrganizationsModule,
@@ -87,13 +108,32 @@ export class AppModule {
         AdmissionsModule,
         AccommodationModule,
         CareModule,
+        DailyReportsModule,
         ClinicalModule,
         RehabModule,
         IncidentsModule,
         MedicationModule,
+        HrModule,
+        PayrollModule,
+        SchedulingModule,
+        InventoryModule,
+        MaintenanceModule,
+        FinanceModule,
+        MealsModule,
+        ActivitiesModule,
+        VisitorsModule,
+        TransportModule,
         DocumentsModule,
         PlatformModule,
         SubscriptionsModule,
+        MessagingModule,
+        FamilyModule,
+        ReportingModule,
+        SecurityAdminModule,
+        TelemedicineModule,
+        DevicesModule,
+        AiModule,
+        MetricsModule,
       ],
       providers: [
         // Guards run in this order.

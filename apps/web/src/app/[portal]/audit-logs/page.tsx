@@ -6,10 +6,13 @@ import { useMutation } from '@tanstack/react-query';
 import { Download, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { Tabs } from '@/components/navigation/tabs';
 import { ResourceList } from '@/components/tables/resource-list';
 import { RequireAccess } from '@/features/auth/require-access';
 import { useUser } from '@/features/auth/session';
 import { roleLabel } from '@/features/navigation/config';
+import { PageTitle } from '@/features/platform/section';
+import { AuditTerminal } from '@/features/reporting/audit-terminal';
 import { errorMessage, getData, send } from '@/lib/api';
 import { downloadText } from '@/lib/download';
 import { formatDateTime, humanise } from '@/lib/format';
@@ -26,6 +29,21 @@ const FILTERS = {
     'CLINICAL',
     'MEDICATION',
     'INCIDENT',
+    'WORKFORCE',
+    'PAYROLL',
+    'SCHEDULE',
+    'NUTRITION',
+    'KITCHEN',
+    'ENGAGEMENT',
+    'VISITOR',
+    'TRANSPORT',
+    'INVENTORY',
+    'PROCUREMENT',
+    'MAINTENANCE',
+    'FINANCE',
+    'FAMILY',
+    'COMMUNICATION',
+    'REPORT',
   ],
   outcome: ['SUCCESS', 'FAILURE', 'DENIED'],
   severity: ['INFO', 'WARNING', 'CRITICAL'],
@@ -117,7 +135,8 @@ function AuditLogs() {
         </Alert>
       )}
       <ResourceList<AuditEntry>
-        title="Audit logs"
+        title="Audit events"
+        headingLevel="h2"
         path="audit-logs"
         searchLabel="Search actions"
         filters={filters}
@@ -182,7 +201,16 @@ function AuditLogs() {
 export default function AuditLogsPage() {
   return (
     <RequireAccess anyOf={['audit_logs.read']}>
-      <AuditLogs />
+      <div className="grid gap-4">
+        <PageTitle title="Audit logs" />
+        <Tabs
+          label="Audit views"
+          tabs={[
+            { key: 'table', label: 'Table', content: <AuditLogs /> },
+            { key: 'terminal', label: 'Terminal', content: <AuditTerminal /> },
+          ]}
+        />
+      </div>
     </RequireAccess>
   );
 }

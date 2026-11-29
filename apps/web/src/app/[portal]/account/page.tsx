@@ -1,5 +1,6 @@
 'use client';
 
+import { ApplicationSettings } from '@/features/pwa/pwa';
 import { Alert, Button, Card, CardContent, CardHeader, CardTitle } from '@carenest/ui';
 import { useMutation } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -58,6 +59,7 @@ export default function AccountPage() {
           </div>
         </Alert>
       )}
+      <ApplicationSettings />
       <Section title="Profile">
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
           {details.map(([label, value]) => (

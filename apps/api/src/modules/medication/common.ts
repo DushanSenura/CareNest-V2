@@ -1,12 +1,11 @@
 /** Access, idempotency, the stock ledger and presentation shared by the medication services. */
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type { PrescriptionEntry } from '@carenest/types';
-import { createHash } from 'node:crypto';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { StockMovementKind } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
-import { canonicalJson } from '../audit-logs/audit.service.js';
+import { runOnce } from '../../common/idempotency.js';
 import { CareAccess, named, residentName, rule } from '../care/common.js';
 import { nowIn } from '../care/schedule.js';
 import { allergyWarnings } from '../clinical/allergy-warnings.js';
@@ -53,8 +52,6 @@ export const courseOf = (row: PrescriptionRow): Course => {
   };
 };
 
-const KEY = /^[A-Za-z0-9-]{8,80}$/;
-
 @Injectable()
 export class MedicationAccess {
   constructor(
@@ -67,46 +64,15 @@ export class MedicationAccess {
     return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`carenest.${key}`}))`;
   }
 
-  /**
-   * Runs a critical operation at most once per caller and key. A repeat of the same request returns
-   * the first result; the same key with different content is refused.
-   */
-  async once<T extends Prisma.InputJsonObject>(
+  /** Runs a critical operation at most once per caller and key. */
+  once<T extends Prisma.InputJsonObject>(
     actor: Principal,
     key: string | undefined,
     operation: string,
     body: unknown,
     work: (tx: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
-    if (!key || !KEY.test(key)) {
-      throw new BadRequestException({
-        code: 'IDEMPOTENCY_KEY_REQUIRED',
-        message: 'Send an Idempotency-Key header for this operation.',
-      });
-    }
-    const requestHash = createHash('sha256')
-      .update(canonicalJson({ operation, body }))
-      .digest('hex');
-    return this.prisma.$transaction(async (tx) => {
-      await this.lock(tx, `idempotency.${actor.userId}.${key}`);
-      const earlier = await tx.idempotencyRecord.findUnique({
-        where: { userId_key: { userId: actor.userId, key } },
-      });
-      if (earlier) {
-        if (earlier.requestHash !== requestHash) {
-          throw new ConflictException({
-            code: 'IDEMPOTENCY_MISMATCH',
-            message: 'This request key was already used for something else.',
-          });
-        }
-        return earlier.response as T;
-      }
-      const response = await work(tx);
-      await tx.idempotencyRecord.create({
-        data: { userId: actor.userId, key, requestHash, response },
-      });
-      return response;
-    });
+    return runOnce(this.prisma, actor.userId, key, operation, body, work);
   }
 
   /** Changes a batch balance and writes the matching movement. Stock never goes below zero. */

@@ -1,14 +1,16 @@
+# Nothing local, secret or generated goes into an image.
 **/node_modules
 **/dist
-**/.next
-**/.next-e2e
+**/.next*
 **/.turbo
 **/coverage
-.env
-.env.*
-!.env.example
-.git
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+apps/api/src/generated
 infrastructure/backups
-
-# Contains passwords of local test accounts
 docs/test-accounts.md
+playwright-report
+test-results
+.git
+.claude

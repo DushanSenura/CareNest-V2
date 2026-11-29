@@ -15,7 +15,13 @@ export const API_BASE_PATH = `/${API_PREFIX}/v${API_VERSION}`;
 /** Header that correlates one request across the web app, API, logs and (later) audit records. */
 export const REQUEST_ID_HEADER = 'x-request-id';
 
-export const QUEUES = { system: 'system', email: 'email' } as const;
+export const QUEUES = {
+  system: 'system',
+  email: 'email',
+  push: 'push',
+  /** Processed by the API, which owns the database. */
+  dailyReports: 'daily-reports',
+} as const;
 
 export const QUEUE_PREFIX = 'carenest';
 
@@ -25,7 +31,8 @@ export type EmailTemplate =
   | 'account-locked'
   | 'email-changed'
   | 'password-changed'
-  | 'test-message';
+  | 'test-message'
+  | 'notification';
 
 /** Payload of a job on the email queue. */
 export interface EmailJob {
@@ -34,6 +41,15 @@ export interface EmailJob {
   firstName: string;
   /** Contains a single-use token for reset and verification messages. */
   link?: string;
+}
+
+/** Payload of a job on the push queue. The message itself says nothing but that one waits. */
+export interface PushJob {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  /** A path of the web app to open. */
+  path: string;
 }
 
 export const AUTH_COOKIES = {

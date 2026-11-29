@@ -85,9 +85,48 @@ export function useSave() {
     );
     // Clinical and safety lists are keyed by their paths, so they are matched by prefix.
     const predicate = ({ queryKey }: { queryKey: readonly unknown[] }) =>
-      ['clinical', 'rehab', 'incidents', 'emergencies', 'medication'].includes(
-        String(queryKey[0]).split('/')[0]!,
-      );
+      [
+        'clinical',
+        'rehab',
+        'incidents',
+        'emergencies',
+        'medication',
+        'hr',
+        'me',
+        'payroll',
+        'schedule',
+        'appointments',
+        'calendar',
+        'reminders',
+        'nutrition',
+        'meals',
+        'kitchen',
+        'activities',
+        'visits',
+        'visitors',
+        'reception',
+        'transport',
+        'inventory',
+        'procurement',
+        'assets',
+        'maintenance',
+        'finance',
+        'family',
+        'family-access',
+        'family-requests',
+        'conversations',
+        'announcements',
+        'notifications',
+        'reports',
+        'security',
+        'access-reviews',
+        'consultations',
+        'devices',
+        'ai',
+        'test-roles',
+        'daily-reports',
+        'report-access-grants',
+      ].includes(String(queryKey[0]).split('/')[0]!);
     await queryClient.cancelQueries({ predicate });
     await queryClient.invalidateQueries({ predicate });
     return result;

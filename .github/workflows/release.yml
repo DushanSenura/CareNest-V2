@@ -1,0 +1,43 @@
+# Publishes images when a person asks for it. Nothing is deployed and no database is touched:
+# an operator installs a release by following docs/deployment.md.
+#
+# Protect the `production` environment in the repository settings with required reviewers, so that
+# publishing waits for approval.
+name: Release images
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag, for example 2.0.0'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: production
+    env:
+      # Passed through the environment so that it is never interpreted as shell text.
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version
+        run: '[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]'
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build and publish
+        run: |
+          registry="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for target in api worker web migrate backup; do
+            docker build -f infrastructure/deploy/Dockerfile --target "$target" \
+              --build-arg "BUILD_ID=$VERSION" -t "$registry/$target:$VERSION" .
+            docker push "$registry/$target:$VERSION"
+          done

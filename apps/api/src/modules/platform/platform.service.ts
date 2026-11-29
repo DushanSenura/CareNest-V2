@@ -6,6 +6,7 @@ import {
   type OnModuleDestroy,
 } from '@nestjs/common';
 import { APP, QUEUES, WORKER_HEARTBEAT } from '@carenest/constants';
+import { MANAGEABLE_ROLES } from '@carenest/permissions';
 import type {
   ActiveSession,
   IntegrationStatus,
@@ -32,16 +33,35 @@ import { HealthService } from '../health/health.service.js';
 const GROWTH_MONTHS = 12;
 const EXPIRY_NOTICE_DAYS = 30;
 
-/** Integrations the brief names that have no implementation yet, with the phase that adds each. */
-const PLANNED: [key: string, name: string, category: string, phase: number][] = [
-  ['payments', 'Payment gateway', 'Finance', 16],
-  ['calendar', 'Calendar providers', 'Scheduling', 12],
-  ['sms', 'SMS provider', 'Communication', 17],
-  ['web-push', 'Web push', 'Communication', 19],
-  ['wearables', 'Wearable devices', 'Health', 19],
-  ['telemedicine', 'Video consultations', 'Health', 19],
-  ['ai', 'AI provider', 'Assistance', 19],
-  ['webhooks', 'Webhooks', 'Platform', 19],
+/** Integrations the brief names for which nothing is connected, and what exists instead. */
+const UNCONNECTED: [key: string, name: string, category: string, detail: string][] = [
+  [
+    'payments',
+    'Payment gateway',
+    'Finance',
+    'No provider adapter is installed. Payments are recorded by hand.',
+  ],
+  ['calendar', 'Calendar providers', 'Scheduling', 'Not built. Calendars can be exported.'],
+  ['sms', 'SMS provider', 'Communication', 'Not built.'],
+  [
+    'wearables',
+    'Wearable devices',
+    'Health',
+    'No vendor connector. Registered devices can send readings to the ingestion API.',
+  ],
+  [
+    'telemedicine',
+    'Video consultations',
+    'Health',
+    'No video provider. Consultations can be scheduled and documented.',
+  ],
+  [
+    'ai',
+    'AI provider',
+    'Assistance',
+    'No provider adapter is installed, so no drafts can be requested.',
+  ],
+  ['webhooks', 'Webhooks', 'Platform', 'Not built.'],
 ];
 
 export function lastMonths(count: number, now = new Date()): string[] {
@@ -65,7 +85,7 @@ export class PlatformService implements OnModuleDestroy {
     private readonly audit: AuditService,
     private readonly auditQueries: AuditQueryService,
     private readonly sessions: SessionService,
-    @Inject(ENV) env: Env,
+    @Inject(ENV) private readonly env: Env,
   ) {
     this.queues = Object.values(QUEUES).map(
       (name) => new Queue(name, { connection: redis.client, prefix: env.QUEUE_PREFIX }),
@@ -110,7 +130,11 @@ export class PlatformService implements OnModuleDestroy {
         where: { assignments: { some: { roleKey: { notIn: ['SUPER_ADMIN', 'GUEST'] } } } },
       }),
       db.user.count({ where: { lockedUntil: { gt: now } } }),
-      db.userRole.groupBy({ by: ['roleKey'], _count: { _all: true } }),
+      db.userRole.groupBy({
+        by: ['roleKey'],
+        where: { testing: false },
+        _count: { _all: true },
+      }),
       db.subscriptionPlan.findMany({
         orderBy: { name: 'asc' },
         select: {
@@ -276,12 +300,29 @@ export class PlatformService implements OnModuleDestroy {
         up('Background worker') && up('Cache and job queue'),
         'Sent by the background worker using the SMTP_* environment variables. “Operational” means the worker is running; send a test to confirm delivery.',
       ),
-      ...PLANNED.map(([key, name, category, phase]): IntegrationStatus => ({
+      this.env.VAPID_PUBLIC_KEY && this.env.VAPID_PRIVATE_KEY
+        ? live(
+            'web-push',
+            'Web push',
+            'Communication',
+            up('Background worker') && up('Cache and job queue'),
+            'Keys are configured and the background worker sends the messages. “Operational” means the worker is running; delivery depends on each browser’s push service.',
+            false,
+          )
+        : {
+            key: 'web-push',
+            name: 'Web push',
+            category: 'Communication',
+            state: 'NOT_AVAILABLE' as const,
+            detail: 'No key pair. Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY.',
+            testable: false,
+          },
+      ...UNCONNECTED.map(([key, name, category, detail]): IntegrationStatus => ({
         key,
         name,
         category,
         state: 'NOT_AVAILABLE',
-        detail: `Not built yet (Phase ${phase}).`,
+        detail,
         testable: false,
       })),
     ];
@@ -308,18 +349,21 @@ export class PlatformService implements OnModuleDestroy {
 
   async listSessions(actor: Principal, query: PaginationQuery): Promise<Page<ActiveSession>> {
     const where: Prisma.UserSessionWhereInput = {
-      ...this.activeSession(new Date()),
-      ...(query.search
-        ? {
-            user: {
-              OR: [
-                { email: contains(query.search) },
-                { firstName: contains(query.search) },
-                { lastName: contains(query.search) },
-              ],
-            },
-          }
-        : {}),
+      AND: [
+        this.activeSession(new Date()),
+        this.sessionScope(actor),
+        query.search
+          ? {
+              user: {
+                OR: [
+                  { email: contains(query.search) },
+                  { firstName: contains(query.search) },
+                  { lastName: contains(query.search) },
+                ],
+              },
+            }
+          : {},
+      ],
     };
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.userSession.findMany({
@@ -369,11 +413,29 @@ export class PlatformService implements OnModuleDestroy {
       });
     }
     await this.prisma.$transaction(async (tx) => {
-      if ((await this.sessions.revoke({ id }, 'revoked_by_admin', tx)) !== 1) {
+      const within = { AND: [{ id }, this.sessionScope(actor)] };
+      if ((await this.sessions.revoke(within, 'revoked_by_admin', tx)) !== 1) {
         throw new NotFoundException('Active session not found.');
       }
       await this.record(actor, 'security.session_revoked', 'session', id, meta, tx);
     });
+  }
+
+  /**
+   * The platform sees every session. An organization administrator sees only people whose every
+   * role they manage, inside their own place.
+   */
+  private sessionScope(actor: Principal): Prisma.UserSessionWhereInput {
+    const { organizationId, facilityId, branchId } = actor.scope;
+    if (actor.permissions.has('security.monitor') && !organizationId) return {};
+    if (!organizationId) return { id: { in: [] } };
+    const manageable: Prisma.UserRoleWhereInput = {
+      organizationId,
+      facilityId: facilityId ?? undefined,
+      branchId: branchId ?? undefined,
+      roleKey: { in: [...MANAGEABLE_ROLES[actor.role]] },
+    };
+    return { user: { assignments: { some: manageable, every: manageable } } };
   }
 
   private activeSession(now: Date): Prisma.UserSessionWhereInput {
