@@ -186,7 +186,7 @@ export function SidebarContent({
   onSwitchContext: () => void;
 }) {
   const { user } = useUser();
-  const groups = navigationFor(user.permissions);
+  const groups = navigationFor(user.permissions, user.assignment.role);
   const place = user.context.branch?.name ?? user.context.facility?.name;
 
   return (

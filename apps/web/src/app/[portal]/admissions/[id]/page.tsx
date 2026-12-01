@@ -26,6 +26,9 @@ import {
   careFields,
   contactPersonFields,
 } from '@/features/residents/application-form';
+import { ConfirmationPanel } from '@/features/residents/confirmation';
+import { DeleteApplication } from '@/features/residents/delete-application';
+import { roleLabel } from '@/features/navigation/config';
 import { DocumentsPanel } from '@/features/residents/documents-panel';
 import {
   ApplicationBadge,
@@ -68,7 +71,7 @@ function Progress({ status }: { status: ApplicationStatus }) {
 type Step = 'edit' | 'submit' | 'assess' | 'approve' | 'reject' | 'withdraw' | 'admit';
 
 function Actions({ application }: { application: ApplicationDetail }) {
-  const { can } = useUser();
+  const { user, can, href } = useUser();
   const save = useSave();
   const [step, setStep] = useState<Step | null>(null);
   const { status, version } = application;
@@ -116,6 +119,20 @@ function Actions({ application }: { application: ApplicationDetail }) {
             {label}
           </Button>
         ))}
+      {can('residents.register') && (
+        <Button asChild variant="secondary">
+          <Link href={`${href('residents')}/register?id=${application.id}`}>Registration form</Link>
+        </Button>
+      )}
+      <DeleteApplication
+        application={{
+          id: application.id,
+          version,
+          status,
+          name: `${application.firstName} ${application.lastName}`,
+          hasResident: !!application.resident,
+        }}
+      />
       <Button variant="ghost" onClick={() => window.print()}>
         <Printer aria-hidden />
         Print summary
@@ -150,8 +167,8 @@ function Actions({ application }: { application: ApplicationDetail }) {
           title={step === 'submit' ? 'Submit application' : 'Approve application'}
           description={
             step === 'submit'
-              ? 'After submission the details can no longer be edited.'
-              : 'Approval creates the resident record, awaiting admission.'
+              ? 'Submitting adds the person to Residents, awaiting admission. The application can no longer be edited here.'
+              : 'The resident can be admitted once approved.'
           }
           submitLabel={step === 'submit' ? 'Submit application' : 'Approve application'}
           schema={applicationActionSchema}
@@ -208,11 +225,11 @@ function Actions({ application }: { application: ApplicationDetail }) {
       {step === 'admit' && (
         <EntityDialog
           title="Confirm admission"
-          description="Requires a granted care consent on the resident record and a free place."
+          description={`The admission is dated today, ${formatDay(today())}, and recorded as confirmed by ${user.firstName} ${user.lastName} (${roleLabel(user.assignment.role)}). It needs a granted care consent and a free place.`}
           submitLabel="Admit resident"
           schema={admitSchema}
-          fields={[{ name: 'admittedOn', label: 'Admission date', type: 'date' }]}
-          defaults={{ admittedOn: today(), version }}
+          fields={[]}
+          defaults={{ version }}
           onSubmit={(body) => save('POST', `${base}/admit`, body, 'Resident admitted.')}
           onClose={close}
         />
@@ -252,6 +269,7 @@ function Application() {
             </div>
             <Progress status={data.status} />
             {data.decisionReason && <Alert>Reason given: {data.decisionReason}</Alert>}
+            {data.confirmation && <ConfirmationPanel confirmation={data.confirmation} />}
             {data.resident && (
               <Panel title="Resident record">
                 <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -342,7 +360,8 @@ function Application() {
                     <span className="font-medium">{humanise(event.status)}</span>
                     <span className="text-muted-foreground">
                       {' '}
-                      · {event.actor} · {formatDateTime(event.at)}
+                      · {event.actor}
+                      {event.role && ` (${roleLabel(event.role)})`} · {formatDateTime(event.at)}
                       {event.note && ` · ${event.note}`}
                     </span>
                   </li>

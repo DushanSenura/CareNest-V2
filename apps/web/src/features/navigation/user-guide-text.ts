@@ -40,9 +40,10 @@ export const PAGE_HELP: Record<string, string> = {
   'daily-reports':
     'record, read and, where your role allows, amend each resident’s report of the day',
   residents: 'find a resident and open the parts of the record your role allows',
+  'residents/register': 'register a new resident step by step, saving as you go',
   admissions: 'follow applications from draft to admission',
   enquiries: 'record and follow up admission enquiries',
-  'daily-care': 'work through the day’s care checklist and record each outcome',
+  'daily-care': 'fill in each resident’s basic daily report and save it',
   'care-plans': 'read, write, approve and review care plans',
   'care-templates': 'keep reusable plan templates',
   tasks: 'create, assign and complete tasks, as a list or board',

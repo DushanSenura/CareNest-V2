@@ -85,104 +85,112 @@ export class AllocationsService {
 
   /** Places a resident in a bed. If they already have one, this moves them. */
   async allocate(actor: Principal, input: AllocateInput, meta: RequestMeta) {
+    return this.prisma.$transaction((tx) => this.allocateIn(tx, actor, input, meta));
+  }
+
+  /** The same rules, as part of a larger decision such as completing an admission. */
+  async allocateIn(
+    tx: Prisma.TransactionClient,
+    actor: Principal,
+    input: AllocateInput,
+    meta: RequestMeta,
+  ) {
     const { bedId, residentId, startsOn } = input;
-    return this.prisma.$transaction(async (tx) => {
-      await lock(tx, `bed.${bedId}`, `resident.${residentId}`);
-      const bed = await this.bed(tx, actor, bedId);
-      const resident = await this.resident(tx, actor, residentId, bed.room);
-      const today = todayIn(bed.room.facility.timezone);
-      if (!isOccupying(resident.status)) {
-        throw rule('RESIDENT_NOT_PRESENT', 'Only admitted residents can be given a bed.');
-      }
-      this.assertUsable(bed);
-      if (startsOn > today) {
-        throw invalid('startsOn', 'To hold a bed for later, make a reservation.');
-      }
-      if (resident.admittedOn && startsOn < fromDate(resident.admittedOn)) {
-        throw invalid('startsOn', 'The date is before the admission date.');
-      }
+    await lock(tx, `bed.${bedId}`, `resident.${residentId}`);
+    const bed = await this.bed(tx, actor, bedId);
+    const resident = await this.resident(tx, actor, residentId, bed.room);
+    const today = todayIn(bed.room.facility.timezone);
+    if (!isOccupying(resident.status)) {
+      throw rule('RESIDENT_NOT_PRESENT', 'Only admitted residents can be given a bed.');
+    }
+    this.assertUsable(bed);
+    if (startsOn > today) {
+      throw invalid('startsOn', 'To hold a bed for later, make a reservation.');
+    }
+    if (resident.admittedOn && startsOn < fromDate(resident.admittedOn)) {
+      throw invalid('startsOn', 'The date is before the admission date.');
+    }
 
-      const current = await tx.bedAllocation.findFirst({
-        where: { residentId, endsOn: null },
-        include: { bed: { select: { roomId: true } } },
-      });
-      if (current?.bedId === bedId) {
-        throw rule('ALREADY_THERE', 'The resident already has this bed.');
-      }
-      if (current) {
-        if (!input.reason) throw invalid('reason', 'Say why the resident is moving.');
-        if (startsOn < fromDate(current.startsOn)) {
-          throw invalid('startsOn', 'The move is before the current stay began.');
-        }
-      }
-      const after = toDate(startsOn);
-      const overlapping = await tx.bedAllocation.findFirst({
-        where: {
-          OR: [
-            { bedId, OR: [{ endsOn: null }, { endsOn: { gt: after } }] },
-            { residentId, endsOn: { gt: after } },
-          ],
-        },
-      });
-      if (overlapping) {
-        throw overlapping.bedId === bedId
-          ? rule('BED_OCCUPIED', 'The bed is occupied for part of that time.')
-          : rule('ALLOCATION_OVERLAP', 'The resident had another bed at that time.');
-      }
-      // Someone else's reservation blocks the bed unless this stay ends before it starts.
-      const held = await tx.bedReservation.findFirst({
-        where: {
-          bedId,
-          status: 'ACTIVE',
-          residentId: { not: residentId },
-          endsOn: { gte: toDate(today) },
-          ...(input.temporary && input.expectedEndOn
-            ? { startsOn: { lt: toDate(input.expectedEndOn) } }
-            : {}),
-        },
-        orderBy: { startsOn: 'asc' },
-      });
-      if (held) {
-        throw rule(
-          'BED_RESERVED',
-          `The bed is reserved from ${fromDate(held.startsOn)}. Choose another bed, or make a temporary stay that ends by then.`,
-        );
-      }
-
-      if (current) {
-        await tx.bedAllocation.update({
-          where: { id: current.id },
-          data: { endsOn: after, endReason: input.reason, endedById: actor.userId },
-        });
-        await this.needsCleaning(tx, current.bed.roomId);
-      }
-      const created = await tx.bedAllocation.create({
-        data: {
-          bedId,
-          residentId,
-          startsOn: after,
-          temporary: input.temporary,
-          expectedEndOn: input.expectedEndOn ? toDate(input.expectedEndOn) : null,
-          reason: input.reason,
-          movedFromId: current?.id,
-          createdById: actor.userId,
-        },
-      });
-      await tx.bedReservation.updateMany({
-        where: { bedId, residentId, status: 'ACTIVE' },
-        data: { status: 'FULFILLED', closedAt: new Date() },
-      });
-      await this.record(
-        actor,
-        current ? 'bed.resident_moved' : 'bed.allocated',
-        created.id,
-        bed.room,
-        meta,
-        tx,
-        { bedId, residentId },
-      );
-      return { id: created.id };
+    const current = await tx.bedAllocation.findFirst({
+      where: { residentId, endsOn: null },
+      include: { bed: { select: { roomId: true } } },
     });
+    if (current?.bedId === bedId) {
+      throw rule('ALREADY_THERE', 'The resident already has this bed.');
+    }
+    if (current) {
+      if (!input.reason) throw invalid('reason', 'Say why the resident is moving.');
+      if (startsOn < fromDate(current.startsOn)) {
+        throw invalid('startsOn', 'The move is before the current stay began.');
+      }
+    }
+    const after = toDate(startsOn);
+    const overlapping = await tx.bedAllocation.findFirst({
+      where: {
+        OR: [
+          { bedId, OR: [{ endsOn: null }, { endsOn: { gt: after } }] },
+          { residentId, endsOn: { gt: after } },
+        ],
+      },
+    });
+    if (overlapping) {
+      throw overlapping.bedId === bedId
+        ? rule('BED_OCCUPIED', 'The bed is occupied for part of that time.')
+        : rule('ALLOCATION_OVERLAP', 'The resident had another bed at that time.');
+    }
+    // Someone else's reservation blocks the bed unless this stay ends before it starts.
+    const held = await tx.bedReservation.findFirst({
+      where: {
+        bedId,
+        status: 'ACTIVE',
+        residentId: { not: residentId },
+        endsOn: { gte: toDate(today) },
+        ...(input.temporary && input.expectedEndOn
+          ? { startsOn: { lt: toDate(input.expectedEndOn) } }
+          : {}),
+      },
+      orderBy: { startsOn: 'asc' },
+    });
+    if (held) {
+      throw rule(
+        'BED_RESERVED',
+        `The bed is reserved from ${fromDate(held.startsOn)}. Choose another bed, or make a temporary stay that ends by then.`,
+      );
+    }
+
+    if (current) {
+      await tx.bedAllocation.update({
+        where: { id: current.id },
+        data: { endsOn: after, endReason: input.reason, endedById: actor.userId },
+      });
+      await this.needsCleaning(tx, current.bed.roomId);
+    }
+    const created = await tx.bedAllocation.create({
+      data: {
+        bedId,
+        residentId,
+        startsOn: after,
+        temporary: input.temporary,
+        expectedEndOn: input.expectedEndOn ? toDate(input.expectedEndOn) : null,
+        reason: input.reason,
+        movedFromId: current?.id,
+        createdById: actor.userId,
+      },
+    });
+    await tx.bedReservation.updateMany({
+      where: { bedId, residentId, status: 'ACTIVE' },
+      data: { status: 'FULFILLED', closedAt: new Date() },
+    });
+    await this.record(
+      actor,
+      current ? 'bed.resident_moved' : 'bed.allocated',
+      created.id,
+      bed.room,
+      meta,
+      tx,
+      { bedId, residentId },
+    );
+    return { id: created.id };
   }
 
   async end(actor: Principal, id: string, input: EndAllocationInput, meta: RequestMeta) {

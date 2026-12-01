@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { paginationQuerySchema } from './pagination.js';
 
 export const DAILY_CATEGORIES = [
+  'BASIC',
   'VITALS',
   'PERSONAL_CARE',
   'NUTRITION',
@@ -90,9 +91,94 @@ export const PERSONAL_CARE_ACTIVITIES = [
   { value: 'CONTINENCE', label: 'Continence care', care: 'TOILETING' },
   { value: 'SKIN_CARE', label: 'Skin moisturising', care: 'HYGIENE' },
   { value: 'COMFORT', label: 'Appearance and comfort', care: 'HYGIENE' },
+  { value: 'NIGHTWEAR', label: 'Nightwear preparation', care: 'BATHING_GROOMING' },
+  { value: 'BEDTIME', label: 'Bedtime preparation', care: 'HYGIENE' },
 ] as const;
 
+const choices = (...pairs: [string, string][]) => pairs;
+const meals = choices(
+  ['ALL', 'All'],
+  ['MOST', 'Most'],
+  ['HALF', 'Half'],
+  ['LITTLE', 'A little'],
+  ['NONE', 'None'],
+);
+const help = choices(
+  ['INDEPENDENT', 'Independent'],
+  ['SOME', 'Some assistance'],
+  ['FULL', 'Full assistance'],
+);
+
 export const DAILY_CATEGORY_INFO: readonly DailyCategoryInfo[] = [
+  {
+    // The one-page report filled in on Daily care.
+    key: 'BASIC',
+    title: 'Basic daily report',
+    contributors: ALL,
+    clinical: false,
+    fields: [
+      {
+        name: 'wellbeing',
+        label: 'General wellbeing',
+        type: 'choice',
+        options: choices(
+          ['WELL', 'Well'],
+          ['OKAY', 'Okay'],
+          ['UNWELL', 'Unwell'],
+          ['NOT_OBSERVED', 'Not observed'],
+        ),
+      },
+      {
+        name: 'washing',
+        label: 'Showering and dressing',
+        type: 'choice',
+        options: [...help, ['DECLINED', 'Declined']],
+      },
+      { name: 'breakfast', label: 'Breakfast eaten', type: 'choice', options: meals },
+      { name: 'lunch', label: 'Lunch eaten', type: 'choice', options: meals },
+      { name: 'dinner', label: 'Dinner eaten', type: 'choice', options: meals },
+      { name: 'fluidMl', label: 'Fluids taken (ml)', type: 'number', min: 0, max: 6000 },
+      { name: 'toileting', label: 'Toileting', type: 'choice', options: help },
+      {
+        name: 'bowel',
+        label: 'Bowels',
+        type: 'choice',
+        options: choices(
+          ['OPENED', 'Opened'],
+          ['NOT_OPENED', 'Not opened'],
+          ['NOT_OBSERVED', 'Not observed'],
+        ),
+      },
+      {
+        name: 'mobility',
+        label: 'Mobility',
+        type: 'choice',
+        options: [...help, ['IN_BED', 'Stayed in bed']],
+      },
+      {
+        name: 'sleep',
+        label: 'Last night’s sleep',
+        type: 'choice',
+        options: choices(
+          ['GOOD', 'Good'],
+          ['BROKEN', 'Broken'],
+          ['POOR', 'Poor'],
+          ['NOT_OBSERVED', 'Not observed'],
+        ),
+      },
+      {
+        name: 'behaviour',
+        label: 'Behaviour and mood',
+        type: 'choice',
+        options: choices(
+          ['SETTLED', 'Settled'],
+          ['UNSETTLED', 'Unsettled'],
+          ['DISTRESSED', 'Distressed'],
+          ['NOT_OBSERVED', 'Not observed'],
+        ),
+      },
+    ],
+  },
   {
     key: 'VITALS',
     title: 'Vital signs and physical health',
@@ -161,6 +247,7 @@ export const DAILY_CATEGORY_INFO: readonly DailyCategoryInfo[] = [
           'LUNCH',
           'AFTERNOON_SNACK',
           'DINNER',
+          'EVENING_SNACK',
           'NIGHT_SNACK',
           'ADDITIONAL',
         ),
@@ -547,6 +634,7 @@ export const DAILY_CATEGORY_INFO: readonly DailyCategoryInfo[] = [
         type: 'multi',
         options: options(
           'FEVER',
+          'PAIN',
           'COUGH',
           'SHORTNESS_OF_BREATH',
           'CHEST_PAIN',
@@ -715,6 +803,9 @@ export const dailyEntrySchema = z
       return;
     }
     const data = entry.data as Record<string, unknown>;
+    if (entry.category === 'BASIC' && Object.keys(data).length === 0 && !entry.note) {
+      fail('note', 'Fill in at least one item');
+    }
     if (entry.category === 'SYMPTOMS') {
       const listed = (data.symptoms as string[] | undefined)?.length ?? 0;
       if (data.noneReported === true ? listed > 0 : listed === 0) {

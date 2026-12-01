@@ -237,7 +237,7 @@ function Workspace({
   earlier: boolean;
   refetch: () => void;
 }) {
-  const { href } = useUser();
+  const { user, href } = useUser();
   const save = useSave();
   const [shift, setShift] = useState('ALL');
   const [section, setSection] = useState<string>(report.may.add[0] ?? SUMMARY);
@@ -263,7 +263,13 @@ function Workspace({
 
   return (
     <div className="@container grid min-w-0 gap-4">
-      <PanelLink href={href('daily-reports')}>All daily reports</PanelLink>
+      {user.assignment.role === 'CAREGIVER' ? (
+        <PanelLink href={`${href('daily-care')}?resident=${report.residentId}`}>
+          Back to Daily care
+        </PanelLink>
+      ) : (
+        <PanelLink href={href('daily-reports')}>All daily reports</PanelLink>
+      )}
       <Card className="grid gap-3 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <PageTitle

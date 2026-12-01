@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import type { ApplicationDetail, ApplicationSummary, EnquirySummary } from '@carenest/types';
@@ -23,7 +24,10 @@ import type { Principal, RequestMeta } from '../../common/security/principal.js'
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { ApplicationStatus } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { StorageService } from '../../infrastructure/storage/storage.service.js';
 import { releaseAccommodation } from '../accommodation/release.js';
+import { todayIn } from '../accommodation/state.js';
+import { confirmationOf } from './confirmation.js';
 import { AuditService } from '../audit-logs/audit.service.js';
 import { placeFilter, resolvePlace, seesCareNeeds } from '../residents/access.js';
 import {
@@ -35,6 +39,12 @@ import {
   toDate,
 } from '../residents/records.js';
 import { SubscriptionLimits } from '../subscriptions/limits.js';
+import { AllocationsService } from '../accommodation/allocations.service.js';
+import {
+  assertSubmittable,
+  completeAdmission,
+  residentFromRegistration,
+} from './registration.workflow.js';
 
 const place = {
   facility: { select: { id: true, name: true } },
@@ -85,10 +95,14 @@ const optionalDate = (value: string | null | undefined) =>
 
 @Injectable()
 export class AdmissionsService {
+  private readonly logger = new Logger(AdmissionsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly limits: SubscriptionLimits,
+    private readonly allocations: AllocationsService,
+    private readonly storage: StorageService,
   ) {}
 
   // Enquiries
@@ -208,7 +222,7 @@ export class AdmissionsService {
       row.residentId
         ? this.prisma.resident.findUnique({
             where: { id: row.residentId },
-            select: { id: true, reference: true, status: true },
+            select: { id: true, reference: true, status: true, admittedOn: true },
           })
         : null,
       row.enquiryId
@@ -250,13 +264,19 @@ export class AdmissionsService {
       contactEmail: row.contactEmail,
       financialArrangement: row.financialArrangement,
       decisionReason: row.decisionReason,
-      resident,
+      resident: resident && {
+        id: resident.id,
+        reference: resident.reference,
+        status: resident.status,
+      },
+      confirmation: confirmationOf(events, resident?.admittedOn, names),
       enquiry,
       events: events.map((item) => ({
         id: item.id,
         status: item.status,
         note: item.note,
         actor: names(item.actorId),
+        role: item.actorRole,
         at: item.createdAt.toISOString(),
       })),
       version: row.version,
@@ -296,7 +316,7 @@ export class AdmissionsService {
           branchId: at.branchId,
           reference: await nextReference(tx, at.organizationId, 'ADM'),
           createdById: actor.userId,
-          events: { create: { status: 'DRAFT', actorId: actor.userId } },
+          events: { create: { status: 'DRAFT', actorId: actor.userId, actorRole: actor.role } },
         },
         include: place,
       });
@@ -328,6 +348,64 @@ export class AdmissionsService {
     });
   }
 
+  /**
+   * Erases a draft entered by mistake, or an application that was withdrawn. A draft goes with its
+   * files. A submitted application has a resident record, which stays archived and keeps the
+   * documents and history. The audit log keeps the fact of the deletion.
+   */
+  async remove(actor: Principal, id: string, version: number, meta: RequestMeta) {
+    const row = await this.find(actor, id);
+    const { status, residentId } = row;
+    const draft = status === 'DRAFT' && !residentId;
+    if (!draft && status !== 'WITHDRAWN') {
+      throw rule('NOT_DELETABLE', 'Only a draft or a withdrawn application can be deleted.');
+    }
+    const files = await this.prisma.$transaction(async (tx) => {
+      // Claims the row first, so that a submission cannot slip in between.
+      const claimed = await tx.admissionApplication.updateMany({
+        where: { id, version, status },
+        data: { version: { increment: 1 } },
+      });
+      if (claimed.count !== 1) throw new ConflictException(versionConflict());
+      let documents: { storageKey: string }[] = [];
+      if (residentId) {
+        await tx.residentDocument.updateMany({
+          where: { applicationId: id },
+          data: { residentId, applicationId: null },
+        });
+      } else {
+        documents = await tx.residentDocument.findMany({
+          where: { applicationId: id },
+          select: { storageKey: true },
+        });
+        // Versions point at one another, so the links go first.
+        await tx.residentDocument.updateMany({
+          where: { applicationId: id },
+          data: { replacesId: null },
+        });
+        await tx.residentDocument.deleteMany({ where: { applicationId: id } });
+      }
+      await tx.admissionAssessment.deleteMany({ where: { applicationId: id } });
+      await tx.admissionEvent.deleteMany({ where: { applicationId: id } });
+      await tx.admissionApplication.delete({ where: { id } });
+      if (row.enquiryId) {
+        // A mistaken draft puts the enquiry back to work; a withdrawal ends it.
+        await tx.admissionEnquiry.update({
+          where: { id: row.enquiryId },
+          data: { status: draft ? 'OPEN' : 'CLOSED', version: { increment: 1 } },
+        });
+      }
+      const action = draft ? 'admission.draft_deleted' : 'admission.withdrawn_deleted';
+      await this.record(actor, action, 'application', row, meta, tx);
+      return documents;
+    });
+    for (const { storageKey } of files) {
+      await this.storage
+        .remove(storageKey)
+        .catch(() => this.logger.error(`Orphaned object ${storageKey}`));
+    }
+  }
+
   // Workflow
 
   async submit(actor: Principal, id: string, input: ApplicationActionInput, meta: RequestMeta) {
@@ -348,6 +426,8 @@ export class AdmissionsService {
     await this.prisma.$transaction(async (tx) => {
       await this.assertAdmissionsOpen(tx, row.facilityId);
       await this.move(tx, actor, row, input.version, ['DRAFT'], 'SUBMITTED', input.note);
+      await assertSubmittable(tx, row);
+      if (!row.residentId) await this.createResident(tx, actor, row);
       await this.record(actor, 'admission.submitted', 'application', row, meta, tx);
     });
   }
@@ -375,58 +455,13 @@ export class AdmissionsService {
     });
   }
 
-  /** Approval creates the resident record, awaiting admission. */
   async approve(actor: Principal, id: string, input: ApplicationActionInput, meta: RequestMeta) {
     const row = await this.find(actor, id);
     await this.prisma.$transaction(async (tx) => {
       await this.move(tx, actor, row, input.version, ['ASSESSED'], 'APPROVED', input.note);
-      await this.limits.assertCanAdd(tx, row.organizationId, 'residents');
-      const resident = await tx.resident.create({
-        data: {
-          organizationId: row.organizationId,
-          facilityId: row.facilityId,
-          branchId: row.branchId,
-          reference: await nextReference(tx, row.organizationId, 'RES'),
-          firstName: row.firstName,
-          lastName: row.lastName,
-          preferredName: row.preferredName,
-          // Submission guarantees it.
-          dateOfBirth: row.dateOfBirth!,
-          gender: row.gender,
-          nationalId: row.nationalId,
-          preferredLanguage: row.preferredLanguage,
-          careRequirements: row.careRequirements,
-          mobilityNeeds: row.mobilityNeeds,
-          dietaryRequirements: row.dietaryRequirements,
-          contacts: row.contactName
-            ? {
-                create: {
-                  name: row.contactName,
-                  relationship: row.contactRelationship ?? 'Contact',
-                  phone: row.contactPhone,
-                  email: row.contactEmail,
-                  isEmergency: true,
-                },
-              }
-            : undefined,
-          statusHistory: {
-            create: {
-              toStatus: 'PENDING_ADMISSION',
-              reason: `Application ${row.reference} approved`,
-              effectiveOn: toDate(fromDate(new Date())),
-              changedById: actor.userId,
-            },
-          },
-        },
-      });
-      await tx.admissionApplication.update({ where: { id }, data: { residentId: resident.id } });
-      await tx.residentDocument.updateMany({
-        where: { applicationId: id },
-        data: { residentId: resident.id },
-      });
-      await this.record(actor, 'admission.approved', 'application', row, meta, tx, {
-        residentId: resident.id,
-      });
+      // Applications submitted before residents were recorded at submission have none yet.
+      const residentId = row.residentId ?? (await this.createResident(tx, actor, row));
+      await this.record(actor, 'admission.approved', 'application', row, meta, tx, { residentId });
     });
   }
 
@@ -446,6 +481,7 @@ export class AdmissionsService {
         where: { id },
         data: { decisionReason: input.reason },
       });
+      if (row.residentId) await this.archivePending(tx, actor, row.residentId, input.reason);
       await this.record(actor, 'admission.rejected', 'application', row, meta, tx);
     });
   }
@@ -473,28 +509,7 @@ export class AdmissionsService {
         where: { id },
         data: { decisionReason: input.reason },
       });
-      if (row.residentId) {
-        await releaseAccommodation(tx, {
-          residentId: row.residentId,
-          on: fromDate(new Date()),
-          reason: 'Application withdrawn',
-          actorId: actor.userId,
-        });
-        await tx.resident.update({
-          where: { id: row.residentId },
-          data: { status: 'ARCHIVED', version: { increment: 1 } },
-        });
-        await tx.residentStatusHistory.create({
-          data: {
-            residentId: row.residentId,
-            fromStatus: 'PENDING_ADMISSION',
-            toStatus: 'ARCHIVED',
-            reason: input.reason,
-            effectiveOn: toDate(fromDate(new Date())),
-            changedById: actor.userId,
-          },
-        });
-      }
+      if (row.residentId) await this.archivePending(tx, actor, row.residentId, input.reason);
       await this.record(actor, 'admission.withdrawn', 'application', row, meta, tx);
     });
   }
@@ -502,9 +517,15 @@ export class AdmissionsService {
   /** The resident moves in: care consent and a free place are required. */
   async admit(actor: Principal, id: string, input: AdmitInput, meta: RequestMeta) {
     const row = await this.find(actor, id);
+    const { timezone } = await this.prisma.facility.findUniqueOrThrow({
+      where: { id: row.facilityId },
+      select: { timezone: true },
+    });
+    const admittedOn = todayIn(timezone);
     await this.prisma.$transaction(async (tx) => {
       await this.move(tx, actor, row, input.version, ['APPROVED'], 'ADMITTED');
       const residentId = row.residentId!;
+      const arrange = await completeAdmission(tx, actor, row, residentId);
       const consent = await tx.residentConsent.findFirst({
         where: { residentId, type: 'CARE' },
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
@@ -517,7 +538,7 @@ export class AdmissionsService {
         where: { id: residentId },
         data: {
           status: 'ACTIVE',
-          admittedOn: toDate(input.admittedOn),
+          admittedOn: toDate(admittedOn),
           version: { increment: 1 },
         },
       });
@@ -527,15 +548,113 @@ export class AdmissionsService {
           fromStatus: 'PENDING_ADMISSION',
           toStatus: 'ACTIVE',
           reason: `Admitted under application ${row.reference}`,
-          effectiveOn: toDate(input.admittedOn),
+          effectiveOn: toDate(admittedOn),
           changedById: actor.userId,
         },
       });
+      if (arrange.bedId) {
+        await this.allocations.allocateIn(
+          tx,
+          actor,
+          { bedId: arrange.bedId, residentId, startsOn: admittedOn, temporary: false },
+          meta,
+        );
+      }
       await this.record(actor, 'admission.admitted', 'application', row, meta, tx, { residentId });
     });
   }
 
   // Internals
+
+  /** The resident record, awaiting admission, with the application's documents. */
+  private async createResident(
+    tx: Prisma.TransactionClient,
+    actor: Principal,
+    row: ApplicationRecord & ApplicationRow,
+  ): Promise<string> {
+    await this.limits.assertCanAdd(tx, row.organizationId, 'residents');
+    const intake = residentFromRegistration(row);
+    const resident = await tx.resident.create({
+      data: {
+        organizationId: row.organizationId,
+        facilityId: row.facilityId,
+        branchId: row.branchId,
+        reference: await nextReference(tx, row.organizationId, 'RES'),
+        firstName: row.firstName,
+        lastName: row.lastName,
+        preferredName: row.preferredName,
+        // Submission guarantees it.
+        dateOfBirth: row.dateOfBirth!,
+        gender: row.gender,
+        nationalId: row.nationalId,
+        preferredLanguage: row.preferredLanguage,
+        careRequirements: row.careRequirements,
+        mobilityNeeds: row.mobilityNeeds,
+        dietaryRequirements: row.dietaryRequirements,
+        contacts:
+          row.contactName && !intake?.contacts.length
+            ? {
+                create: {
+                  name: row.contactName,
+                  relationship: row.contactRelationship ?? 'Contact',
+                  phone: row.contactPhone,
+                  email: row.contactEmail,
+                  isEmergency: true,
+                },
+              }
+            : undefined,
+        ...(intake
+          ? {
+              phone: intake.phone,
+              careRequirements: intake.careRequirements,
+              ...(intake.contacts.length ? { contacts: { create: intake.contacts } } : {}),
+            }
+          : {}),
+        statusHistory: {
+          create: {
+            toStatus: 'PENDING_ADMISSION',
+            reason: `Application ${row.reference} submitted`,
+            effectiveOn: toDate(fromDate(new Date())),
+            changedById: actor.userId,
+          },
+        },
+      },
+    });
+    await tx.admissionApplication.update({
+      where: { id: row.id },
+      data: { residentId: resident.id },
+    });
+    await tx.residentDocument.updateMany({
+      where: { applicationId: row.id },
+      data: { residentId: resident.id },
+    });
+    return resident.id;
+  }
+
+  /** A rejected or withdrawn application leaves its resident record archived, never deleted. */
+  private async archivePending(
+    tx: Prisma.TransactionClient,
+    actor: Principal,
+    residentId: string,
+    reason: string,
+  ) {
+    const today = fromDate(new Date());
+    await releaseAccommodation(tx, { residentId, on: today, reason, actorId: actor.userId });
+    await tx.resident.update({
+      where: { id: residentId },
+      data: { status: 'ARCHIVED', version: { increment: 1 } },
+    });
+    await tx.residentStatusHistory.create({
+      data: {
+        residentId,
+        fromStatus: 'PENDING_ADMISSION',
+        toStatus: 'ARCHIVED',
+        reason,
+        effectiveOn: toDate(today),
+        changedById: actor.userId,
+      },
+    });
+  }
 
   /** Advances the workflow only if nobody else has moved or edited the application. */
   private async move(
@@ -556,7 +675,13 @@ export class AdmissionsService {
     });
     if (updated.count !== 1) throw new ConflictException(versionConflict());
     await tx.admissionEvent.create({
-      data: { applicationId: row.id, status: to, note, actorId: actor.userId },
+      data: {
+        applicationId: row.id,
+        status: to,
+        note,
+        actorId: actor.userId,
+        actorRole: actor.role,
+      },
     });
   }
 

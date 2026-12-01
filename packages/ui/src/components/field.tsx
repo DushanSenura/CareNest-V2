@@ -4,6 +4,9 @@ import { cn } from '../lib/cn';
 export function Input({ className, type = 'text', ...props }: ComponentProps<'input'>) {
   return (
     <input
+      // Form-filling extensions add attributes (such as `fdprocessedid`) before React hydrates.
+      // This ignores differences on this element's own attributes only.
+      suppressHydrationWarning
       type={type}
       className={cn(
         // 16px text on small screens prevents iOS zooming on focus.

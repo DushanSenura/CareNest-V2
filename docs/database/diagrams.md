@@ -422,3 +422,17 @@ erDiagram
 erDiagram
   DailyResidentReport ||--o{ DailyEntryDraft : "reportId"
 ```
+
+## Daily assessment schedules
+
+```mermaid
+erDiagram
+  DailyAssessmentSchedule
+```
+
+## Interim support plans
+
+```mermaid
+erDiagram
+  Resident ||--o{ SupportPlan : "residentId"
+```

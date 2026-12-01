@@ -82,11 +82,12 @@ stateDiagram-v2
 
 ## 5. Who may do what
 
-Every use is also limited by organization, facility, branch and, for caregivers, assignment.
+Every use is also limited by organization, facility and branch. Daily reports need no resident
+assignment; the rest of a caregiver’s work, including the care checklist, still does.
 
 | Role             | Reads                         | Starts | Records                | Amends        | PDF |
 | ---------------- | ----------------------------- | ------ | ---------------------- | ------------- | --- |
-| Caregiver        | Assigned residents            | Yes    | Care sections          | Asks          | No  |
+| Caregiver        | Current residents of the home | Yes    | Care sections          | Asks          | No  |
 | Nurse            | Facility, all sections        | No     | Care and nursing       | Asks          | Yes |
 | Doctor           | Facility, all sections        | No     | Medical                | Asks          | Yes |
 | Care Manager     | Facility, all sections        | No     | Review and checks only | No            | Yes |
@@ -105,8 +106,14 @@ ended early. Each request, decision and view is audited with a warning severity.
 
 ## 6. Screens and interface
 
-- **Daily reports**: the day's residents with state, progress and a start or open button;
-  filters for date, facility, state, missing, missed checks and review.
+- **Daily care** is where caregivers work; they have no separate menu entry, and the old list
+  address leads here. It is one basic report for each resident and day: general wellbeing,
+  showering and dressing, breakfast, lunch, dinner, fluids, toileting, bowels, mobility, last
+  night's sleep, behaviour and mood, and notes. Nothing is chosen in advance. **Save report**
+  records it in the day's report and starts that report if needed. Saving again replaces one's own
+  earlier entry, which is kept as replaced. It locks at midnight.
+- **Daily reports** (other roles): the day's residents with state, progress and a start or open
+  button; filters for date, facility, state, missing, missed checks and review.
 - **Report**: identity, countdown, last saved, alerts, shift selector, sections, records and
   forms, progress, contributors, history, corrections and amendments. Three columns on wide
   screens, one on phones.

@@ -80,6 +80,10 @@ export const residentQuerySchema = paginationQuerySchema.extend({
   facilityId: id.optional(),
   branchId: id.optional(),
   status: z.enum(RESIDENT_STATUSES).optional(),
+  /** Lists deactivated residents, which are otherwise left out. */
+  deactivated: z.literal('true').optional(),
+  /** A caregiver also sees, in outline, current residents who are not assigned to them. */
+  reach: z.literal('all').optional(),
 });
 
 const identity = {
@@ -151,6 +155,9 @@ export const changeStatusSchema = z.strictObject({
   effectiveOn: date.refine(notInFuture, 'The date is in the future'),
   version,
 });
+
+/** Used both to deactivate a resident and to reactivate one. */
+export const residentActivationSchema = z.strictObject({ reason: required(1000), version });
 
 export const transferResidentSchema = z.strictObject({
   facilityId: z.uuid('Choose a facility'),
@@ -237,10 +244,8 @@ export const applicationActionSchema = z.strictObject({
   note: optionalText(1000),
 });
 export const decisionSchema = z.strictObject({ version, reason: required(1000) });
-export const admitSchema = z.strictObject({
-  version,
-  admittedOn: date.refine(notInFuture, 'The date is in the future'),
-});
+/** The server dates an admission: the day it is confirmed. */
+export const admitSchema = z.strictObject({ version });
 
 export const assessmentSchema = z.strictObject({
   careLevel: z.enum(CARE_LEVELS),
@@ -279,4 +284,5 @@ export type DecisionInput = z.infer<typeof decisionSchema>;
 export type AdmitInput = z.infer<typeof admitSchema>;
 export type AssessmentInput = z.infer<typeof assessmentSchema>;
 export type UploadDocumentInput = z.infer<typeof uploadDocumentSchema>;
+export type ResidentActivationInput = z.infer<typeof residentActivationSchema>;
 export type ArchiveDocumentInput = z.infer<typeof archiveDocumentSchema>;

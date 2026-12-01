@@ -24,6 +24,8 @@ import {
   recordConsentSchema,
   type RecordConsentInput,
   removeContactSchema,
+  residentActivationSchema,
+  type ResidentActivationInput,
   residentQuerySchema,
   type ResidentQuery,
   transferResidentSchema,
@@ -170,6 +172,30 @@ export class ResidentsController {
     @Meta() meta: RequestMeta,
   ) {
     return this.service.changeStatus(actor, id, body, meta);
+  }
+
+  @RequirePermission('residents.deactivate')
+  @Post(':id/deactivate')
+  @ApiZodBody(residentActivationSchema)
+  deactivate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(residentActivationSchema)) body: ResidentActivationInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.deactivate(actor, id, body, meta);
+  }
+
+  @RequirePermission('residents.deactivate')
+  @Post(':id/reactivate')
+  @ApiZodBody(residentActivationSchema)
+  reactivate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(residentActivationSchema)) body: ResidentActivationInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.reactivate(actor, id, body, meta);
   }
 
   @RequirePermission('residents.change_status')

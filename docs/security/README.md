@@ -59,7 +59,9 @@
 ## Resident information
 
 - A resident is reachable only within the organization, facility and branch of the role in use.
-  Caregivers reach only residents currently assigned to them. Platform administrators reach none.
+  Caregivers reach the records of residents currently assigned to them only; their resident
+  list can also name the other current residents of their facility or branch (name, reference,
+  room, place and status). Platform administrators reach none.
 - Directory roles receive names, reference, place and status of current residents, nothing else.
 - The national identity number goes only to roles that may edit residents. Care needs and
   assessments are withheld from reception.

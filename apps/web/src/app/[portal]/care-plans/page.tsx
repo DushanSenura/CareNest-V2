@@ -18,6 +18,11 @@ function CarePlans() {
   const [creating, setCreating] = useState(false);
   return (
     <>
+      <div className="mb-4 flex flex-wrap gap-2">
+        <Button asChild variant="secondary">
+          <Link href={href('care-plans/support-plan')}>Interim support plans</Link>
+        </Button>
+      </div>
       <ResourceList<CarePlanSummary>
         title="Care plans"
         path="care/plans"

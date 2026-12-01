@@ -1,3 +1,4 @@
+import type { AllergyWarning } from './clinical.js';
 import type { Named } from './residents.js';
 
 export type DailyCheckState =
@@ -117,6 +118,14 @@ export interface DailyReportDetail {
   content: DailyContent;
   /** The caller's own unrecorded forms. */
   drafts: { category: string; value: Record<string, unknown>; savedAt: string }[];
+  /** The resident’s current care details, as far as the caller may read them. */
+  profile: {
+    careRequirements: string | null;
+    mobilityNeeds: string | null;
+    dietaryRequirements: string | null;
+    /** Null when the caller may not read allergies. */
+    allergies: AllergyWarning | null;
+  };
   /** Categories the caller may see. */
   visible: string[];
   may: {
@@ -149,6 +158,7 @@ export interface DailyBoardRow {
   facility: string;
   branch: string | null;
   room: string | null;
+  age: number;
   report: {
     id: string;
     status: string;
@@ -159,6 +169,8 @@ export interface DailyBoardRow {
     contributors: number;
     lastSavedAt: string;
     amendments: number;
+    /** Checks of a draft still waiting for someone. Null once the day has ended. */
+    outstanding: { pending: number; overdue: number; requiresReview: number } | null;
   } | null;
 }
 
@@ -166,6 +178,8 @@ export interface DailyBoard {
   date: string;
   /** Whether a report can still be started for this date. */
   mayCreate: boolean;
+  /** The whole day within the caller’s reach, whatever the list is filtered to. */
+  counts: { residents: number; created: number; drafts: number; notStarted: number };
   rows: DailyBoardRow[];
   total: number;
   page: number;

@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { ResourceList } from '@/components/tables/resource-list';
 import { RequireAccess } from '@/features/auth/require-access';
 import { useUser } from '@/features/auth/session';
+import { DeactivatedResidents } from '@/features/residents/activation';
 import { NewApplicationDialog } from '@/features/residents/application-form';
 import {
   ApplicationBadge,
@@ -25,7 +26,7 @@ function Applications() {
   const [creating, setCreating] = useState(false);
   const open = creating || params.creating === 'application';
   return (
-    <>
+    <div className="grid gap-8">
       <ResourceList<ApplicationSummary>
         title="Admission applications"
         path="admissions/applications"
@@ -71,6 +72,7 @@ function Applications() {
           </>
         )}
       />
+      {can('residents.read') && <DeactivatedResidents />}
       {open && can('admissions.create') && (
         <NewApplicationDialog
           onClose={() => {
@@ -79,7 +81,7 @@ function Applications() {
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 

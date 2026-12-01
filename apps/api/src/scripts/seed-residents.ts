@@ -1,5 +1,5 @@
 /**
- * Fictional residents, an enquiry, an application, departments and services for the demonstration
+ * Fictional residents, an application, departments and services for the demonstration
  * facility. Creates what is missing and never overwrites what someone has since changed.
  */
 import type { PrismaService } from '../infrastructure/database/prisma.service.js';
@@ -124,19 +124,4 @@ export async function seedResidents(
   await seedCare(prisma, organizationId, users);
   await seedClinical(prisma, organizationId, users);
   await seedMedication(prisma, place, users);
-
-  const reference = 'ENQ-DEMO-001';
-  await prisma.admissionEnquiry.upsert({
-    where: { organizationId_reference: { organizationId, reference } },
-    create: {
-      ...ownership,
-      branchId,
-      reference,
-      prospectiveName: 'Nanda Silva (fictional)',
-      contactName: 'Enquiring Relative (fictional)',
-      contactPhone: '+94 11 000 0001',
-      createdById: users.adminId,
-    },
-    update: {},
-  });
 }

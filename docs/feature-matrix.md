@@ -42,6 +42,7 @@ locally. It does not mean reviewed by a second person or ready for production.
 | Organization profile for administrators                           | Verified                                   | 5           |
 | Resident directory and profiles with field-level rules            | Verified                                   | 6           |
 | Enquiries, applications, assessment, approval, admission          | Verified                                   | 6           |
+| Resident registration form (see resident-registration.md)         | Built: gaps listed there                   | 2.1         |
 | Family contacts, consent history, care assignments                | Verified                                   | 6           |
 | Transfers, discharge, status history, timeline                    | Verified                                   | 6           |
 | Private documents (upload, versions, archive, download)           | Verified: no malware scanning              | 6           |
@@ -130,3 +131,12 @@ therefore not shown: access policies and user activity pages; facility types; sy
 configuration, master data and feature flags; platform invoices; general, branding, regional,
 notification and security settings; webhooks and integration settings; separate login and data
 access pages (the audit log filters cover them); support requests and help center.
+
+## Windsor Gardens paper forms
+
+| Feature                                | State     |
+| -------------------------------------- | --------- |
+| Interim Support Plan                   | Delivered |
+| Dietary Needs Profile                  | Planned   |
+| Bowel, behaviour, BSL and vital charts | Planned   |
+| Paper record transcription             | Planned   |

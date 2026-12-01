@@ -62,10 +62,22 @@ const basisShape = {
   scopes: z.array(z.string()),
 };
 
-function NewLink({
+export interface NewLinkPerson {
+  firstName: string;
+  lastName: string;
+  email: string;
+  relationship: string;
+}
+
+export function NewLink({
+  residentId,
+  person,
   onCreated,
   onClose,
 }: {
+  /** Given when the resident is already settled, as on a registration. */
+  residentId?: string;
+  person?: NewLinkPerson;
   onCreated: (password: string) => void;
   onClose: () => void;
 }) {
@@ -98,6 +110,7 @@ function NewLink({
           label: 'Resident',
           type: 'select',
           placeholder: 'Choose a resident',
+          hidden: () => !!residentId,
           options: residents.map((r) => ({
             value: r.id,
             label: r.sharingConsent ? r.name : `${r.name} (no sharing consent recorded)`,
@@ -116,12 +129,12 @@ function NewLink({
         ...basisFields,
       ]}
       defaults={{
-        residentId: null,
+        residentId: residentId ?? null,
         userId: null,
-        firstName: '',
-        lastName: '',
-        email: '',
-        relationship: '',
+        firstName: person?.firstName ?? '',
+        lastName: person?.lastName ?? '',
+        email: person?.email ?? '',
+        relationship: person?.relationship ?? '',
         basis: 'RESIDENT_CONSENT',
         basisNote: '',
         scopes: ['WELLBEING', 'VISITS'],

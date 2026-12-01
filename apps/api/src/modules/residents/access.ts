@@ -42,6 +42,14 @@ export function residentScope(principal: Principal): Prisma.ResidentWhereInput {
   return { AND: rules };
 }
 
+/**
+ * The current residents of a caregiver’s facility or branch, for the list only. It shows who
+ * lives there; every record stays limited to `residentScope`.
+ */
+export const outlineScope = (principal: Principal): Prisma.ResidentWhereInput => ({
+  AND: [placeFilter(principal), { status: { in: [...OCCUPYING] } }],
+});
+
 /** Care needs and assessments are not for reception. */
 export const seesCareNeeds = (principal: Principal) =>
   principal.permissions.has('residents.read') || principal.permissions.has('assessments.read');
@@ -58,6 +66,17 @@ export function documentCategories(principal: Principal): DocumentCategory[] {
     categories.push('IDENTIFICATION', 'FINANCIAL');
   }
   return categories;
+}
+
+/**
+ * Whoever registers residents also gathers their identification and medical reports, for as long as
+ * the application is undecided.
+ */
+export function applicationCategories(principal: Principal, status: string): DocumentCategory[] {
+  const categories = documentCategories(principal);
+  const open = ['DRAFT', 'SUBMITTED', 'ASSESSED', 'APPROVED'].includes(status);
+  if (!open || !principal.permissions.has('residents.register')) return categories;
+  return [...new Set<DocumentCategory>([...categories, 'IDENTIFICATION', 'MEDICAL_REPORT'])];
 }
 
 export interface Place {

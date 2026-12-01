@@ -15,11 +15,12 @@ import { useUser } from '@/features/auth/session';
 import { getData } from '@/lib/api';
 import { humanise } from '@/lib/format';
 
-export const reportKey = (id: string, revision?: number) =>
+export const reportKey = (id: string | undefined, revision?: number) =>
   ['daily-reports', id, revision ?? 'current'] as const;
 
-export function useReport(id: string, revision?: number) {
+export function useReport(id: string | undefined, revision?: number) {
   return useQuery({
+    enabled: Boolean(id),
     queryKey: reportKey(id, revision),
     // Others write to the same report during the day.
     refetchInterval: revision === undefined ? 30_000 : false,
@@ -135,10 +136,15 @@ export const entryText = (category: string, data: Record<string, unknown>) =>
 
 /** The sections of the module the signed-in role may open. */
 export function ReportSections() {
-  const { can, href } = useUser();
+  const { user, can, href } = useUser();
   const pathname = usePathname();
+  const caregiver = user.assignment.role === 'CAREGIVER';
   const links = [
-    { path: href('daily-reports'), label: 'Reports', shown: true },
+    {
+      path: caregiver ? href('daily-care') : href('daily-reports'),
+      label: caregiver ? 'Daily care' : 'Reports',
+      shown: true,
+    },
     {
       path: href('daily-reports/overview'),
       label: 'Overview',

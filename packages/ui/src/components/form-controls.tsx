@@ -17,6 +17,8 @@ export function PasswordField({ className, ...props }: TextFieldProps) {
       autoCapitalize="none"
       trailing={
         <button
+          // Browser extensions add attributes to buttons before React hydrates.
+          suppressHydrationWarning
           type="button"
           aria-label={visible ? 'Hide password' : 'Show password'}
           aria-pressed={visible}

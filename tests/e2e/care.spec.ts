@@ -74,41 +74,6 @@ test('a plan is written, approved, carried out and reported', async ({ page, bro
   await expect(page.getByRole('button', { name: 'Record review' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add activity' })).toHaveCount(0);
 
-  // The caregiver works through the checklist.
-  const caregiver = await as(browser, 'Caregiver');
-  await openPage(caregiver, 'Daily care');
-  const list = caregiver.getByRole('list', { name: new RegExp(`^Care for ${person}`) });
-  await caregiver
-    .getByRole('button', { name: new RegExp(`^Done: Offer water at 00:00 for ${person}`) })
-    .click();
-  await expect(list.getByRole('listitem').first()).toContainText('Done');
-
-  await caregiver
-    .getByRole('button', {
-      name: new RegExp(`^Record details: Offer water at 23:59 for ${person}`),
-    })
-    .click();
-  await dialogOf(caregiver).getByLabel('Outcome').selectOption('REFUSED');
-  await dialogOf(caregiver).getByRole('button', { name: 'Save entry' }).click();
-  await expect(dialogOf(caregiver).getByText('Say what happened')).toBeVisible();
-  await dialogOf(caregiver).getByLabel('Notes').fill('Not thirsty');
-  await submitDialog(caregiver, 'Save entry');
-  await expect(list).toContainText('Refused');
-
-  await caregiver
-    .getByRole('button', { name: new RegExp(`^Correct: Offer water at 23:59 for ${person}`) })
-    .click();
-  await dialogOf(caregiver).getByLabel('Outcome').selectOption('PARTLY_DONE');
-  await dialogOf(caregiver).getByLabel('Notes').fill('Drank a little later');
-  await submitDialog(caregiver, 'Save correction');
-  await expect(list).toContainText('Corrected. Earlier: Refused');
-
-  await caregiver
-    .getByRole('button', { name: new RegExp(`^Add observation for ${person}`) })
-    .click();
-  await dialogOf(caregiver).getByLabel('What you noticed').fill('Seemed tired');
-  await submitDialog(caregiver, 'Save observation');
-
   await page.getByRole('button', { name: 'Record progress for goal 1' }).click();
   await dialogOf(page).getByLabel('Notes').fill('Good start');
   await submitDialog(page, 'Save progress');
@@ -121,7 +86,6 @@ test('a plan is written, approved, carried out and reported', async ({ page, bro
   expect((await download).suggestedFilename()).toMatch(/^care-.*\.csv$/);
 
   expect(errors).toEqual([]);
-  await caregiver.context().close();
 });
 
 test('tasks and handover pass between manager and caregiver', async ({ page, browser }) => {
@@ -170,6 +134,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     for (const [path, heading] of [
       ['daily-care', 'Daily care'],
       ['care-plans', 'Care plans'],
+      ['care-plans/support-plan', 'Interim support plan'],
       ['care-templates', 'Care plan templates'],
       ['tasks', 'Tasks'],
       ['handover', 'Shift handover'],
@@ -178,6 +143,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.goto(`/care-manager/${path}`);
       await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
       await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+      if (path === 'daily-care') {
+        // The report arrives after the page does, and fades in.
+        await expect(page.getByRole('button', { name: 'Save report' })).toBeVisible();
+      }
       if (path === 'care-reports') {
         await expect(page.getByText('of due care was fully done')).toBeVisible();
       }
@@ -195,11 +164,40 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
+test('an interim support plan is written and approved', async ({ page, browser }) => {
+  test.skip(test.info().project.name === 'mobile', 'One plan for each resident is written once.');
+  const errors = collectErrors(page);
+  const service = `Prefers the morning ${unique()}`;
+  await signInAs(page, 'Care Manager');
+  await page.goto('/care-manager/care-plans/support-plan');
+  await page.getByLabel('Resident', { exact: true }).selectOption({ index: 1 });
+  await page.getByRole('button', { name: /^(Write plan|Revise plan|Edit draft)$/ }).click();
+  await page.getByLabel('Review on').fill('2099-01-01');
+  await page.getByLabel('Service to be provided: showering / dressing').fill(service);
+  await expectAccessibleLayout(page);
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page.getByText('Draft not yet approved')).toBeVisible();
+  await page.getByRole('button', { name: 'Approve plan' }).click();
+  await expect(page.getByText(`Service to be provided: ${service}`)).toBeVisible();
+  await expectAccessibleLayout(page);
+  expect(errors).toEqual([]);
+
+  // Someone who only reads care plans is offered nothing to change.
+  const context = await browser.newContext({ ...test.info().project.use });
+  const carer = await context.newPage();
+  await signInAs(carer, 'Caregiver');
+  await carer.goto('/caregiver/care-plans/support-plan');
+  await carer.getByLabel('Resident', { exact: true }).selectOption({ index: 1 });
+  await expect(carer.getByRole('heading', { name: 'Plan in force' })).toBeVisible();
+  await expect(carer.getByRole('button', { name: /plan|draft/i })).toHaveCount(0);
+  await context.close();
+});
+
 test('the caregiver’s pages fit small and large screens', async ({ page }) => {
   test.skip(isPhone(), 'Sizes are set explicitly; one browser is enough.');
   test.setTimeout(150_000);
   await signInAs(page, 'Caregiver');
-  for (const path of ['', '/daily-care', '/tasks', '/handover', '/care-plans']) {
+  for (const path of ['', '/residents', '/daily-care', '/tasks', '/handover', '/care-plans']) {
     await page.goto(`/caregiver${path}`);
     for (const width of [320, 390, 768, 1024, 1366, 1920]) {
       await page.setViewportSize({ width, height: 800 });

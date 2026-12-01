@@ -24,6 +24,7 @@ const FACILITY_PAGES = [
 const CARE_PAGES = ['Daily care', 'Daily reports', 'Care plans', 'Tasks', 'Shift handover'];
 const ROOM_PAGES = ['Rooms & beds', 'Reservations', 'Occupancy', 'Buildings & categories'];
 const ADMISSION_PAGES = ['Residents', 'Admissions', 'Enquiries'];
+const REGISTRAR_PAGES = ['Residents', 'Register resident', 'Admissions', 'Enquiries'];
 const CLINICAL_PAGES = [
   'Clinical records',
   'Vital signs',
@@ -71,7 +72,7 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
     'Backups',
   ],
   Admin: [
-    ...ADMISSION_PAGES,
+    ...REGISTRAR_PAGES,
     'Daily reports',
     'Care plans',
     'Tasks',
@@ -142,7 +143,7 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
     'Roles & permissions',
   ],
   'Care Manager': [
-    ...ADMISSION_PAGES,
+    ...REGISTRAR_PAGES,
     'Daily care',
     'Daily reports',
     'Care plans',
@@ -167,7 +168,8 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
   ],
   Caregiver: [
     'Residents',
-    ...CARE_PAGES,
+    // Caregivers fill daily reports in on the Daily care page.
+    ...CARE_PAGES.filter((page) => page !== 'Daily reports'),
     ...SAFETY_PAGES,
     'Diet requirements',
     'Meal orders',
@@ -321,7 +323,7 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
     'Maintenance requests',
   ],
   'Facility Manager': [
-    'Residents',
+    ...REGISTRAR_PAGES,
     'Daily reports',
     'Tasks',
     ...SAFETY_PAGES,
@@ -349,7 +351,7 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
     ...FACILITY_PAGES,
   ],
   'Branch Manager': [
-    ...ADMISSION_PAGES,
+    ...REGISTRAR_PAGES,
     'Daily reports',
     'Tasks',
     ...SAFETY_PAGES,

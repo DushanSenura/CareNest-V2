@@ -126,6 +126,7 @@ export function useSave() {
         'test-roles',
         'daily-reports',
         'report-access-grants',
+        'registration',
       ].includes(String(queryKey[0]).split('/')[0]!);
     await queryClient.cancelQueries({ predicate });
     await queryClient.invalidateQueries({ predicate });

@@ -48,6 +48,7 @@ Runs an organization or facility: staff accounts, residents and admissions, oper
 Opens at `/admin`. On a phone the bottom bar holds Home, Residents, Accounts, Report centre; everything else is under **More**.
 
 - **Residents** — find a resident and open the parts of the record your role allows
+- **Register resident** — register a new resident step by step, saving as you go
 - **Admissions** — follow applications from draft to admission
 - **Enquiries** — record and follow up admission enquiries
 - **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day
@@ -139,9 +140,10 @@ Leads care: assessments and care plans, daily care review, staff assignments, in
 Opens at `/care-manager`. On a phone the bottom bar holds Home, Residents, Care plans, Tasks; everything else is under **More**.
 
 - **Residents** — find a resident and open the parts of the record your role allows
+- **Register resident** — register a new resident step by step, saving as you go
 - **Admissions** — follow applications from draft to admission
 - **Enquiries** — record and follow up admission enquiries
-- **Daily care** — work through the day’s care checklist and record each outcome
+- **Daily care** — fill in each resident’s basic daily report and save it
 - **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day
 - **Care plans** — read, write, approve and review care plans
 - **Plan templates** — keep reusable plan templates
@@ -187,8 +189,7 @@ Gives daily care to the residents assigned to you. Record what you did as you do
 Opens at `/caregiver`. On a phone the bottom bar holds Home, Daily care, Residents, Tasks; everything else is under **More**.
 
 - **Residents** — find a resident and open the parts of the record your role allows
-- **Daily care** — work through the day’s care checklist and record each outcome
-- **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day
+- **Daily care** — fill in each resident’s basic daily report and save it
 - **Care plans** — read, write, approve and review care plans
 - **Tasks** — create, assign and complete tasks, as a list or board
 - **Shift handover** — write and acknowledge shift handovers
@@ -216,7 +217,7 @@ Nursing care, observations, medication administration and escalations. Always ch
 Opens at `/nurse`. On a phone the bottom bar holds Home, Residents, Medication schedule, Vital signs; everything else is under **More**.
 
 - **Residents** — find a resident and open the parts of the record your role allows
-- **Daily care** — work through the day’s care checklist and record each outcome
+- **Daily care** — fill in each resident’s basic daily report and save it
 - **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day
 - **Care plans** — read, write, approve and review care plans
 - **Tasks** — create, assign and complete tasks, as a list or board
@@ -352,6 +353,9 @@ Facility operations: rooms, staff coverage, maintenance, stock, visits and trans
 Opens at `/facility-manager`. On a phone the bottom bar holds Home, Residents, Rooms & beds, Work orders; everything else is under **More**.
 
 - **Residents** — find a resident and open the parts of the record your role allows
+- **Register resident** — register a new resident step by step, saving as you go
+- **Admissions** — follow applications from draft to admission
+- **Enquiries** — record and follow up admission enquiries
 - **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day
 - **Tasks** — create, assign and complete tasks, as a list or board
 - **Incidents** — report incidents and follow their review
@@ -400,6 +404,7 @@ The same oversight for one branch.
 Opens at `/branch-manager`. On a phone the bottom bar holds Home, Residents, Visits, Report centre; everything else is under **More**.
 
 - **Residents** — find a resident and open the parts of the record your role allows
+- **Register resident** — register a new resident step by step, saving as you go
 - **Admissions** — follow applications from draft to admission
 - **Enquiries** — record and follow up admission enquiries
 - **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day

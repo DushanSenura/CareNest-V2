@@ -159,7 +159,6 @@ describe('starting a report', () => {
   it('is limited to the roles and residents that may', async () => {
     const t = await team();
     const body = { residentId: t.person.id };
-    await refused(t.other.browser.post('/daily-reports', body), 404);
     await refused(t.nurse.browser.post('/daily-reports', body), 403);
     const guest = await world.signedIn('GUEST', placeOf(t.tenant));
     await refused(guest.browser.post('/daily-reports', body), 403);
@@ -168,7 +167,10 @@ describe('starting a report', () => {
     const elsewhere = await team();
     await refused(elsewhere.admin.browser.get(`/daily-reports/${id}`), 404);
     await refused(elsewhere.carer.browser.post('/daily-reports', body), 404);
-    await refused(t.other.browser.get(`/daily-reports/${id}`), 404);
+    // No assignment is needed within the home, and the resident record stays closed.
+    await ok(t.other.browser.post('/daily-reports', body), 201);
+    await ok(t.other.browser.get(`/daily-reports/${id}`));
+    await refused(t.other.browser.get(`/residents/${t.person.id}`), 404);
   });
 
   it('has no way to finalize or delete', async () => {
@@ -354,8 +356,34 @@ describe('filling in a report', () => {
     expect(await world.prisma.dailyResidentReport.count({ where: { residentId: quiet.id } })).toBe(
       0,
     );
+    // A caregiver sees every current resident of the home, assigned or not.
     const mine = await ok(t.carer.browser.get('/daily-reports'));
-    expect(mine.rows.map((row: { id: string }) => row.id)).toEqual([t.person.id]);
+    expect(mine.rows.map((row: { id: string }) => row.id).sort()).toEqual(
+      [t.person.id, quiet.id].sort(),
+    );
+  });
+
+  it('counts the day, and searches the home’s residents by name or bed', async () => {
+    const mine = await ok(t.carer.browser.get('/daily-reports'));
+    // Two in the home: one with the report started above, and one still without.
+    expect(mine.counts).toEqual({ residents: 2, created: 1, drafts: 1, notStarted: 1 });
+    const started = mine.rows.find((row: { id: string }) => row.id === t.person.id);
+    expect(started.age).toBeGreaterThan(80);
+    expect(started.report.outstanding).toEqual(
+      expect.objectContaining({ pending: expect.any(Number), overdue: expect.any(Number) }),
+    );
+    const found = await ok(
+      t.carer.browser.get(`/daily-reports?search=${t.person.lastName}&show=MISSING`),
+    );
+    // Filtering the list leaves the counts of the day as they are.
+    expect(found.rows).toEqual([]);
+    expect(found.counts).toEqual(mine.counts);
+    const none = await ok(t.carer.browser.get('/daily-reports?search=no-such-bed'));
+    expect(none.rows).toEqual([]);
+    // A colleague without an assignment finds the same resident.
+    const theirs = await ok(t.other.browser.get(`/daily-reports?search=${t.person.lastName}`));
+    expect(theirs.rows).toHaveLength(1);
+    expect(theirs.counts).toEqual(mine.counts);
   });
 
   it('reminds in the evening, once for each reminder time, without resident detail', async () => {
@@ -376,6 +404,105 @@ describe('filling in a report', () => {
     });
     expect(notices).toHaveLength(1);
     expect(notices[0]!.title).not.toContain(t.person.lastName);
+  });
+});
+
+describe('the basic daily report', () => {
+  it('is saved by whoever contributes, replacing only their own earlier entry', async () => {
+    const t = await team();
+    const { id } = await ok(
+      t.carer.browser.post('/daily-reports', { residentId: t.person.id }),
+      201,
+    );
+    const basic = (data: object, extra: object = {}) => ({
+      category: 'BASIC',
+      time: '00:00',
+      data,
+      ...extra,
+    });
+    await refused(add(t.carer.browser, id, basic({})), 400);
+    const first = await ok(add(t.carer.browser, id, basic({ wellbeing: 'WELL' })), 201);
+    await ok(
+      add(
+        t.carer.browser,
+        id,
+        basic({ wellbeing: 'OKAY', fluidMl: 800 }, { correctsId: first.id }),
+      ),
+      201,
+    );
+    await refused(
+      add(t.nurse.browser, id, basic({ wellbeing: 'WELL' }, { correctsId: first.id })),
+      403,
+    );
+    const report = await ok(t.facility.browser.get(`/daily-reports/${id}`));
+    const standing = report.content.entries.filter((e: { replaced: boolean }) => !e.replaced);
+    expect(standing).toEqual([
+      expect.objectContaining({ data: { wellbeing: 'OKAY', fluidMl: 800 } }),
+    ]);
+  });
+});
+
+describe('the interim support plan', () => {
+  const answer = (extra: object = {}) => ({
+    options: [],
+    level: 'NOT_ASSESSED',
+    detail: '',
+    service: '',
+    ...extra,
+  });
+  const plan = (sections: object, version = 0) => ({
+    doctor: 'Dr Fictional',
+    diagnosis: 'Fictional condition',
+    reviewOn: dayFromNow(30),
+    sections,
+    version,
+  });
+  const oral = answer({ options: ['NATURAL_TEETH'], service: 'Soft brush, morning and night' });
+  const diet = answer({ options: ['DIABETIC'] });
+
+  it('is drafted, confirmed by a clinician and approved', async () => {
+    const t = await team();
+    const path = `/care/residents/${t.person.id}/support-plan`;
+    await refused(t.carer.browser.put(path, plan({ oral })), 403);
+    // Clinical instructions are not a care manager's to write, nor the others a nurse's.
+    await refused(t.manager.browser.put(path, plan({ diet })), 403);
+    await refused(t.nurse.browser.put(path, plan({ oral })), 403);
+    await refused(
+      t.manager.browser.put(path, plan({ oral: answer({ options: ['UNKNOWN'] }) })),
+      400,
+    );
+    const first = await ok(t.manager.browser.put(path, plan({ oral })));
+    const second = await ok(t.nurse.browser.put(path, plan({ oral, diet }, first.version)));
+    const approval = { version: second.version, effectiveFrom: today };
+    await refused(
+      t.manager.browser.post(`${path}/approval`, approval),
+      409,
+      'CLINICAL_SIGNATURE_NEEDED',
+    );
+    await refused(t.nurse.browser.post(`${path}/approval`, approval), 403);
+    await ok(t.nurse.browser.post(`${path}/clinical-signature`, { version: second.version }));
+    await ok(
+      t.manager.browser.post(`${path}/approval`, { ...approval, version: second.version + 1 }),
+    );
+
+    const view = await ok(t.carer.browser.get(path));
+    expect(view.current).toMatchObject({ number: 1, status: 'APPROVED', effectiveFrom: today });
+    expect(view.draft).toBeNull();
+    // A later draft changes nothing until it is approved, and the approved version stays.
+    const next = await ok(t.manager.browser.put(path, plan({ diet, oral: answer() })));
+    expect((await ok(t.manager.browser.get(path))).current.number).toBe(1);
+    await ok(
+      t.manager.browser.post(`${path}/approval`, {
+        version: next.version,
+        effectiveFrom: dayFromNow(1),
+      }),
+    );
+    const after = await ok(t.manager.browser.get(path));
+    expect(after.current.number).toBe(1);
+    expect(after.history).toHaveLength(2);
+
+    const outsider = await team();
+    await refused(outsider.manager.browser.get(path), 404);
   });
 });
 

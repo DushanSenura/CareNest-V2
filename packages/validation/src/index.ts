@@ -20,3 +20,5 @@ export * from './messaging.js';
 export * from './reporting.js';
 export * from './integrations.js';
 export * from './daily-reports.js';
+export * from './registration.js';
+export * from './support-plan.js';

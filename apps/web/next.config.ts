@@ -37,6 +37,10 @@ const config: NextConfig = {
   devIndicators: false,
   reactStrictMode: true,
   transpilePackages: ['@carenest/ui'],
+  // There is no landing page: the application starts at sign-in.
+  async redirects() {
+    return [{ source: '/', destination: '/login', permanent: false }];
+  },
   // The browser talks to one origin; Next forwards API calls so session cookies stay first-party.
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${apiInternalUrl()}/api/:path*` }];

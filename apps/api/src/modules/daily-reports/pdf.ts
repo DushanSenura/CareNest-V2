@@ -24,7 +24,7 @@ const FAMILIES: Record<Script, string> = {
 };
 
 let fonts: [string, Buffer][] | undefined;
-function loadFonts(): [string, Buffer][] {
+export function loadFonts(): [string, Buffer][] {
   fonts ??= Object.entries(FAMILIES).flatMap(([script, path]) =>
     [400, 700].map((weight): [string, Buffer] => [
       `${script}-${weight}`,
@@ -60,7 +60,7 @@ export function runsOf(text: string): { script: Script; text: string }[] {
 }
 
 /** Joined letters such as "fi" would be lost when the text is searched or copied. */
-const featuresFor = (script: Script) =>
+export const featuresFor = (script: Script) =>
   (script === 'latin' || script === 'ext' ? { liga: false } : undefined) as never;
 
 const words = (value: string) =>

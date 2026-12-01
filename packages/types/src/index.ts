@@ -47,6 +47,7 @@ export interface ReadinessReport {
   dependencies: Record<DependencyName, DependencyStatus>;
 }
 export * from './residents.js';
+export * from './registration.js';
 export * from './accommodation.js';
 export * from './care.js';
 export * from './clinical.js';
@@ -63,3 +64,4 @@ export * from './messaging.js';
 export * from './reporting.js';
 export * from './integrations.js';
 export * from './daily-reports.js';
+export * from './support-plan.js';

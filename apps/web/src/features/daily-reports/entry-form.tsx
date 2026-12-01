@@ -11,17 +11,19 @@ import {
   dailyEntrySchema,
 } from '@carenest/validation';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useSave } from '@/features/organizations/shared';
 import { errorMessage, send } from '@/lib/api';
+import { DraftsContext, type SaveState } from './drafts';
 import { CategoryField, type FieldValue } from './fields';
 import { reportKey } from './shared';
 
+/** The amounts most often drunk, in millilitres. */
+const QUICK_FLUID = [50, 100, 150, 200, 250];
+
 /** How long typing must pause before the draft is saved. */
 const PAUSE_MS = 1_500;
-
-type SaveState = 'clean' | 'unsaved' | 'saving' | 'saved' | 'failed' | 'offline' | 'locked';
 
 const STATES: Record<SaveState, string> = {
   clean: '',
@@ -155,6 +157,22 @@ export function EntryForm({
     return chain.current;
   }, [category, draftPath, queryClient, report.id]);
 
+  const drafts = useContext(DraftsContext);
+  const shared = collect ? null : drafts;
+  useEffect(() => {
+    if (!shared) return;
+    shared.set(category, {
+      state,
+      flush,
+      drop: () => {
+        clearTimeout(timer.current);
+        pending.current = null;
+      },
+      saved: () => pending.current === null,
+    });
+    return () => shared.remove(category);
+  }, [shared, category, state, flush]);
+
   // Leaving the section keeps what was typed.
   useEffect(() => () => void flush(), [flush]);
   useEffect(() => {
@@ -278,14 +296,29 @@ export function EntryForm({
       {info.fields
         .filter((field) => !field.professional || report.may.add.includes('VITALS'))
         .map((field) => (
-          <CategoryField
-            key={field.name}
-            field={field}
-            value={form.data[field.name] as FieldValue}
-            side={String(form.data.side ?? '')}
-            error={errors[field.name]}
-            onChange={(value) => set(field.name, value)}
-          />
+          <div key={field.name} className="grid gap-2">
+            <CategoryField
+              field={field}
+              value={form.data[field.name] as FieldValue}
+              side={String(form.data.side ?? '')}
+              error={errors[field.name]}
+              onChange={(value) => set(field.name, value)}
+            />
+            {category === 'HYDRATION' && field.name === 'consumedMl' && (
+              <div role="group" aria-label="Quick amounts" className="flex flex-wrap gap-2">
+                {QUICK_FLUID.map((amount) => (
+                  <Button
+                    key={amount}
+                    variant="secondary"
+                    aria-pressed={Number(form.data.consumedMl) === amount}
+                    onClick={() => set('consumedMl', String(amount))}
+                  >
+                    {amount} ml
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
         ))}
       <TextareaField
         label="Note (optional)"
@@ -332,7 +365,8 @@ export function EntryForm({
             {correcting ? 'Cancel' : 'Discard'}
           </Button>
         )}
-        {!collect && (
+        {/* Where the page has one Save Draft for every section, a second is not needed. */}
+        {!collect && !drafts && (
           <Button
             variant="secondary"
             disabled={state === 'locked'}

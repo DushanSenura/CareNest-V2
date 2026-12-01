@@ -61,12 +61,12 @@ function yesNo() {
   ];
 }
 
-export function Contacts({ resident, closed }: SectionProps) {
+export function Contacts({ resident }: SectionProps) {
   const { can } = useUser();
   const save = useSave();
   const [editing, setEditing] = useState<ResidentContactDetail | 'new' | null>(null);
   const [removing, setRemoving] = useState<ResidentContactDetail | null>(null);
-  const editable = can('residents.update') && !closed;
+  const editable = can('residents.update');
   const base = `/residents/${resident.id}/contacts`;
   return (
     <Panel
@@ -201,7 +201,7 @@ function ConfirmRemoval({
   );
 }
 
-export function Consents({ resident, closed }: SectionProps) {
+export function Consents({ resident }: SectionProps) {
   const { can } = useUser();
   const save = useSave();
   const [recording, setRecording] = useState(false);
@@ -209,8 +209,7 @@ export function Consents({ resident, closed }: SectionProps) {
     <Panel
       title="Consent"
       action={
-        can('residents.update') &&
-        !closed && (
+        can('residents.update') && (
           <Button size="sm" onClick={() => setRecording(true)}>
             <Plus aria-hidden />
             Record consent

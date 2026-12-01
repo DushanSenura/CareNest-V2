@@ -3,11 +3,13 @@
 import type { ResidentSummary } from '@carenest/types';
 import { Button } from '@carenest/ui';
 import { RESIDENT_STATUSES } from '@carenest/validation';
+import { UserPlus } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ResourceList } from '@/components/tables/resource-list';
 import { RequireAccess } from '@/features/auth/require-access';
 import { useUser } from '@/features/auth/session';
+import { ResidentActivation } from '@/features/residents/activation';
 import {
   choices,
   FilterSelect,
@@ -23,18 +25,37 @@ function Residents() {
   const places = usePlaces();
   const [facilityId, setFacility] = useState('');
   const [status, setStatus] = useState('');
+  const [mine, setMine] = useState('');
   const profiles = can('residents.read');
+  const caregiver = user.assignment.role === 'CAREGIVER';
   return (
     <div className="grid gap-3">
+      {can('residents.register') && (
+        <Button asChild className="justify-self-start">
+          <Link href={`${href('residents')}/register`}>
+            <UserPlus aria-hidden />
+            Register resident
+          </Link>
+        </Button>
+      )}
       <ResourceList<ResidentSummary>
         key={params.query}
         initialSearch={params.query}
-        title={user.assignment.role === 'CAREGIVER' ? 'My residents' : 'Residents'}
+        title="Residents"
         path="residents"
         searchLabel="Search by name or reference"
-        filters={{ facilityId, status }}
+        filters={{ facilityId, status, reach: caregiver && !mine ? 'all' : undefined }}
         filterControls={
           <div className="grid gap-3 sm:flex">
+            {caregiver && (
+              <FilterSelect
+                label="Assignment"
+                all="All residents"
+                value={mine}
+                onChange={setMine}
+                options={[{ value: 'mine', label: 'Assigned to me' }]}
+              />
+            )}
             <FilterSelect
               label="Facility"
               all="All facilities"
@@ -62,11 +83,15 @@ function Residents() {
               </p>
               <p className="text-muted-foreground">
                 {resident.reference} · {placeName(resident)}
+                {resident.room && ` · Room ${resident.room}`}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <ResidentBadge status={resident.status} />
-              {profiles && (
+              {resident.assigned === false && (
+                <span className="text-sm text-muted-foreground">View only · not assigned</span>
+              )}
+              {profiles && resident.assigned !== false && (
                 <Button asChild variant="secondary" size="sm">
                   <Link
                     href={`${href('residents')}/${resident.id}`}
@@ -76,6 +101,9 @@ function Residents() {
                   </Link>
                 </Button>
               )}
+              {profiles && resident.assigned !== false && (
+                <ResidentActivation resident={resident} />
+              )}
             </div>
           </>
         )}
@@ -83,9 +111,9 @@ function Residents() {
       <p className="text-sm text-muted-foreground">
         {!profiles
           ? 'Your role sees the directory of current residents only.'
-          : user.assignment.role === 'CAREGIVER'
-            ? 'You see the residents currently assigned to you.'
-            : 'Residents are added when an admission application is approved.'}
+          : caregiver
+            ? 'You can open records only for residents assigned to you. Others show basic details.'
+            : 'Residents appear here once a registration or admission application is submitted. Drafts are on the Admissions page.'}
       </p>
     </div>
   );

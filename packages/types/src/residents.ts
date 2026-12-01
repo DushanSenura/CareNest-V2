@@ -114,6 +114,13 @@ export interface ResidentSummary {
   status: ResidentStatus;
   facility: Named;
   branch: Named | null;
+  /** Given to those who open full records: when it was deactivated, if it is now. */
+  deactivatedAt?: string | null;
+  version?: number;
+  /** In a caregiver’s list: whether this resident is assigned to them. */
+  assigned?: boolean;
+  /** In a caregiver’s list: the room and bed occupied today. */
+  room?: string | null;
 }
 
 export interface ResidentContactDetail {
@@ -246,6 +253,13 @@ export interface AssessmentRecord {
   assessedBy: string;
 }
 
+export interface Confirmation {
+  admittedOn: string;
+  by: string;
+  role: string | null;
+  at: string;
+}
+
 export interface ApplicationDetail extends ApplicationSummary {
   preferredName: string | null;
   dateOfBirth: string | null;
@@ -270,7 +284,10 @@ export interface ApplicationDetail extends ApplicationSummary {
     status: ApplicationStatus;
     note: string | null;
     actor: string;
+    role: string | null;
     at: string;
   }[];
+  /** Who confirmed the admission, and the date it took effect. */
+  confirmation: Confirmation | null;
   version: number;
 }

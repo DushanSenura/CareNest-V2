@@ -46,6 +46,12 @@ const report = (status: 'DRAFT' | 'FINALIZED', notes: number): DailyReportDetail
     targetMl: null,
   }),
   drafts: [],
+  profile: {
+    careRequirements: null,
+    mobilityNeeds: null,
+    dietaryRequirements: null,
+    allergies: null,
+  },
   visible: [...DAILY_CATEGORIES],
   may: {
     add: [],

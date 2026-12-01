@@ -29,9 +29,12 @@ const size = (bytes: number) =>
     : `${(bytes / 1_048_576).toFixed(1)} MB`;
 
 /** Mirrors the server's rule so that only permitted choices are offered. The server decides. */
-function useCategories(): DocumentCategory[] {
+export function useCategories(path: string): DocumentCategory[] {
   const { can } = useUser();
+  // Registrars gather identification and medical reports while an application is open.
+  const intake = path.startsWith('admissions/') && can('residents.register');
   return DOCUMENT_CATEGORIES.filter((category) => {
+    if (intake && category !== 'FINANCIAL') return true;
     if (category === 'MEDICAL_REPORT') return can('medical_history.read');
     if (category === 'IDENTIFICATION' || category === 'FINANCIAL') {
       return can('residents.update') || can('admissions.approve') || can('billing.read');
@@ -58,7 +61,7 @@ function UploadDialog({
   replaces: DocumentSummary | null;
   onClose: () => void;
 }) {
-  const categories = useCategories();
+  const categories = useCategories(path);
   const queryClient = useQueryClient();
   const [category, setCategory] = useState<string>(replaces?.category ?? 'ADMISSION');
   const [title, setTitle] = useState(replaces?.title ?? '');
@@ -77,6 +80,7 @@ function UploadDialog({
       toast.success('Document uploaded.');
       onClose();
       await queryClient.invalidateQueries({ queryKey: ['documents'] });
+      await queryClient.invalidateQueries({ queryKey: ['registration'] });
     },
   });
   return (

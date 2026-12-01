@@ -14,7 +14,7 @@ import type { Principal, RequestMeta } from '../../common/security/principal.js'
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuditService } from '../audit-logs/audit.service.js';
-import { residentScope } from '../residents/access.js';
+import { outlineScope, residentScope } from '../residents/access.js';
 import { progressOf } from './rules.js';
 
 const CONTRIBUTORS = {
@@ -97,8 +97,12 @@ export class DailyAccess {
     private readonly audit: AuditService,
   ) {}
 
-  /** Residents whose reports the caller may open. */
+  /**
+   * Residents whose reports the caller may open. For daily reports a caregiver needs no assignment:
+   * every current resident of their facility or branch is theirs to report on.
+   */
   residents(actor: Principal): Prisma.ResidentWhereInput {
+    if (actor.role === 'CAREGIVER') return { OR: [residentScope(actor), outlineScope(actor)] };
     if (!needsGrant(actor)) return residentScope(actor);
     return {
       residentAccessGrants: {

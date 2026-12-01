@@ -18,6 +18,12 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import {
+  type SupportActionInput,
+  supportActionSchema,
+  type SupportApprovalInput,
+  supportApprovalSchema,
+  type SupportPlanInput,
+  supportPlanSchema,
   assigneeQuerySchema,
   assessmentRecordSchema,
   type AssessmentRecordInput,
@@ -79,6 +85,7 @@ import { MAX_FILE_BYTES } from '../documents/files.js';
 import { DailyCareService } from './daily.service.js';
 import { PlansService } from './plans.service.js';
 import { TeamworkService } from './teamwork.service.js';
+import { SupportPlansService } from './support-plans.service.js';
 
 type Id = string;
 
@@ -508,9 +515,69 @@ export class CollaborationController {
   }
 }
 
+@ApiTags('interim support plans')
+@Controller('care/residents/:residentId/support-plan')
+export class SupportPlansController {
+  constructor(private readonly service: SupportPlansService) {}
+
+  @RequirePermission('care_plans.read')
+  @Get()
+  view(
+    @Param('residentId', ParseUUIDPipe) residentId: string,
+    @CurrentPrincipal() actor: Principal,
+  ) {
+    return this.service.view(actor, residentId);
+  }
+
+  @RequirePermission('support_plans.write', 'support_plans.write_clinical')
+  @Put()
+  @ApiZodBody(supportPlanSchema)
+  save(
+    @Param('residentId', ParseUUIDPipe) residentId: string,
+    @Body(new ZodPipe(supportPlanSchema)) body: SupportPlanInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.save(actor, residentId, body, meta);
+  }
+
+  @RequirePermission('support_plans.write_clinical')
+  @Post('clinical-signature')
+  @HttpCode(200)
+  @ApiZodBody(supportActionSchema)
+  sign(
+    @Param('residentId', ParseUUIDPipe) residentId: string,
+    @Body(new ZodPipe(supportActionSchema)) body: SupportActionInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.signClinical(actor, residentId, body, meta);
+  }
+
+  @RequirePermission('support_plans.approve')
+  @Post('approval')
+  @HttpCode(200)
+  @ApiZodBody(supportApprovalSchema)
+  approve(
+    @Param('residentId', ParseUUIDPipe) residentId: string,
+    @Body(new ZodPipe(supportApprovalSchema)) body: SupportApprovalInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.approve(actor, residentId, body, meta);
+  }
+}
+
 @Module({
-  controllers: [PlansController, DailyCareController, TeamworkController, CollaborationController],
+  controllers: [
+    PlansController,
+    DailyCareController,
+    TeamworkController,
+    CollaborationController,
+    SupportPlansController,
+  ],
   providers: [
+    SupportPlansService,
     CareAccess,
     DailyCareService,
     PlansService,

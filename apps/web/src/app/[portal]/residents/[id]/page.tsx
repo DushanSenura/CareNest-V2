@@ -25,6 +25,7 @@ import {
 import { RequireAccess } from '@/features/auth/require-access';
 import { ResidentDailyReports } from '@/features/daily-reports/resident-panel';
 import { useUser } from '@/features/auth/session';
+import { ResidentActivation } from '@/features/residents/activation';
 import { useSave } from '@/features/organizations/shared';
 import { Loaded, PageTitle, Panel } from '@/features/platform/section';
 import { AllergiesPanel, ResidentAllergyNotice } from '@/features/clinical/allergies';
@@ -45,6 +46,7 @@ import { RehabPlansList } from '@/features/rehab/plans';
 import { SessionsList } from '@/features/rehab/sessions';
 import { AppointmentsList } from '@/features/schedule/appointments';
 import { DocumentsPanel } from '@/features/residents/documents-panel';
+import { RegistrationRecord } from '@/features/residents/registration/record';
 import { CareTeam, Consents, Contacts, Timeline } from '@/features/residents/resident-sections';
 import {
   choices,
@@ -81,7 +83,7 @@ function Actions({ resident }: { resident: ResidentDetail }) {
   const { version } = resident;
   return (
     <div className="flex flex-wrap gap-2 print:hidden">
-      {can('residents.update') && !ENDED.includes(resident.status) && (
+      {can('residents.update') && (
         <Button variant="secondary" onClick={() => setOpen('edit')}>
           Edit details
         </Button>
@@ -105,6 +107,7 @@ function Actions({ resident }: { resident: ResidentDetail }) {
           )}
         </>
       )}
+      <ResidentActivation resident={resident} size="md" />
 
       {open === 'edit' && (
         <EntityDialog
@@ -346,7 +349,16 @@ function Profile({ resident }: { resident: ResidentDetail }) {
     can('care_plans.read') && {
       key: 'care-plans',
       label: 'Care plans',
-      content: <ResidentPlans {...careProps} />,
+      content: (
+        <div className="grid gap-3">
+          <Button asChild variant="secondary" className="justify-self-start">
+            <Link href={`${href('care-plans/support-plan')}?resident=${careProps.residentId}`}>
+              Interim support plan
+            </Link>
+          </Button>
+          <ResidentPlans {...careProps} />
+        </div>
+      ),
     },
     (can('daily_care.read') || can('observations.read')) && {
       key: 'daily-care',
@@ -390,6 +402,11 @@ function Profile({ resident }: { resident: ResidentDetail }) {
       key: 'documents',
       label: 'Documents',
       content: <DocumentsPanel path={`residents/${resident.id}/documents`} closed={closed} />,
+    },
+    {
+      key: 'registration',
+      label: 'Registration',
+      content: <RegistrationRecord residentId={resident.id} />,
     },
     { key: 'timeline', label: 'Timeline', content: <Timeline residentId={resident.id} /> },
   ];

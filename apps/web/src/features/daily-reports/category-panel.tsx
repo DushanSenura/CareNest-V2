@@ -1,25 +1,35 @@
 'use client';
 
-import type { DailyCheckView, DailyReportDetail } from '@carenest/types';
+import type { CareRecordEntry, DailyCheckView, DailyReportDetail } from '@carenest/types';
 import { Button, EmptyState } from '@carenest/ui';
 import { categoryInfo, type DailyCategoryKey, dailyMarkSchema } from '@carenest/validation';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, History } from 'lucide-react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { z } from 'zod';
 import { formSchema } from '@/components/forms/actions';
 import { EntityDialog } from '@/components/forms/entity-dialog';
 import { useUser } from '@/features/auth/session';
+import { CorrectRecordDialog, RecordSlotDialog } from '@/features/care/record-dialogs';
 import { useSave } from '@/features/organizations/shared';
 import { Panel } from '@/features/platform/section';
+import { errorMessage, getData } from '@/lib/api';
 import { humanise } from '@/lib/format';
 import { EntryForm } from './entry-form';
 import { categoryLines, entryText, ReportBadge, SHIFT_LABELS } from './shared';
 
+/** The care category whose entry asks for an amount. */
+const CARE_OF: Record<string, 'MEALS' | 'HYDRATION'> = {
+  NUTRITION: 'MEALS',
+  HYDRATION: 'HYDRATION',
+};
+
 /** Where a section's own records are kept, for the sections that read another module. */
 const SOURCE: Partial<Record<DailyCategoryKey, [segment: string, label: string]>> = {
   VITALS: ['vitals', 'Record vital signs'],
-  PERSONAL_CARE: ['daily-care', 'Open Daily care'],
   NUTRITION: ['meals', 'Open meals'],
   MEDICATION: ['medication-schedule', 'Open the medication record'],
   SAFETY: ['maintenance-requests', 'Report a fault'],
@@ -27,7 +37,6 @@ const SOURCE: Partial<Record<DailyCategoryKey, [segment: string, label: string]>
 };
 const SOURCE_PERMISSION = {
   vitals: 'vitals.read',
-  'daily-care': 'daily_care.read',
   meals: 'meals.read',
   'medication-schedule': 'medications.read',
   'maintenance-requests': 'maintenance.request',
@@ -44,7 +53,13 @@ function Check({
   editable: boolean;
 }) {
   const save = useSave();
+  const { can } = useUser();
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [recording, setRecording] = useState(false);
+  // Care plan activities are recorded here; doses and therapy only in their own records.
+  const [kind, activityId, hour, minute] = check.key.split(':');
+  const planned = kind === 'care';
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 py-2">
       <div className="min-w-0 text-sm">
@@ -55,6 +70,15 @@ function Check({
       </div>
       <div className="flex items-center gap-2">
         <ReportBadge value={check.state} />
+        {editable && planned && check.state !== 'COMPLETED' && can('daily_care.create') && (
+          <Button
+            size="sm"
+            aria-label={`Record: ${check.title} at ${check.time}`}
+            onClick={() => setRecording(true)}
+          >
+            Record
+          </Button>
+        )}
         {editable && check.state !== 'COMPLETED' && (
           <Button
             variant="secondary"
@@ -66,6 +90,27 @@ function Check({
           </Button>
         )}
       </div>
+      {recording && (
+        <RecordSlotDialog
+          residentId={report.residentId}
+          name={report.content.resident.name}
+          date={report.date}
+          slot={{
+            activityId: activityId!,
+            dueTime: `${hour}:${minute}`,
+            category: CARE_OF[check.category] ?? 'OTHER',
+            title: check.title,
+            instructions: null,
+            priority: 'ROUTINE',
+            state: 'DUE',
+            record: null,
+          }}
+          onClose={() => {
+            setRecording(false);
+            void queryClient.invalidateQueries({ queryKey: ['daily-reports'] });
+          }}
+        />
+      )}
       {open && (
         <EntityDialog
           title="Why was this not done?"
@@ -105,18 +150,69 @@ function Check({
   );
 }
 
+/** Changes a care entry of one's own. The entry itself is read first, as it is now. */
+function CorrectCare({
+  report,
+  id,
+  label,
+}: {
+  report: DailyReportDetail;
+  id: string;
+  label: string;
+}) {
+  const queryClient = useQueryClient();
+  const find = useMutation({
+    mutationFn: async () => {
+      const rows = await getData<CareRecordEntry[]>(
+        `/care/residents/${report.residentId}/records?from=${report.date}&to=${report.date}&pageSize=100`,
+      );
+      const record = rows.find((row) => row.id === id);
+      if (!record) throw new Error('This entry has changed. Reload the report.');
+      return record;
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+  return (
+    <>
+      <Button
+        variant="secondary"
+        size="sm"
+        className="mt-2"
+        aria-label={`Correct: ${label}`}
+        loading={find.isPending}
+        onClick={() => find.mutate()}
+      >
+        <History aria-hidden />
+        Correct
+      </Button>
+      {find.data && (
+        <CorrectRecordDialog
+          record={find.data}
+          onClose={() => {
+            find.reset();
+            void queryClient.invalidateQueries({ queryKey: ['daily-reports'] });
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 /** One section of the report: what was expected, what was recorded, and a form to add to it. */
 export function CategoryPanel({
   report,
   category,
   shift,
   editable,
+  bare = false,
 }: {
   report: DailyReportDetail;
   category: DailyCategoryKey;
   shift: string;
   /** False when an earlier revision is being read. */
   editable: boolean;
+  /** Inside something that already shows the section's title. */
+  bare?: boolean;
 }) {
   const { user, can, href } = useUser();
   const [correcting, setCorrecting] = useState<
@@ -125,15 +221,22 @@ export function CategoryPanel({
   const info = categoryInfo(category);
   const { entries, sources, checks } = categoryLines(report.content, category, shift);
   const adds = editable && report.may.add.includes(category);
-  const source = SOURCE[category];
+  const pathname = usePathname();
+  // No link to the page that is already open.
+  const source = SOURCE[category] && href(SOURCE[category][0]) !== pathname && SOURCE[category];
   const hydration = report.content.hydration;
 
   return (
-    <section aria-labelledby="section-title" className="grid min-w-0 content-start gap-4">
+    <section
+      aria-labelledby={bare ? undefined : 'section-title'}
+      className="grid min-w-0 content-start gap-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="section-title" className="text-lg font-semibold">
-          {info.title}
-        </h2>
+        {!bare && (
+          <h2 id="section-title" className="text-lg font-semibold">
+            {info.title}
+          </h2>
+        )}
         {source && can(SOURCE_PERMISSION[source[0] as keyof typeof SOURCE_PERMISSION]) && (
           <Button asChild variant="secondary" size="sm">
             <Link href={href(source[0])}>{source[1]}</Link>
@@ -232,6 +335,12 @@ export function CategoryPanel({
               </p>
               <p className="mt-1 font-medium break-words">{item.title}</p>
               {item.detail && <p className="break-words whitespace-pre-line">{item.detail}</p>}
+              {adds &&
+                item.kind === 'CARE' &&
+                item.byId === user.id &&
+                can('daily_care.create') && (
+                  <CorrectCare report={report} id={item.id} label={item.title} />
+                )}
             </li>
           ))}
         </ul>

@@ -19,14 +19,16 @@ Generated from `packages/permissions`. Do not edit; run `pnpm docs:permissions`.
 | `admin_accounts.manage`           |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | `facility_settings.manage`        |     |  ✓  |     |     |     |     |     |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |
 | `organization_profile.manage`     |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
-| `residents.read`                  |     |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |     |     |     |  ✓  |     |  ✓  |  ✓  |  ✓  |     |     |     |     |     |     |
+| `residents.read`                  |     |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |     |     |  ✓  |  ✓  |     |  ✓  |  ✓  |  ✓  |     |     |     |     |     |     |
 | `residents.create`                |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
-| `residents.update`                |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
+| `residents.update`                |     |  ✓  |     |     |     |     |     |     |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |
 | `residents.change_status`         |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
+| `residents.deactivate`            |     |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | `residents.assign_staff`          |     |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
-| `admissions.read`                 |     |  ✓  |  ✓  |     |     |     |     |     |     |  ✓  |     |     |     |     |     |     |     |     |  ✓  |     |
-| `admissions.create`               |     |  ✓  |     |     |     |     |     |     |     |  ✓  |     |     |     |     |     |     |     |     |  ✓  |     |
-| `admissions.approve`              |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
+| `residents.register`              |     |  ✓  |  ✓  |     |     |     |     |     |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |
+| `admissions.read`                 |     |  ✓  |  ✓  |     |     |     |     |     |  ✓  |  ✓  |     |     |     |     |     |     |     |     |  ✓  |     |
+| `admissions.create`               |     |  ✓  |  ✓  |     |     |     |     |     |  ✓  |  ✓  |     |     |     |     |     |     |     |     |  ✓  |     |
+| `admissions.approve`              |     |  ✓  |     |     |     |     |     |     |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |
 | `linked_resident.read`            |     |     |     |     |     |     |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |
 | `family_access.manage`            |     |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | `family_updates.write`            |     |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |  ✓  |     |     |     |     |
@@ -38,6 +40,9 @@ Generated from `packages/permissions`. Do not edit; run `pnpm docs:permissions`.
 | `care_plans.create`               |     |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | `care_plans.update`               |     |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | `care_plans.review`               |     |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
+| `support_plans.write`             |     |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
+| `support_plans.write_clinical`    |     |     |     |     |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
+| `support_plans.approve`           |     |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | `daily_care.read`                 |     |     |  ✓  |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | `daily_care.create`               |     |     |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | `daily_care.review`               |     |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
@@ -116,8 +121,8 @@ Generated from `packages/permissions`. Do not edit; run `pnpm docs:permissions`.
 | `announcements.manage`            |  ✓  |  ✓  |     |     |     |     |  ✓  |     |     |  ✓  |     |     |     |     |     |     |     |     |     |     |
 | `messages.use`                    |     |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |
 | `notifications.read`              |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |
-| `documents.read`                  |     |  ✓  |  ✓  |     |  ✓  |  ✓  |     |     |     |     |     |  ✓  |  ✓  |     |     |     |     |     |     |     |
-| `documents.upload`                |     |  ✓  |  ✓  |     |  ✓  |  ✓  |     |     |     |     |     |     |  ✓  |     |     |     |     |     |     |     |
+| `documents.read`                  |     |  ✓  |  ✓  |     |  ✓  |  ✓  |     |     |  ✓  |  ✓  |     |  ✓  |  ✓  |     |     |     |     |     |     |     |
+| `documents.upload`                |     |  ✓  |  ✓  |     |  ✓  |  ✓  |     |     |  ✓  |  ✓  |     |     |  ✓  |     |     |     |     |     |     |     |
 | `reports.read`                    |  ✓  |  ✓  |  ✓  |     |  ✓  |  ✓  |  ✓  |     |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |     |  ✓  |
 | `reports.export`                  |  ✓  |  ✓  |  ✓  |     |     |     |  ✓  |     |  ✓  |     |  ✓  |  ✓  |     |     |     |     |  ✓  |     |     |     |
 | `audit_logs.read`                 |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |

@@ -23,7 +23,7 @@ export function CarePanels() {
       {today && (
         <Panel
           title="Today’s care"
-          action={<PanelLink href={href('daily-care')}>Open checklist</PanelLink>}
+          action={<PanelLink href={href('daily-care')}>Open daily care</PanelLink>}
         >
           <Figures
             items={[

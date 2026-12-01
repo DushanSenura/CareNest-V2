@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Module,
@@ -26,6 +27,7 @@ import {
   type CreateEnquiryInput,
   decisionSchema,
   type DecisionInput,
+  removeContactSchema,
   enquiryQuerySchema,
   type EnquiryQuery,
   updateApplicationSchema,
@@ -36,7 +38,10 @@ import {
 import { CurrentPrincipal, Meta, RequirePermission } from '../../common/security/decorators.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import { ApiZodBody, ZodPipe } from '../../common/zod.js';
+import { AllocationsService } from '../accommodation/allocations.service.js';
 import { AdmissionsService } from './admissions.service.js';
+import { RegistrationController } from './registration.controller.js';
+import { RegistrationService } from './registration.service.js';
 
 @ApiTags('admissions')
 @Controller('admissions')
@@ -126,6 +131,18 @@ export class AdmissionsController {
     return this.service.submit(actor, id, body, meta);
   }
 
+  /** Drafts and withdrawn applications can be deleted; everything else is kept. */
+  @RequirePermission('residents.register')
+  @Delete('applications/:id')
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query(new ZodPipe(removeContactSchema)) query: { version: number },
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.remove(actor, id, query.version, meta);
+  }
+
   @RequirePermission('assessments.create')
   @Post('applications/:id/assessments')
   @ApiZodBody(assessmentSchema)
@@ -191,5 +208,8 @@ export class AdmissionsController {
   }
 }
 
-@Module({ controllers: [AdmissionsController], providers: [AdmissionsService] })
+@Module({
+  controllers: [AdmissionsController, RegistrationController],
+  providers: [AdmissionsService, RegistrationService, AllocationsService],
+})
 export class AdmissionsModule {}

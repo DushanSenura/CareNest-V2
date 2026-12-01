@@ -15,6 +15,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { StorageService } from '../../infrastructure/storage/storage.service.js';
 import { AuditService } from '../audit-logs/audit.service.js';
 import {
+  applicationCategories,
   documentCategories,
   ENDED,
   placeFilter,
@@ -35,6 +36,7 @@ interface Reachable {
   residentId: string | null;
   applicationId: string | null;
   closed: boolean;
+  categories: DocumentSummary['category'][];
 }
 
 export interface UploadedDocument {
@@ -55,7 +57,7 @@ export class DocumentsService {
   async list(actor: Principal, owner: Owner): Promise<DocumentSummary[]> {
     const target = await this.reach(actor, owner);
     const rows = await this.prisma.residentDocument.findMany({
-      where: { AND: [target.where, { category: { in: documentCategories(actor) } }] },
+      where: { AND: [target.where, { category: { in: target.categories } }] },
       include: { replacedBy: { select: { id: true } } },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     });
@@ -93,7 +95,7 @@ export class DocumentsService {
         message: 'This record is closed, so documents cannot be added.',
       });
     }
-    this.assertCategory(actor, input.category);
+    this.assertCategory(target, input.category);
     const { fileName, mimeType } = inspectFile(file.buffer, file.originalname);
     // The key reveals nothing about the person or the file.
     const storageKey = `documents/${target.organizationId}/${randomUUID()}`;
@@ -106,7 +108,7 @@ export class DocumentsService {
               AND: [
                 target.where,
                 { id: input.replacesId, archivedAt: null, replacedBy: null },
-                { category: { in: documentCategories(actor) } },
+                { category: { in: target.categories } },
               ],
             },
           });
@@ -165,9 +167,7 @@ export class DocumentsService {
 
   /** A document is reachable through whichever of its owners the caller may see. */
   private async find(actor: Principal, id: string) {
-    const row = await this.prisma.residentDocument.findFirst({
-      where: { id, category: { in: documentCategories(actor) } },
-    });
+    const row = await this.prisma.residentDocument.findFirst({ where: { id } });
     const owners: Owner[] = [];
     if (row?.residentId && seesProfiles(actor)) owners.push({ residentId: row.residentId });
     if (row?.applicationId && actor.permissions.has('admissions.read')) {
@@ -178,7 +178,7 @@ export class DocumentsService {
         if (error instanceof NotFoundException) return null;
         throw error;
       });
-      if (target) return { row: row!, target };
+      if (target?.categories.includes(row!.category)) return { row: row!, target };
     }
     throw new NotFoundException('Document not found.');
   }
@@ -192,6 +192,7 @@ export class DocumentsService {
         : null;
       if (!resident) throw new NotFoundException('Resident not found.');
       return {
+        categories: documentCategories(actor),
         organizationId: resident.organizationId,
         facilityId: resident.facilityId,
         where: { residentId: resident.id },
@@ -208,6 +209,7 @@ export class DocumentsService {
       : null;
     if (!application) throw new NotFoundException('Application not found.');
     return {
+      categories: applicationCategories(actor, application.status),
       organizationId: application.organizationId,
       facilityId: application.facilityId,
       where: { applicationId: application.id },
@@ -217,8 +219,8 @@ export class DocumentsService {
     };
   }
 
-  private assertCategory(actor: Principal, category: UploadDocumentInput['category']) {
-    if (!documentCategories(actor).includes(category)) {
+  private assertCategory(target: Reachable, category: UploadDocumentInput['category']) {
+    if (!target.categories.includes(category)) {
       throw new ForbiddenException({
         code: 'FORBIDDEN',
         message: 'Your role cannot add documents of that category.',

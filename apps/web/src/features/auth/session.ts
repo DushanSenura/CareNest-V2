@@ -71,13 +71,18 @@ export function useSignOut() {
   };
 }
 
+/** Where a signed-in user starts: their dashboard, unless a password change comes first. */
+export function landingPath(user: CurrentUser): string {
+  return user.mustChangePassword ? '/change-password' : portalPath(user.assignment.role);
+}
+
 export function useSignedIn() {
   const queryClient = useQueryClient();
   const router = useRouter();
   return (user: CurrentUser) => {
     queryClient.clear();
     queryClient.setQueryData(ME_KEY, user);
-    router.replace(user.mustChangePassword ? '/change-password' : portalPath(user.assignment.role));
+    router.replace(landingPath(user));
   };
 }
 

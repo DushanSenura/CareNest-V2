@@ -562,6 +562,10 @@ model Resident {
   status              ResidentStatus          @default(PENDING_ADMISSION)
   admittedOn          DateTime?               @map("admitted_on") @db.Date
   endedOn             DateTime?               @map("ended_on") @db.Date
+  /// Set while the record is deactivated: archived, but able to be reactivated.
+  deactivatedAt       DateTime?               @map("deactivated_at") @db.Timestamptz(3)
+  /// The status held before deactivation.
+  deactivatedFrom     ResidentStatus?         @map("deactivated_from")
   version             Int                     @default(1)
   createdAt           DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -579,6 +583,7 @@ model Resident {
   bedAllocations      BedAllocation[]
   bedReservations     BedReservation[]
   carePlans           CarePlan[]
+  supportPlans        SupportPlan[]
   assessments         CareAssessment[]
   careRecords         CareRecord[]
   observations        CareObservation[]
@@ -839,6 +844,8 @@ model AdmissionApplication {
   contactEmail         String?               @map("contact_email") @db.VarChar(254)
   requestedStartOn     DateTime?             @map("requested_start_on") @db.Date
   financialArrangement String?               @map("financial_arrangement") @db.VarChar(1000)
+  /// Intake information from the registration wizard that has no column of its own.
+  registration         Json?
   residentId           String?               @map("resident_id") @db.Uuid
   decisionReason       String?               @map("decision_reason") @db.VarChar(1000)
   version              Int                   @default(1)
@@ -897,6 +904,8 @@ model AdmissionEvent {
   status        ApplicationStatus
   note          String?              @db.VarChar(1000)
   actorId       String               @map("actor_id") @db.Uuid
+  /// The role in use when the step was taken. Unknown for earlier events.
+  actorRole     String?              @map("actor_role") @db.VarChar(40)
   createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   application   AdmissionApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
 
@@ -1334,6 +1343,32 @@ enum ReviewOutcome {
   COMPLETE
 
   @@map("review_outcome")
+}
+
+/// A version of a resident's Interim Support Plan. Approved versions are never edited.
+model SupportPlan {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId     String    @map("resident_id") @db.Uuid
+  number         Int
+  doctor         String    @db.VarChar(160)
+  diagnosis      String    @db.VarChar(500)
+  /// Answers of each section of the form, validated by the shared schema.
+  sections       Json
+  reviewOn       DateTime  @map("review_on") @db.Date
+  /// The first day the plan applies, and the first day it no longer does.
+  effectiveFrom  DateTime? @map("effective_from") @db.Date
+  effectiveUntil DateTime? @map("effective_until") @db.Date
+  createdById    String    @map("created_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  clinicalById   String?   @map("clinical_by_id") @db.Uuid
+  clinicalAt     DateTime? @map("clinical_at") @db.Timestamptz(3)
+  approvedById   String?   @map("approved_by_id") @db.Uuid
+  approvedAt     DateTime? @map("approved_at") @db.Timestamptz(3)
+  version        Int       @default(1)
+  resident       Resident  @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@unique([residentId, number])
+  @@map("support_plans")
 }
 
 model CarePlanReview {
@@ -5678,6 +5713,7 @@ enum DailyReviewStatus {
 }
 
 enum DailyCategory {
+  BASIC
   VITALS
   PERSONAL_CARE
   NUTRITION
@@ -5768,6 +5804,7 @@ model DailyReportEntry {
   note           String?             @db.VarChar(2000)
   followUp       String?             @map("follow_up") @db.VarChar(1000)
   reviewReason   String?             @map("review_reason") @db.VarChar(500)
+  unscheduledReason String?          @map("unscheduled_reason") @db.VarChar(500)
   correctsId     String?             @unique @map("corrects_id") @db.Uuid
   /// Set only on entries written by an amendment after the deadline.
   amendmentId    String?             @map("amendment_id") @db.Uuid
@@ -5787,11 +5824,12 @@ model DailyEntryDraft {
   reportId String              @map("report_id") @db.Uuid
   userId   String              @map("user_id") @db.Uuid
   category DailyCategory
+  period   String              @default("") @db.VarChar(16)
   value    Json
   savedAt  DateTime            @updatedAt @map("saved_at") @db.Timestamptz(3)
   report   DailyResidentReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
 
-  @@id([reportId, userId, category])
+  @@id([reportId, userId, category, period])
   @@map("daily_entry_drafts")
 }
 
@@ -5826,6 +5864,31 @@ model DailyReportSchedule {
 
   @@index([residentId])
   @@map("daily_report_schedules")
+}
+
+/// A facility's or a resident's setting for one assessment, for the days it applies. A change
+/// ends the row and adds another, so that the history is kept.
+model DailyAssessmentSchedule {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  facilityId     String       @map("facility_id") @db.Uuid
+  /// Null for the facility's own setting.
+  residentId     String?      @map("resident_id") @db.Uuid
+  itemKey        String       @map("item_key") @db.VarChar(48)
+  periods        DailyShift[]
+  times          String[]     @db.VarChar(5)
+  weekdays       Int[]
+  frequency      String       @db.VarChar(16)
+  required       Boolean
+  enabled        Boolean
+  effectiveFrom  DateTime     @map("effective_from") @db.Date
+  effectiveUntil DateTime?    @map("effective_until") @db.Date
+  reason         String       @db.VarChar(500)
+  createdById    String       @map("created_by_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([facilityId, residentId, itemKey])
+  @@map("daily_assessment_schedules")
 }
 
 enum DailyRevisionType {

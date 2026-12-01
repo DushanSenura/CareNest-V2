@@ -54,6 +54,8 @@ export function Button({
   }
   return (
     <button
+      // Browser extensions add attributes to buttons before React hydrates.
+      suppressHydrationWarning
       type={type}
       className={classes}
       disabled={disabled || loading}

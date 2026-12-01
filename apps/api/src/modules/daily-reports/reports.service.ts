@@ -45,6 +45,7 @@ import {
   mayAdd,
   visibleCategories,
 } from './access.js';
+import { allergyWarnings } from '../clinical/allergy-warnings.js';
 import { buildContent, type ReportDay } from './content.js';
 import { renderDailyReport } from './pdf.js';
 import { correctionEntry } from './views.js';
@@ -291,9 +292,9 @@ export class DailyReportsService {
     }
     return this.prisma.$transaction(async (tx) => {
       await this.open(tx, actor, id);
-      const key = { reportId: id, userId: actor.userId, category };
+      const key = { reportId: id, userId: actor.userId, category, period: '' };
       const row = await tx.dailyEntryDraft.upsert({
-        where: { reportId_userId_category: key },
+        where: { reportId_userId_category_period: key },
         create: { ...key, value: input as Prisma.InputJsonObject },
         update: { value: input as Prisma.InputJsonObject },
       });
@@ -453,6 +454,20 @@ export class DailyReportsService {
     const may = (permission: Parameters<Principal['permissions']['has']>[0]) =>
       actor.permissions.has(permission);
     const visible = visibleCategories(actor);
+    const person = await this.prisma.resident.findUniqueOrThrow({
+      where: { id: report.residentId },
+      select: { careRequirements: true, mobilityNeeds: true, dietaryRequirements: true },
+    });
+    // Care details follow the resident record's own permission.
+    const care = may('residents.read');
+    const profile = {
+      careRequirements: care ? person.careRequirements : null,
+      mobilityNeeds: care ? person.mobilityNeeds : null,
+      dietaryRequirements: care ? person.dietaryRequirements : null,
+      allergies: may('allergies.read')
+        ? (await allergyWarnings(this.prisma, [report.residentId]))(report.residentId)
+        : null,
+    };
     await this.access.record(actor, 'daily_report.viewed', 'daily_report', id, report, meta);
     return {
       id,
@@ -476,6 +491,7 @@ export class DailyReportsService {
       facility: facility.name,
       branch: branch?.name ?? null,
       content: filterContent(actor, content),
+      profile,
       drafts: drafts.map((row) => ({
         category: row.category,
         value: row.value as Record<string, unknown>,
@@ -560,17 +576,44 @@ export class DailyReportsService {
           : query.show === 'REVIEW'
             ? { reviewStatus: 'REVIEW_REQUIRED' as const }
             : null;
-    const search = query.search?.trim();
+    // Every word must match a name, the reference, or the room or bed occupied that day.
+    const terms = query.search?.split(/\s+/).filter(Boolean) ?? [];
+    const occupied = { startsOn: { lte: on }, OR: [{ endsOn: null }, { endsOn: { gt: on } }] };
+    const matching = terms.map((term): Prisma.ResidentWhereInput => {
+      const like = { contains: term, mode: 'insensitive' as const };
+      return {
+        OR: [
+          { firstName: like },
+          { lastName: like },
+          { preferredName: like },
+          { reference: like },
+          {
+            bedAllocations: {
+              some: {
+                AND: [occupied, { bed: { OR: [{ label: like }, { room: { number: like } }] } }],
+              },
+            },
+          },
+        ],
+      };
+    });
+    const present: Prisma.ResidentWhereInput = {
+      AND: [scope, { status: { in: [...OCCUPYING] }, admittedOn: { lte: on } }],
+    };
+    const [residents, notStarted, created, drafts] = await this.prisma.$transaction([
+      this.prisma.resident.count({ where: present }),
+      this.prisma.resident.count({
+        where: { AND: [present, { dailyResidentReports: { none: { reportDate: on } } }] },
+      }),
+      this.prisma.dailyResidentReport.count({ where: { reportDate: on, resident: scope } }),
+      this.prisma.dailyResidentReport.count({
+        where: { reportDate: on, status: 'DRAFT', resident: scope },
+      }),
+    ]);
     const where: Prisma.ResidentWhereInput = {
       AND: [
         scope,
-        search
-          ? {
-              OR: ['firstName', 'lastName', 'reference'].map((field) => ({
-                [field]: { contains: search, mode: 'insensitive' },
-              })),
-            }
-          : {},
+        ...matching,
         status
           ? { dailyResidentReports: { some: { reportDate: on, ...status } } }
           : query.show === 'MISSING'
@@ -620,10 +663,15 @@ export class DailyReportsService {
         report?.status === 'DRAFT'
           ? (await buildContent(this.prisma, dayOf(report), new Date(), false)).progress
           : null;
+      const born = fromDate(row.dateOfBirth);
       items.push({
         id: row.id,
         resident: residentName(row),
         reference: row.reference,
+        age:
+          Number(date.slice(0, 4)) -
+          Number(born.slice(0, 4)) -
+          (date.slice(5) < born.slice(5) ? 1 : 0),
         facility: row.facility.name,
         branch: row.branch?.name ?? null,
         room: bed ? `${bed.room.number} · ${bed.label}` : null,
@@ -638,6 +686,13 @@ export class DailyReportsService {
               contributors: new Set(report.entries.map((entry) => entry.recordedById)).size,
               lastSavedAt: report.updatedAt.toISOString(),
               amendments: report._count.amendments,
+              outstanding: live
+                ? {
+                    pending: live.pending,
+                    overdue: live.overdue,
+                    requiresReview: live.requiresReview,
+                  }
+                : null,
             }
           : null,
       });
@@ -645,6 +700,7 @@ export class DailyReportsService {
     return {
       date,
       mayCreate: actor.permissions.has('daily_reports.create') && date === today,
+      counts: { residents, created, drafts, notStarted },
       rows: items,
       total,
       page: query.page,

@@ -2,19 +2,17 @@
 
 import type { DailyBoard, DailyBoardRow } from '@carenest/types';
 import { Button, Card, EmptyState, Input, SelectField, TextField } from '@carenest/ui';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useDeferredValue, useState } from 'react';
-import { toast } from 'sonner';
 import { queryString } from '@/components/tables/resource-list';
 import { useUser } from '@/features/auth/session';
-import { useSave } from '@/features/organizations/shared';
 import { Loaded, PageTitle } from '@/features/platform/section';
 import { formatDay, usePlaces } from '@/features/residents/shared';
-import { errorMessage, getData } from '@/lib/api';
+import { getData } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
+import { useStartReport } from './day-check';
 import { ReportBadge, ReportSections } from './shared';
 
 const PAGE_SIZE = 20;
@@ -30,16 +28,7 @@ const SHOW = [
 
 function Row({ row, mayCreate, date }: { row: DailyBoardRow; mayCreate: boolean; date: string }) {
   const { href } = useUser();
-  const save = useSave();
-  const router = useRouter();
-  const start = useMutation({
-    mutationFn: () =>
-      save('POST', '/daily-reports', { residentId: row.id }, 'Report ready.') as Promise<{
-        id: string;
-      }>,
-    onSuccess: ({ id }) => router.push(`${href('daily-reports')}/${id}`),
-    onError: (error) => toast.error(errorMessage(error)),
-  });
+  const start = useStartReport(row.id);
   const { report, resident } = row;
   return (
     <li className="grid gap-2 p-4 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1.6fr)_auto] @3xl:items-center @3xl:gap-4">

@@ -22,7 +22,7 @@ function guides(): string {
       `Opens at \`${portalPath}\`. On a phone the bottom bar holds ${phone.join(', ')}; ` +
         'everything else is under **More**.',
       '',
-      ...pagesFor(permissions)
+      ...pagesFor(permissions, role)
         .filter((page) => page.segment)
         .map((page) => `- **${page.label}** — ${PAGE_HELP[page.segment]}`),
       '',

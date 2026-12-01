@@ -10,10 +10,23 @@ export interface Tab {
 }
 
 /** Tabs with arrow-key movement. Only the selected panel is rendered. */
-export function Tabs({ label, tabs }: { label: string; tabs: Tab[] }) {
+export function Tabs({
+  label,
+  tabs,
+  selected: controlled,
+  onSelect,
+}: {
+  label: string;
+  tabs: Tab[];
+  /** Given with `onSelect` when the page decides which tab is open. */
+  selected?: string;
+  onSelect?: (key: string) => void;
+}) {
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
-  const [chosen, setChosen] = useState(tabs[0]?.key);
+  const [own, setOwn] = useState(tabs[0]?.key);
+  const chosen = controlled ?? own;
+  const setChosen = onSelect ?? setOwn;
   const current = tabs.find((tab) => tab.key === chosen) ?? tabs[0];
   if (!current) return null;
 

@@ -18,6 +18,7 @@ import type {
   CreateContactInput,
   DischargeResidentInput,
   RecordConsentInput,
+  ResidentActivationInput,
   ResidentQuery,
   TransferResidentInput,
   UpdateContactInput,
@@ -35,7 +36,17 @@ import { releaseCare } from '../care/release.js';
 import { releaseClinical } from '../clinical/release.js';
 import { releaseMedication } from '../medication/release.js';
 import { releaseAppointments } from '../scheduling/release.js';
-import { documentCategories, ENDED, residentScope, resolvePlace, seesProfiles } from './access.js';
+import { SubscriptionLimits } from '../subscriptions/limits.js';
+import { todayIn } from '../accommodation/state.js';
+import {
+  documentCategories,
+  ENDED,
+  isOccupying,
+  outlineScope,
+  residentScope,
+  resolvePlace,
+  seesProfiles,
+} from './access.js';
 import { canChangeStatus } from './lifecycle.js';
 import { assertFreePlace, fromDate, namesOf, ref, toDate } from './records.js';
 
@@ -57,6 +68,44 @@ const toSummary = (row: SummaryRow): ResidentSummary => ({
   branch: ref(row.branch),
 });
 
+/** For those who open full records: what deactivating and reactivating need. */
+const toProfileSummary = (row: SummaryRow) => ({
+  ...toSummary(row),
+  deactivatedAt: row.deactivatedAt?.toISOString() ?? null,
+  version: row.version,
+});
+
+/** What a caregiver’s list adds: whether each person is theirs, and where they sleep. */
+const caregiverInclude = (userId: string) =>
+  ({
+    facility: { select: { id: true, name: true, timezone: true } },
+    branch: summaryInclude.branch,
+    assignments: { where: { userId, endedAt: null }, select: { id: true }, take: 1 },
+    bedAllocations: {
+      // Ended stays are left out, with a margin for the facility's own date.
+      where: { OR: [{ endsOn: null }, { endsOn: { gt: new Date(Date.now() - 2 * 86_400_000) } }] },
+      select: {
+        startsOn: true,
+        endsOn: true,
+        bed: { select: { label: true, room: { select: { number: true } } } },
+      },
+    },
+  }) satisfies Prisma.ResidentInclude;
+
+function toCaregiverRow(
+  row: Prisma.ResidentGetPayload<{ include: ReturnType<typeof caregiverInclude> }>,
+): ResidentSummary {
+  const today = todayIn(row.facility.timezone);
+  const bed = row.bedAllocations.find(
+    (stay) => fromDate(stay.startsOn) <= today && (!stay.endsOn || fromDate(stay.endsOn) > today),
+  )?.bed;
+  return {
+    ...toSummary(row),
+    assigned: row.assignments.length > 0,
+    room: bed ? `${bed.room.number} · ${bed.label}` : null,
+  };
+}
+
 /** Staff roles that may hold each kind of care assignment. */
 export const CARE_ROLE_HOLDERS: Record<CareRole, Role> = {
   PRIMARY_CAREGIVER: 'CAREGIVER',
@@ -66,6 +115,20 @@ export const CARE_ROLE_HOLDERS: Record<CareRole, Role> = {
   CARE_MANAGER: 'CARE_MANAGER',
   THERAPIST: 'PHYSIOTHERAPIST',
 };
+
+/** Active staff holding one of the roles where the resident lives. */
+export const carerFilter = (
+  row: { organizationId: string; facilityId: string; branchId: string | null },
+  roles: Role[],
+): Prisma.UserRoleWhereInput => ({
+  roleKey: { in: roles },
+  organizationId: row.organizationId,
+  user: { status: 'ACTIVE' },
+  AND: [
+    { OR: [{ facilityId: null }, { facilityId: row.facilityId }] },
+    { OR: [{ branchId: null }, { branchId: row.branchId }] },
+  ],
+});
 
 const rule = (code: string, message: string) => new ConflictException({ code, message });
 const invalid = (path: string, message: string) =>
@@ -80,14 +143,24 @@ export class ResidentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly limits: SubscriptionLimits,
   ) {}
 
   async list(actor: Principal, query: ResidentQuery) {
     const terms = query.search?.split(/\s+/).filter(Boolean) ?? [];
+    const caregiver = actor.role === 'CAREGIVER';
     const where: Prisma.ResidentWhereInput = {
       AND: [
-        residentScope(actor),
-        { facilityId: query.facilityId, branchId: query.branchId, status: query.status },
+        caregiver && query.reach === 'all'
+          ? { OR: [residentScope(actor), outlineScope(actor)] }
+          : residentScope(actor),
+        {
+          facilityId: query.facilityId,
+          branchId: query.branchId,
+          // Archived records are listed only when asked for.
+          status: query.status ?? (query.deactivated ? undefined : { not: 'ARCHIVED' }),
+        },
+        { deactivatedAt: query.deactivated ? { not: null } : null },
         // Every word must match somewhere, so "first last" works.
         ...terms.map((term) => ({
           OR: [
@@ -99,16 +172,26 @@ export class ResidentsService {
         })),
       ],
     };
-    const [rows, total] = await this.prisma.$transaction([
-      this.prisma.resident.findMany({
-        where,
-        include: summaryInclude,
-        orderBy: [{ lastName: query.sortOrder }, { firstName: query.sortOrder }, { id: 'asc' }],
-        ...pageArgs(query),
-      }),
+    const page = {
+      where,
+      orderBy: [
+        { lastName: query.sortOrder },
+        { firstName: query.sortOrder },
+        { id: 'asc' as const },
+      ],
+      ...pageArgs(query),
+    };
+    const [rows, total] = await Promise.all([
+      caregiver
+        ? this.prisma.resident
+            .findMany({ ...page, include: caregiverInclude(actor.userId) })
+            .then((found) => found.map(toCaregiverRow))
+        : this.prisma.resident
+            .findMany({ ...page, include: summaryInclude })
+            .then((found) => found.map(seesProfiles(actor) ? toProfileSummary : toSummary)),
       this.prisma.resident.count({ where }),
     ]);
-    return new Page(rows.map(toSummary), total, query);
+    return new Page(rows, total, query);
   }
 
   async detail(actor: Principal, id: string, meta: RequestMeta): Promise<ResidentDetail> {
@@ -144,7 +227,7 @@ export class ResidentsService {
 
     const seen = new Set<string>();
     return {
-      ...toSummary(row),
+      ...toProfileSummary(row),
       dateOfBirth: fromDate(row.dateOfBirth),
       gender: row.gender,
       nationalId: actor.permissions.has('residents.update') ? row.nationalId : undefined,
@@ -209,7 +292,7 @@ export class ResidentsService {
     { version, dateOfBirth, ...changes }: UpdateResidentInput,
     meta: RequestMeta,
   ): Promise<void> {
-    const row = await this.editable(actor, id);
+    const row = await this.find(actor, id);
     await this.prisma.$transaction(async (tx) => {
       await this.bump(tx, id, version, { ...changes, dateOfBirth: toDate(dateOfBirth) });
       // Field names only: the values are personal information.
@@ -222,7 +305,7 @@ export class ResidentsService {
   // Family and contacts
 
   async addContact(actor: Principal, id: string, input: CreateContactInput, meta: RequestMeta) {
-    const row = await this.editable(actor, id);
+    const row = await this.find(actor, id);
     await this.prisma.$transaction(async (tx) => {
       const contact = await tx.residentContact.create({ data: { ...input, residentId: id } });
       await this.record(actor, 'resident.contact_added', row, meta, tx, { contactId: contact.id });
@@ -236,7 +319,7 @@ export class ResidentsService {
     { version, ...changes }: UpdateContactInput,
     meta: RequestMeta,
   ) {
-    const row = await this.editable(actor, id);
+    const row = await this.find(actor, id);
     await this.prisma.$transaction(async (tx) => {
       const updated = await tx.residentContact.updateMany({
         where: { id: contactId, residentId: id, removedAt: null, version },
@@ -254,7 +337,7 @@ export class ResidentsService {
     version: number,
     meta: RequestMeta,
   ) {
-    const row = await this.editable(actor, id);
+    const row = await this.find(actor, id);
     await this.prisma.$transaction(async (tx) => {
       const updated = await tx.residentContact.updateMany({
         where: { id: contactId, residentId: id, removedAt: null, version },
@@ -268,7 +351,7 @@ export class ResidentsService {
   // Consent
 
   async recordConsent(actor: Principal, id: string, input: RecordConsentInput, meta: RequestMeta) {
-    const row = await this.editable(actor, id);
+    const row = await this.find(actor, id);
     await this.prisma.$transaction(async (tx) => {
       await tx.residentConsent.create({
         data: {
@@ -290,7 +373,7 @@ export class ResidentsService {
   async carers(actor: Principal, id: string): Promise<CarerOption[]> {
     const row = await this.find(actor, id);
     const assignments = await this.prisma.userRole.findMany({
-      where: this.carerFilter(row, [...new Set(Object.values(CARE_ROLE_HOLDERS))]),
+      where: carerFilter(row, [...new Set(Object.values(CARE_ROLE_HOLDERS))]),
       include: { user: { select: { id: true, firstName: true, lastName: true } } },
       orderBy: [{ user: { lastName: 'asc' } }, { user: { firstName: 'asc' } }],
     });
@@ -305,7 +388,7 @@ export class ResidentsService {
     const row = await this.editable(actor, id);
     const role = CARE_ROLE_HOLDERS[input.careRole];
     const eligible = await this.prisma.userRole.findFirst({
-      where: { ...this.carerFilter(row, [role]), userId: input.userId },
+      where: { ...carerFilter(row, [role]), userId: input.userId },
     });
     if (!eligible) {
       throw invalid('userId', 'That person does not hold the matching role at this facility.');
@@ -358,26 +441,7 @@ export class ResidentsService {
         status: input.status,
         ...(ends ? { endedOn: toDate(input.effectiveOn) } : {}),
       });
-      if (ends) {
-        await this.endAssignments(tx, id);
-        await releaseCare(tx, { residentId: id, on: input.effectiveOn, ended: true });
-        await releaseClinical(tx, { residentId: id, on: input.effectiveOn, ended: true });
-        await releaseMedication(tx, { residentId: id, ended: true, actorId: actor.userId });
-        await releaseAppointments(tx, { residentId: id, ended: true, actorId: actor.userId });
-        await releaseMeals(tx, { residentId: id, on: input.effectiveOn, ended: true });
-        await releaseEngagement(tx, {
-          residentId: id,
-          on: input.effectiveOn,
-          ended: true,
-          actorId: actor.userId,
-        });
-        await releaseAccommodation(tx, {
-          residentId: id,
-          on: input.effectiveOn,
-          reason: input.reason,
-          actorId: actor.userId,
-        });
-      }
+      if (ends) await this.endResidency(tx, actor, id, input.effectiveOn, input.reason);
       await tx.residentStatusHistory.create({
         data: {
           residentId: id,
@@ -466,24 +530,7 @@ export class ResidentsService {
     this.assertAfterAdmission(row, 'dischargedOn', dischargedOn);
     await this.prisma.$transaction(async (tx) => {
       await this.bump(tx, id, version, { status: 'DISCHARGED', endedOn: toDate(dischargedOn) });
-      await this.endAssignments(tx, id);
-      await releaseAccommodation(tx, {
-        residentId: id,
-        on: dischargedOn,
-        reason: 'Discharged',
-        actorId: actor.userId,
-      });
-      await releaseCare(tx, { residentId: id, on: dischargedOn, ended: true });
-      await releaseClinical(tx, { residentId: id, on: dischargedOn, ended: true });
-      await releaseMedication(tx, { residentId: id, ended: true, actorId: actor.userId });
-      await releaseAppointments(tx, { residentId: id, ended: true, actorId: actor.userId });
-      await releaseMeals(tx, { residentId: id, on: dischargedOn, ended: true });
-      await releaseEngagement(tx, {
-        residentId: id,
-        on: dischargedOn,
-        ended: true,
-        actorId: actor.userId,
-      });
+      await this.endResidency(tx, actor, id, dischargedOn, 'Discharged');
       await tx.dischargeRecord.create({
         data: {
           ...input,
@@ -503,6 +550,85 @@ export class ResidentsService {
         },
       });
       await this.record(actor, 'resident.discharged', row, meta, tx);
+    });
+  }
+
+  /**
+   * Archives a record and takes it off the Residents list: the bed is freed and care stops. Unlike
+   * other archiving it can be undone, though what was stopped has to be arranged again.
+   */
+  async deactivate(
+    actor: Principal,
+    id: string,
+    { version, reason }: ResidentActivationInput,
+    meta: RequestMeta,
+  ) {
+    const row = await this.find(actor, id);
+    if (row.status === 'PENDING_ADMISSION') {
+      throw rule('NOT_ADMITTED', 'Withdraw the admission application instead.');
+    }
+    if (row.status === 'ARCHIVED') {
+      throw rule('INVALID_TRANSITION', 'This record is already archived.');
+    }
+    const on = await this.todayAt(row.facilityId);
+    await this.prisma.$transaction(async (tx) => {
+      await this.bump(tx, id, version, {
+        status: 'ARCHIVED',
+        deactivatedAt: new Date(),
+        deactivatedFrom: row.status,
+        ...(isOccupying(row.status) ? { endedOn: toDate(on) } : {}),
+      });
+      await this.endResidency(tx, actor, id, on, reason);
+      await tx.residentStatusHistory.create({
+        data: {
+          residentId: id,
+          fromStatus: row.status,
+          toStatus: 'ARCHIVED',
+          reason,
+          effectiveOn: toDate(on),
+          changedById: actor.userId,
+        },
+      });
+      await this.record(actor, 'resident.deactivated', row, meta, tx, { from: row.status });
+    });
+  }
+
+  /** Someone who was living here returns as active, needing a free place. Others keep their status. */
+  async reactivate(
+    actor: Principal,
+    id: string,
+    { version, reason }: ResidentActivationInput,
+    meta: RequestMeta,
+  ) {
+    const row = await this.find(actor, id);
+    if (!row.deactivatedAt || !row.deactivatedFrom) {
+      throw rule('NOT_DEACTIVATED', 'This resident is not deactivated.');
+    }
+    const returning = isOccupying(row.deactivatedFrom);
+    const status = returning ? 'ACTIVE' : row.deactivatedFrom;
+    const on = await this.todayAt(row.facilityId);
+    await this.prisma.$transaction(async (tx) => {
+      if (returning) {
+        await this.limits.assertCanAdd(tx, row.organizationId, 'residents');
+        await assertFreePlace(tx, row.facilityId);
+      }
+      await this.bump(tx, id, version, {
+        status,
+        deactivatedAt: null,
+        deactivatedFrom: null,
+        ...(returning ? { endedOn: null } : {}),
+      });
+      await tx.residentStatusHistory.create({
+        data: {
+          residentId: id,
+          fromStatus: 'ARCHIVED',
+          toStatus: status,
+          reason,
+          effectiveOn: toDate(on),
+          changedById: actor.userId,
+        },
+      });
+      await this.record(actor, 'resident.reactivated', row, meta, tx, { status });
     });
   }
 
@@ -649,23 +775,38 @@ export class ResidentsService {
     if (updated.count !== 1) throw new ConflictException(versionConflict());
   }
 
+  private async todayAt(facilityId: string) {
+    const { timezone } = await this.prisma.facility.findUniqueOrThrow({
+      where: { id: facilityId },
+      select: { timezone: true },
+    });
+    return todayIn(timezone);
+  }
+
+  /** Ends everything that depends on someone living here: staff, care, bookings and the bed. */
+  private async endResidency(
+    tx: Prisma.TransactionClient,
+    actor: Principal,
+    residentId: string,
+    on: string,
+    reason: string,
+  ) {
+    const actorId = actor.userId;
+    await this.endAssignments(tx, residentId);
+    await releaseCare(tx, { residentId, on, ended: true });
+    await releaseClinical(tx, { residentId, on, ended: true });
+    await releaseMedication(tx, { residentId, ended: true, actorId });
+    await releaseAppointments(tx, { residentId, ended: true, actorId });
+    await releaseMeals(tx, { residentId, on, ended: true });
+    await releaseEngagement(tx, { residentId, on, ended: true, actorId });
+    await releaseAccommodation(tx, { residentId, on, reason, actorId });
+  }
+
   private endAssignments(tx: Prisma.TransactionClient, residentId: string) {
     return tx.residentAssignment.updateMany({
       where: { residentId, endedAt: null },
       data: { endedAt: new Date() },
     });
-  }
-
-  private carerFilter(row: ResidentRecord, roles: Role[]): Prisma.UserRoleWhereInput {
-    return {
-      roleKey: { in: roles },
-      organizationId: row.organizationId,
-      user: { status: 'ACTIVE' },
-      AND: [
-        { OR: [{ facilityId: null }, { facilityId: row.facilityId }] },
-        { OR: [{ branchId: null }, { branchId: row.branchId }] },
-      ],
-    };
   }
 
   private record(

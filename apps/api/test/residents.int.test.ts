@@ -97,7 +97,6 @@ async function admitted(tenant: Tenant, people: Awaited<ReturnType<typeof team>>
   await ok(
     people.admin.browser.post(`/admissions/applications/${application.id}/admit`, {
       version: application.version,
-      admittedOn: today,
     }),
   );
   return application.resident.id as string;
@@ -134,6 +133,8 @@ const ROUTES: [Method, string, Permission[]][] = [
   ['post', `/residents/${id}/assignments`, ['residents.assign_staff']],
   ['delete', `/residents/${id}/assignments/${id}`, ['residents.assign_staff']],
   ['post', `/residents/${id}/status`, ['residents.change_status']],
+  ['post', `/residents/${id}/deactivate`, ['residents.deactivate']],
+  ['post', `/residents/${id}/reactivate`, ['residents.deactivate']],
   ['post', `/residents/${id}/transfer`, ['residents.change_status']],
   ['post', `/residents/${id}/discharge`, ['residents.change_status']],
   ['get', '/admissions/enquiries', ['admissions.read', 'admission_enquiries.manage']],
@@ -149,6 +150,7 @@ const ROUTES: [Method, string, Permission[]][] = [
   ['post', `/admissions/applications/${id}/reject`, ['admissions.approve']],
   ['post', `/admissions/applications/${id}/withdraw`, ['admissions.create']],
   ['post', `/admissions/applications/${id}/admit`, ['admissions.approve']],
+  ['delete', `/admissions/applications/${id}?version=1`, ['residents.register']],
   ['get', `/residents/${id}/documents`, ['documents.read']],
   ['post', `/residents/${id}/documents`, ['documents.upload']],
   ['get', `/admissions/applications/${id}/documents`, ['documents.read']],
@@ -257,10 +259,10 @@ describe('admission workflow', () => {
     expect(application.resident.status).toBe('PENDING_ADMISSION');
     expect(application.resident.reference).toMatch(/^RES-\d{4}-0001$/);
 
-    const noConsent = await admin.browser.post(`${path}/admit`, { version: 5, admittedOn: today });
+    const noConsent = await admin.browser.post(`${path}/admit`, { version: 5 });
     expect(noConsent.body.error.code).toBe('CONSENT_REQUIRED');
     await consent(admin.browser, application.resident.id);
-    await ok(admin.browser.post(`${path}/admit`, { version: 5, admittedOn: today }));
+    await ok(admin.browser.post(`${path}/admit`, { version: 5 }));
 
     const resident = await ok(admin.browser.get(`/residents/${application.resident.id}`));
     expect(resident.status).toBe('ACTIVE');
@@ -309,7 +311,6 @@ describe('admission workflow', () => {
       [first, second].map((application) =>
         people.admin.browser.post(`/admissions/applications/${application.id}/admit`, {
           version: application.version,
-          admittedOn: today,
         }),
       ),
     );
@@ -419,6 +420,48 @@ describe('resident access', () => {
     expect((await people.reception.browser.get(`/residents/${residentId}`)).status).toBe(403);
   });
 
+  it('lists other current residents for a caregiver in outline only', async () => {
+    const tenant = await world.tenant();
+    const people = await team(tenant);
+    const mine = await admitted(tenant, people);
+    const other = await admitted(tenant, people);
+    const caregiver = await world.signedIn('CAREGIVER', facilityOf(tenant));
+    const elsewhere = await world.signedIn('CAREGIVER', facilityOf(b));
+    await ok(
+      people.manager.browser.post(`/residents/${mine}/assignments`, {
+        userId: caregiver.user.id,
+        careRole: 'CAREGIVER',
+      }),
+      201,
+    );
+
+    const all = await ok(caregiver.browser.get('/residents?reach=all'));
+    expect(
+      Object.fromEntries(all.map((r: { id: string; assigned: boolean }) => [r.id, r.assigned])),
+    ).toEqual({ [mine]: true, [other]: false });
+    expect(Object.keys(all[0]).sort()).toEqual([
+      'assigned',
+      'branch',
+      'facility',
+      'firstName',
+      'id',
+      'lastName',
+      'preferredName',
+      'reference',
+      'room',
+      'status',
+    ]);
+    // Pickers and every record keep to the assigned residents.
+    const assigned = await ok(caregiver.browser.get('/residents'));
+    expect(assigned.map((r: { id: string }) => r.id)).toEqual([mine]);
+    expect((await caregiver.browser.get(`/residents/${other}`)).status).toBe(404);
+    expect((await caregiver.browser.get(`/residents/${other}/timeline`)).status).toBe(404);
+    // Daily reports need no assignment.
+    await ok(caregiver.browser.post('/daily-reports', { residentId: other }), 201);
+    const outside = await ok(elsewhere.browser.get('/residents?reach=all'));
+    expect(outside.map((r: { id: string }) => r.id)).not.toContain(other);
+  });
+
   it('shows a caregiver only the people assigned to them', async () => {
     const tenant = await world.tenant();
     const people = await team(tenant);
@@ -525,12 +568,54 @@ describe('resident lifecycle', () => {
       givenBy: 'Someone',
       effectiveOn: today,
     });
-    expect(late.body.error.code).toBe('RESIDENCY_ENDED');
+    // Admins and the facility and branch managers may correct a record at any time.
+    expect(late.status, JSON.stringify(late.body.error)).toBe(201);
 
     const timeline = await ok(people.admin.browser.get(`${path}/timeline`));
     expect(new Set(timeline.map((entry: { kind: string }) => entry.kind))).toEqual(
       new Set(['STATUS', 'TRANSFER', 'CONSENT', 'ASSIGNMENT']),
     );
+  });
+
+  it('deactivates a resident off the list and reactivates them', async () => {
+    const tenant = await world.tenant();
+    const people = await team(tenant);
+    const id = await admitted(tenant, people);
+    const { browser } = people.admin;
+    const path = `/residents/${id}`;
+    const change = async (step: 'deactivate' | 'reactivate') =>
+      browser.post(`${path}/${step}`, {
+        reason: 'Fictional reason.',
+        version: (await ok(browser.get(path))).version,
+      });
+    const listed = async (query: string) =>
+      (await ok(browser.get(`/residents?pageSize=100${query}`))).map(
+        (row: { id: string }) => row.id,
+      );
+
+    expect((await change('reactivate')).status).toBe(409);
+    await ok(change('deactivate'), 201);
+    expect(await listed('')).not.toContain(id);
+    // An archived filter shows other archived records, not deactivated ones.
+    expect(await listed('&status=ARCHIVED')).not.toContain(id);
+    expect(await listed('&deactivated=true')).toContain(id);
+    expect((await ok(browser.get(path))).status).toBe('ARCHIVED');
+    expect(
+      await world.prisma.bedAllocation.count({ where: { residentId: id, endsOn: null } }),
+    ).toBe(0);
+    expect(
+      await world.prisma.residentAssignment.count({ where: { residentId: id, endedAt: null } }),
+    ).toBe(0);
+    expect((await change('deactivate')).status).toBe(409);
+
+    await ok(change('reactivate'), 201);
+    expect(await listed('')).toContain(id);
+    expect(await listed('&deactivated=true')).not.toContain(id);
+    expect(await ok(browser.get(path))).toMatchObject({
+      status: 'ACTIVE',
+      endedOn: null,
+      deactivatedAt: null,
+    });
   });
 
   it('cannot rewrite consent or status history', async () => {
@@ -715,7 +800,9 @@ describe('facility operations', () => {
     ).toBe(400);
 
     const summary = await ok(manager.browser.get('/operations/summary'));
-    expect(summary).toMatchObject({ facilities: 1, departments: 1, services: 1, admissions: null });
+    expect(summary).toMatchObject({ facilities: 1, departments: 1, services: 1 });
+    // Facility managers take part in admissions, so they see how many are waiting.
+    expect(summary.admissions).not.toBeNull();
     expect(summary.capacity[0].occupied).toBe(0);
 
     const branchManager = await world.signedIn('BRANCH_MANAGER', tenant);

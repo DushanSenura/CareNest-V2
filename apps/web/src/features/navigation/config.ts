@@ -14,6 +14,7 @@ import {
   Newspaper,
   ShieldQuestion,
   UserRoundCheck,
+  UserPlus,
   UsersRound,
   Briefcase,
   CalendarCheck,
@@ -122,6 +123,8 @@ export interface NavItem {
   anyOf?: Permission[];
   /** Every one of these is needed as well. */
   allOf?: Permission[];
+  /** Roles that reach this from another page, so no menu entry is drawn for them. */
+  notFor?: Role[];
 }
 
 export interface NavGroup {
@@ -169,6 +172,13 @@ const GROUPS: NavGroup[] = [
         anyOf: ['residents.read', 'residents.read_directory'],
       },
       {
+        label: 'Register resident',
+        shortLabel: 'Register',
+        segment: 'residents/register',
+        icon: UserPlus,
+        anyOf: ['residents.register'],
+      },
+      {
         label: 'Admissions',
         segment: 'admissions',
         icon: ClipboardList,
@@ -199,6 +209,7 @@ const GROUPS: NavGroup[] = [
         segment: 'daily-reports',
         icon: NotebookPen,
         anyOf: ['daily_reports.read'],
+        notFor: ['CAREGIVER'],
       },
       {
         label: 'Care plans',
@@ -1039,21 +1050,27 @@ const allowed = (item: NavItem, permissions: readonly string[]) =>
   (!item.anyOf || item.anyOf.some((permission) => permissions.includes(permission))) &&
   (item.allOf ?? []).every((permission) => permissions.includes(permission));
 
-export function navigationFor(permissions: readonly string[]): NavGroup[] {
+export function navigationFor(permissions: readonly string[], role?: string): NavGroup[] {
   return GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => allowed(item, permissions)),
+    items: group.items.filter(
+      (item) => allowed(item, permissions) && !item.notFor?.some((hidden) => hidden === role),
+    ),
   })).filter((group) => group.items.length > 0);
 }
 
-export const pagesFor = (permissions: readonly string[]): NavItem[] => [
+export const pagesFor = (permissions: readonly string[], role?: string): NavItem[] => [
   HOME,
-  ...navigationFor(permissions).flatMap((group) => group.items),
+  ...navigationFor(permissions, role).flatMap((group) => group.items),
 ];
 
 /** True on the page itself and on the detail pages below it. */
 export const isWithin = (pathname: string, target: string, segment: string) =>
-  pathname === target || (!!segment && pathname.startsWith(`${target}/`));
+  pathname === target ||
+  (!!segment &&
+    pathname.startsWith(`${target}/`) &&
+    // Registration has its own entry, so it does not also light up the directory.
+    !(segment === 'residents' && pathname === `${target}/register`));
 
 export function portalPath(role: string, segment = ''): string {
   const base = isRole(role) ? ROLE_DETAILS[role].portalPath : '';
@@ -1097,7 +1114,7 @@ const PRIMARY: Record<Role, readonly string[]> = {
  * A destination the permissions do not allow is replaced by the next page that they do.
  */
 export function bottomNavigation(role: string, permissions: readonly string[]): NavItem[] {
-  const pages = pagesFor(permissions);
+  const pages = pagesFor(permissions, role);
   const preferred = (isRole(role) ? PRIMARY[role] : []).flatMap(
     (segment) => pages.find((page) => page.segment === segment) ?? [],
   );

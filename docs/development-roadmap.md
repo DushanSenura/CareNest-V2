@@ -23,6 +23,7 @@
 | 19    | PWA, AI and integrations                      | Verified; AI, video and payments disabled — no provider |
 | 20    | Testing, optimisation and deployment          | Built and run locally; external reviews open            |
 | 2.1   | Daily Resident Report                         | Built and run locally; clinical review open             |
+| 2.1   | Resident registration                         | Built; gaps in resident-registration.md                 |
 
 ## Open items carried forward
 
@@ -92,3 +93,11 @@
 
 Each phase ends with the protocol in §71 of the brief: tests, lint, type checks, both layouts,
 documentation and known issues.
+
+## Windsor Gardens recordkeeping
+
+Delivered: the Interim Support Plan with versions, clinical confirmation and approval, shown in the
+daily report. Remaining, in the proposed order: the Dietary Needs Profile; bowel, behaviour, BSL and
+vital sign recording with their monthly charts and exports; the sixteen report categories and
+configurable period hours; support plan entry at registration; paper record transcription. See
+[the form mapping](windsor-gardens-forms.md) for the questions to answer first.

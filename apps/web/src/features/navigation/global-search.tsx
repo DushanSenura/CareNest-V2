@@ -99,7 +99,7 @@ export function GlobalSearch({ onClose }: { onClose: () => void }) {
   });
 
   const needle = text.trim().toLowerCase();
-  const pages: Result[] = pagesFor(user.permissions)
+  const pages: Result[] = pagesFor(user.permissions, user.assignment.role)
     .filter((page) => page.label.toLowerCase().includes(needle))
     .map((page) => ({
       key: `page:${page.segment}`,
