@@ -1,7 +1,7 @@
 'use client';
 
 import type { DailyBoard, DailyBoardRow } from '@carenest/types';
-import { Badge, Button, Card, EmptyState, Input, SelectField } from '@carenest/ui';
+import { Badge, Button, Card, EmptyState, Input, SelectMenuField } from '@carenest/ui';
 import { useQuery } from '@tanstack/react-query';
 import { BedDouble, ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import { useDeferredValue, useState } from 'react';
@@ -158,15 +158,19 @@ export function ResidentDirectory({ onOpen }: { onOpen: (residentId: string) => 
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
-        <SelectField label="Status" value={show} onChange={(event) => setShow(event.target.value)}>
+        <SelectMenuField
+          label="Status"
+          value={show}
+          onChange={(event) => setShow(event.target.value)}
+        >
           {STATES.map(([value, label]) => (
             <option key={value} value={value}>
               {label}
             </option>
           ))}
-        </SelectField>
+        </SelectMenuField>
         {facilities.length > 1 && (
-          <SelectField
+          <SelectMenuField
             label="Facility"
             value={facilityId}
             onChange={(event) => {
@@ -182,10 +186,10 @@ export function ResidentDirectory({ onOpen }: { onOpen: (residentId: string) => 
                 {facility.name}
               </option>
             ))}
-          </SelectField>
+          </SelectMenuField>
         )}
         {branches.length > 1 && (
-          <SelectField
+          <SelectMenuField
             label="Branch"
             value={branchId}
             onChange={(event) => {
@@ -200,10 +204,10 @@ export function ResidentDirectory({ onOpen }: { onOpen: (residentId: string) => 
                 {branch.name}
               </option>
             ))}
-          </SelectField>
+          </SelectMenuField>
         )}
         {buildings.length > 0 && (
-          <SelectField
+          <SelectMenuField
             label="Building"
             value={buildingId}
             onChange={(event) => {
@@ -217,10 +221,10 @@ export function ResidentDirectory({ onOpen }: { onOpen: (residentId: string) => 
                 {building.name}
               </option>
             ))}
-          </SelectField>
+          </SelectMenuField>
         )}
         {floors.length > 0 && (
-          <SelectField
+          <SelectMenuField
             label="Floor"
             value={floorId}
             onChange={(event) => setFloor(event.target.value)}
@@ -231,7 +235,7 @@ export function ResidentDirectory({ onOpen }: { onOpen: (residentId: string) => 
                 {floor.name}
               </option>
             ))}
-          </SelectField>
+          </SelectMenuField>
         )}
       </div>
       <Loaded query={board}>

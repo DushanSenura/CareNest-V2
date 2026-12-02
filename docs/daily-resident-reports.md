@@ -106,15 +106,14 @@ ended early. Each request, decision and view is audited with a warning severity.
 
 ## 6. Screens and interface
 
-- **Daily care** is where caregivers work; they have no separate menu entry, and the old list
-  address leads here. It has two tabs: **Morning** (section 7) and **Basic report**. The basic
-  report is one page for each resident and day: general wellbeing, showering and dressing,
-  breakfast, lunch, dinner, fluids, toileting, bowels, mobility, last night's sleep, behaviour
-  and mood, and notes. Nothing is chosen in advance. **Save report** records it in the day's
-  report and starts that report if needed. Saving again replaces one's own earlier entry, which
-  is kept as replaced. It locks at midnight.
-- **Daily reports** (other roles): the day's residents with state, progress and a start or open
-  button; filters for date, facility, state, missing, missed checks and review.
+- **Daily care** is where caregivers and other staff work. It opens on a resident directory and
+  has these views: **Care rounds** (morning, afternoon, evening and night, with the morning's own
+  fuller view), **Care timeline**, **Daily summary**, **Monitoring charts** and **Care
+  instructions**. Care round records are kept in the daily report, its revisions and its PDF.
+- **Daily reports** is in the Care menu for every role that reads reports, caregivers included. It
+  lists the reports still being written (drafts), with search and filters for dates, facility and
+  review. **Saved reports**, beside it, lists the reports saved when their day ended, including
+  amended ones. Both show only residents in the reader's own place of work.
 - **Report**: identity, countdown, last saved, alerts, shift selector, sections, records and
   forms, progress, contributors, history, corrections and amendments. Three columns on wide
   screens, one on phones.

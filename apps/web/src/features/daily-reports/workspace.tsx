@@ -464,6 +464,7 @@ function Workspace({
 
       {dialog === 'review' && (
         <EntityDialog
+          systemControls
           title="Review this report"
           description="A note for colleagues. It changes no record and is not a clinical sign-off."
           submitLabel="Save review"
@@ -513,6 +514,7 @@ function CorrectionRequestDialog({
     .map((key) => ({ value: key, label: categoryTitle(key) }));
   return (
     <EntityDialog
+      systemControls
       title="Ask for a correction"
       description="A manager decides. The report is not changed until then."
       submitLabel="Send request"

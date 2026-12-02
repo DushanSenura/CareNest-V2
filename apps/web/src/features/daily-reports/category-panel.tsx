@@ -113,6 +113,7 @@ function Check({
       )}
       {open && (
         <EntityDialog
+          systemControls
           title="Why was this not done?"
           description={`${check.time} ${check.title}`}
           submitLabel="Save"

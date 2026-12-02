@@ -1,7 +1,7 @@
 'use client';
 
 import type { MorningResidentRow } from '@carenest/types';
-import { Card, EmptyState, SelectField, TextField } from '@carenest/ui';
+import { Card, EmptyState, SelectMenuField, TextField } from '@carenest/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Loaded } from '@/features/platform/section';
@@ -54,7 +54,7 @@ export function ResidentChooser({
         return (
           <div className="grid min-w-0 gap-4">
             <Card className="grid items-start gap-3 p-4 sm:grid-cols-2">
-              <SelectField
+              <SelectMenuField
                 label="Resident"
                 value={current.id}
                 onChange={(event) => setChosen(event.target.value)}
@@ -64,7 +64,7 @@ export function ResidentChooser({
                     {row.name}
                   </option>
                 ))}
-              </SelectField>
+              </SelectMenuField>
               <TextField
                 label="Find a resident"
                 type="search"

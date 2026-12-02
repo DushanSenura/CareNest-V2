@@ -1,7 +1,7 @@
 'use client';
 
 import type { CorrectionRequestEntry } from '@carenest/types';
-import { Button, SelectField } from '@carenest/ui';
+import { Button, SelectMenuField } from '@carenest/ui';
 import { correctionRejectionSchema } from '@carenest/validation';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -28,7 +28,7 @@ export function CorrectionRequests() {
         searchLabel="Search requests"
         filters={{ status }}
         filterControls={
-          <SelectField
+          <SelectMenuField
             label="Status"
             value={status}
             onChange={(event) => setStatus(event.target.value)}
@@ -37,7 +37,7 @@ export function CorrectionRequests() {
             <option value="APPROVED">Approved</option>
             <option value="REJECTED">Rejected</option>
             <option value="">All</option>
-          </SelectField>
+          </SelectMenuField>
         }
         renderItem={(item) => (
           <>
@@ -77,6 +77,7 @@ export function CorrectionRequests() {
       />
       {declining && (
         <EntityDialog
+          systemControls
           title="Decline this correction"
           description="To approve it, open the report and amend it with this request."
           submitLabel="Decline request"

@@ -105,6 +105,7 @@ export function ExceptionalAccess() {
       </Loaded>
       {asking && (
         <EntityDialog
+          systemControls
           title="Ask for access"
           submitLabel="Send request"
           schema={accessGrantSchema}

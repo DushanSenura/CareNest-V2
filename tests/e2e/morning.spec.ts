@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { collectErrors, expectAccessibleLayout, openPage, signInAs, unique } from './support';
+import { collectErrors, expectAccessibleLayout, openPage, signInAs, unique, pick } from './support';
 
 const RESIDENT = 'Kamala Perera (fictional)';
 const isPhone = () => test.info().project.name === 'mobile';
@@ -41,7 +41,7 @@ test('a caregiver works through the morning, keeps a draft and records it', asyn
   await openPage(page, 'Daily care');
   await page.getByRole('tab', { name: 'Care rounds' }).click();
   // Chosen by name: other tests may add residents while this one runs.
-  await page.getByLabel('Resident', { exact: true }).selectOption({ label: RESIDENT });
+  await pick(page, 'Resident', RESIDENT);
   await page.waitForURL(/resident=/);
   await openMorning(page);
   await openSection(page, 'Bathing and personal hygiene');
@@ -83,7 +83,7 @@ test('a caregiver works through the morning, keeps a draft and records it', asyn
   await expect(item(page, 'Breakfast').getByText(/75%/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Add drink' }).click();
-  await dialog.getByLabel('Drink').selectOption('WATER');
+  await pick(page, 'Drink', 'Water', dialog);
   await dialog.getByRole('button', { name: '150 ml' }).click();
   await dialog.getByRole('button', { name: 'Record in report' }).click();
   await expect(dialog).toHaveCount(0);
@@ -161,9 +161,7 @@ test('a nurse reads the same morning and sets a health check', async ({ page }) 
   await openMorning(page);
   await page.getByRole('button', { name: 'Care schedule' }).click();
   const dialog = page.getByRole('dialog', { name: 'Morning care schedule' });
-  await dialog
-    .getByLabel('Activity or health check')
-    .selectOption({ label: 'Health check: Body weight' });
+  await pick(page, 'Activity or health check', 'Health check: Body weight', dialog);
   await dialog.getByLabel('Reason').fill('Weekly weighing');
   await expectAccessibleLayout(page);
   await dialog.getByRole('button', { name: 'Save setting' }).click();

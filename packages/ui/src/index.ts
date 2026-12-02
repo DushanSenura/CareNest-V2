@@ -6,3 +6,4 @@ export * from './components/card';
 export * from './components/feedback';
 export * from './components/dialog';
 export * from './components/menu';
+export * from './components/select-menu';

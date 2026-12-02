@@ -12,12 +12,11 @@ import { MonitoringCharts } from '@/features/daily-care/monitoring';
 import { DailySummary } from '@/features/daily-care/summary';
 import { CareRounds } from '@/features/daily-care/rounds/rounds';
 import { CareTimeline } from '@/features/daily-care/timeline';
-import { BasicReport } from '@/features/daily-reports/basic-report';
 import { Loaded, PageTitle } from '@/features/platform/section';
 import { formatDay } from '@/features/residents/shared';
 import { getData } from '@/lib/api';
 
-/** Today's care of each resident: the care rounds, and the one-page basic report. */
+/** Today's care of each resident: the care rounds and the other views of the day. */
 function DailyCare() {
   const params = useSearchParams();
   // The server's date for the caller's facility; the first answer supplies it.
@@ -79,11 +78,6 @@ function DailyCare() {
               key: 'instructions',
               label: 'Care instructions',
               content: <CareInstructions key={`${today}-${resident}`} initial={resident} />,
-            },
-            {
-              key: 'basic',
-              label: 'Basic report',
-              content: <BasicReport key={`${today}-${resident}`} date={today} initial={resident} />,
             },
           ]}
         />

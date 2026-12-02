@@ -154,3 +154,41 @@ export async function expectAccessibleLayout(page: Page) {
   );
   expect(overflow).toBeLessThanOrEqual(0);
 }
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Chooses from one of the system's own dropdown menus, as a person would: open it, then pick.
+ * `within` narrows where the menu's button is looked for, for a dialog or a part of the page.
+ */
+export async function pick(
+  page: Page,
+  label: string,
+  option: string | { index: number },
+  within: Page | Locator = page,
+) {
+  await within.getByRole('button', { name: new RegExp(`^${escapeRegExp(label)}(\\s|$)`) }).click();
+  const menu = page.getByRole('menu');
+  const item =
+    typeof option === 'string'
+      ? menu.getByRole('menuitemradio', { name: option, exact: true })
+      : menu.getByRole('menuitemradio').nth(option.index);
+  await item.click();
+  await expect(menu).toHaveCount(0);
+}
+
+/** Sets a time with the system's hour and minute menus. */
+export async function pickTime(
+  page: Page,
+  label: string,
+  time: string,
+  within: Page | Locator = page,
+) {
+  const [hour, minute] = time.split(':') as [string, string];
+  await within.getByRole('button', { name: new RegExp(`^${escapeRegExp(label)}, hour`) }).click();
+  await page.getByRole('menuitemradio', { name: hour, exact: true }).click();
+  await within
+    .getByRole('button', { name: new RegExp(`^${escapeRegExp(label)}, minutes`) })
+    .click();
+  await page.getByRole('menuitemradio', { name: minute, exact: true }).click();
+}

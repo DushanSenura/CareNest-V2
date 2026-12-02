@@ -2,7 +2,15 @@
 
 import { ApiError } from '@carenest/api-client';
 import type { DailyReportDetail } from '@carenest/types';
-import { Alert, Button, cn, SelectField, TextareaField, TextField } from '@carenest/ui';
+import {
+  Alert,
+  Button,
+  cn,
+  SelectMenuField,
+  TextareaField,
+  TextField,
+  TimeField,
+} from '@carenest/ui';
 import {
   categoryInfo,
   type DailyCategoryKey,
@@ -17,6 +25,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useSave } from '@/features/organizations/shared';
 import { errorMessage, send } from '@/lib/api';
+import { clockNow } from '@/lib/clock';
 import { DraftsContext, type SaveState } from './drafts';
 import { CategoryField, type FieldValue } from './fields';
 import { reportKey } from './shared';
@@ -297,17 +306,16 @@ export function EntryForm({
       </h3>
       {info.guidance && <p className="text-sm text-muted-foreground">{info.guidance}</p>}
       {problem && <Alert tone="danger">{problem}</Alert>}
-      <TextField
+      <TimeField
         label="Time observed"
-        type="time"
-        className="max-w-44"
         hint={`Facility time (${report.timezone})`}
         error={errors.time}
         value={form.time}
-        onChange={(event) => change({ time: event.target.value })}
+        now={() => clockNow(report.timezone)}
+        onValueChange={(time) => change({ time })}
       />
       {category === 'MORNING' && (
-        <SelectField
+        <SelectMenuField
           label="Activity"
           error={errors.activity}
           value={String(form.data.activity ?? '')}
@@ -319,7 +327,7 @@ export function EntryForm({
               {activity.title}
             </option>
           ))}
-        </SelectField>
+        </SelectMenuField>
       )}
       {fieldsOf(category, form.data)
         .filter((field) => !field.professional || report.may.add.includes('VITALS'))

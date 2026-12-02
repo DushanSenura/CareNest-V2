@@ -958,6 +958,17 @@ export const dailyMarkSchema = z.strictObject({
 
 export const createDailyReportSchema = z.strictObject({ residentId: z.uuid('Choose one') });
 
+/** Reports across days: those saved when their day ended, or drafts still being written. */
+export const reportListQuerySchema = paginationQuerySchema.extend({
+  kind: z.enum(['SAVED', 'DRAFT']),
+  from: z.iso.date('Enter a date').optional(),
+  to: z.iso.date('Enter a date').optional(),
+  facilityId: z.uuid().optional(),
+  branchId: z.uuid().optional(),
+  show: z.enum(['ALL', 'REVIEW', 'AMENDED']).default('ALL'),
+  sortOrder: z.enum(['asc', 'desc']).default('desc'),
+});
+
 export const dailyBoardQuerySchema = paginationQuerySchema.extend({
   date: z.iso.date('Enter a date').optional(),
   facilityId: z.uuid().optional(),
@@ -1028,6 +1039,7 @@ export type DailyEntryInput = z.output<typeof dailyEntrySchema>;
 export type DailyMarkInput = z.output<typeof dailyMarkSchema>;
 export type CreateDailyReportInput = z.output<typeof createDailyReportSchema>;
 export type DailyBoardQuery = z.output<typeof dailyBoardQuerySchema>;
+export type ReportListQuery = z.output<typeof reportListQuerySchema>;
 export type DailyStatisticsQuery = z.output<typeof dailyStatisticsQuerySchema>;
 export type DailyReviewInput = z.output<typeof dailyReviewSchema>;
 export type DailyScheduleInput = z.output<typeof dailyScheduleSchema>;

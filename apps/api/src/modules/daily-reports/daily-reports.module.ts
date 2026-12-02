@@ -59,6 +59,8 @@ import {
   type RoundViewQuery,
   roundViewQuerySchema,
   type ChartsQuery,
+  type ReportListQuery,
+  reportListQuerySchema,
   chartsQuerySchema,
   type TimelineQuery,
   timelineQuerySchema,
@@ -74,6 +76,7 @@ import { DailyJobsService } from './jobs.service.js';
 import { DailyMorningService } from './morning.service.js';
 import { DailyReportsService } from './reports.service.js';
 import { DailyRoundsService } from './rounds.service.js';
+import { DailyBrowseService } from './browse.service.js';
 import { DailyChartsService } from './charts.service.js';
 import { DailyInstructionsService } from './instructions.service.js';
 import { DailySummaryService } from './summary.service.js';
@@ -266,7 +269,18 @@ export class DailyReportsController {
     private readonly amendments: DailyAmendmentsService,
     private readonly jobs: DailyJobsService,
     private readonly counts: DailyStatisticsService,
+    private readonly browse: DailyBrowseService,
   ) {}
+
+  /** Saved reports, or drafts, across days. Declared before `:id`, which would take `list`. */
+  @RequirePermission('daily_reports.read')
+  @Get('list')
+  list(
+    @Query(new ZodPipe(reportListQuerySchema)) query: ReportListQuery,
+    @CurrentPrincipal() actor: Principal,
+  ) {
+    return this.browse.list(actor, query);
+  }
 
   @RequirePermission('daily_reports.read')
   @Get()
@@ -591,6 +605,7 @@ export class DailyGrantsController {
     DailyTimelineService,
     DailySummaryService,
     DailyChartsService,
+    DailyBrowseService,
     DailyInstructionsService,
     DailyAmendmentsService,
     DailyJobsService,

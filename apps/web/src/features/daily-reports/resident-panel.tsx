@@ -244,6 +244,7 @@ function Schedule({ residentId, closed }: { residentId: string; closed: boolean 
       </Loaded>
       {adding && (
         <EntityDialog
+          systemControls
           title="Add a daily check"
           submitLabel="Add check"
           schema={formSchema(

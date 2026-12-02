@@ -1,7 +1,16 @@
 'use client';
 
 import type { TimelineEvent, TimelineView } from '@carenest/types';
-import { Alert, Badge, Button, Card, cn, EmptyState, SelectField, TextField } from '@carenest/ui';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  cn,
+  EmptyState,
+  SelectMenuField,
+  TextField,
+} from '@carenest/ui';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, ClipboardList, FileText, Link2 } from 'lucide-react';
 import { useDeferredValue, useState } from 'react';
@@ -150,7 +159,7 @@ function Timeline({ id }: { id: string }) {
               )}
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <SelectField
+              <SelectMenuField
                 label="Show"
                 value={source}
                 onChange={(event) => setSource(event.target.value)}
@@ -160,8 +169,8 @@ function Timeline({ id }: { id: string }) {
                     {label}
                   </option>
                 ))}
-              </SelectField>
-              <SelectField
+              </SelectMenuField>
+              <SelectMenuField
                 label="Section"
                 value={category}
                 onChange={(event) => setCategory(event.target.value)}
@@ -172,8 +181,8 @@ function Timeline({ id }: { id: string }) {
                     {name}
                   </option>
                 ))}
-              </SelectField>
-              <SelectField
+              </SelectMenuField>
+              <SelectMenuField
                 label="Recorded by"
                 value={staff}
                 onChange={(event) => setStaff(event.target.value)}
@@ -184,7 +193,7 @@ function Timeline({ id }: { id: string }) {
                     {person.name}
                   </option>
                 ))}
-              </SelectField>
+              </SelectMenuField>
               <TextField
                 label="Search"
                 type="search"

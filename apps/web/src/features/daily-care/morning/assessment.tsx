@@ -1,7 +1,7 @@
 'use client';
 
 import type { MorningResidentRow, MorningView } from '@carenest/types';
-import { Alert, Button, Card, cn, EmptyState, SelectField, TextField } from '@carenest/ui';
+import { Alert, Button, Card, cn, EmptyState, SelectMenuField, TextField } from '@carenest/ui';
 import { MORNING_SECTIONS, type MorningSectionKey } from '@carenest/validation';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Plus, Save } from 'lucide-react';
@@ -288,7 +288,7 @@ export function MorningAssessment({ initial }: { initial: string | null }) {
         return (
           <div className="grid min-w-0 grid-cols-1 gap-4">
             <Card className="grid items-start gap-3 p-4 sm:grid-cols-2">
-              <SelectField
+              <SelectMenuField
                 label="Resident"
                 value={current.id}
                 onChange={(event) => setChosen(event.target.value)}
@@ -298,7 +298,7 @@ export function MorningAssessment({ initial }: { initial: string | null }) {
                     {row.name}
                   </option>
                 ))}
-              </SelectField>
+              </SelectMenuField>
               <TextField
                 label="Find a resident"
                 type="search"

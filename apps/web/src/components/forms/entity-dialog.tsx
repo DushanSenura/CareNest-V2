@@ -8,8 +8,10 @@ import {
   Dialog,
   DialogContent,
   SelectField,
+  SelectMenuField,
   TextareaField,
   TextField,
+  TimeField,
 } from '@carenest/ui';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
@@ -59,6 +61,11 @@ export interface EntityDialogProps {
   onSubmit: (values: unknown) => Promise<unknown>;
   /** For choices that must be loaded according to what has been entered. */
   onValuesChange?: (values: FieldValues) => void;
+  /**
+   * Draws choices and times with the system's own menus instead of the browser's. Off by
+   * default, so forms elsewhere keep the native controls they were written for.
+   */
+  systemControls?: boolean;
   onClose: () => void;
 }
 
@@ -81,6 +88,7 @@ function EntityForm({
   onClose,
   submitLabel,
   onValuesChange,
+  systemControls,
 }: EntityDialogProps) {
   const form = useForm<FieldValues>({
     resolver: zodResolver(schema as z.ZodType<FieldValues, FieldValues>),
@@ -125,6 +133,46 @@ function EntityForm({
                   },
                   onChange: () => field.resets?.forEach((name) => form.setValue(name, null)),
                 });
+          if (systemControls && field.type === 'time') {
+            return (
+              <TimeField
+                key={field.name}
+                label={field.label}
+                hint={field.hint}
+                error={error}
+                value={String(values[field.name] ?? '')}
+                onValueChange={(next) => form.setValue(field.name, next, { shouldDirty: true })}
+              />
+            );
+          }
+          if (systemControls && (field.type === 'select' || field.type === 'boolean')) {
+            const options =
+              typeof field.options === 'function' ? field.options(values) : (field.options ?? []);
+            return (
+              <SelectMenuField
+                key={field.name}
+                label={field.label}
+                hint={field.hint}
+                error={error}
+                value={String(values[field.name] ?? '')}
+                placeholder={field.placeholder}
+                options={[
+                  ...(field.placeholder !== undefined
+                    ? [{ value: '', label: field.placeholder }]
+                    : []),
+                  ...options,
+                ]}
+                onValueChange={(next) => {
+                  form.setValue(
+                    field.name,
+                    field.type === 'boolean' ? next === 'true' : next === '' ? null : next,
+                    { shouldDirty: true },
+                  );
+                  field.resets?.forEach((name) => form.setValue(name, null));
+                }}
+              />
+            );
+          }
           if (field.type === 'select' || field.type === 'boolean') {
             const options =
               typeof field.options === 'function' ? field.options(values) : (field.options ?? []);

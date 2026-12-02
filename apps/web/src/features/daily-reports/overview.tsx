@@ -1,7 +1,7 @@
 'use client';
 
 import type { DailyJobs, DailyStatistics } from '@carenest/types';
-import { Button, SelectField } from '@carenest/ui';
+import { Button, SelectMenuField } from '@carenest/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -150,7 +150,7 @@ export function DailyReportOverview() {
         description="Counted from the reports. A resident counts on each day they held a place."
       />
       <ReportSections />
-      <SelectField
+      <SelectMenuField
         label="Period"
         className="max-w-48"
         value={days}
@@ -159,7 +159,7 @@ export function DailyReportOverview() {
         <option value="7">Last 7 days</option>
         <option value="14">Last 14 days</option>
         <option value="31">Last 31 days</option>
-      </SelectField>
+      </SelectMenuField>
       <Loaded query={statistics}>
         {(data) => (
           <div className="grid gap-4">

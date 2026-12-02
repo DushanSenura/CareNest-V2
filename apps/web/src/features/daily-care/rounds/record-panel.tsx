@@ -1,7 +1,7 @@
 'use client';
 
 import type { RoundItem } from '@carenest/types';
-import { Alert, Button, Dialog, DialogContent, TextareaField, TextField } from '@carenest/ui';
+import { Alert, Button, Dialog, DialogContent, TextareaField, TimeField } from '@carenest/ui';
 import {
   COMMON_FIELDS,
   type RoundActivity,
@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { CategoryField, type FieldValue } from '@/features/daily-reports/fields';
 import { errorMessage, send } from '@/lib/api';
+import { clockNow } from '@/lib/clock';
 
 type Values = Record<string, FieldValue>;
 
@@ -142,11 +143,11 @@ export function RecordPanel({
             onChange={(event) => setNote(event.target.value)}
             error={errors.note}
           />
-          <TextField
+          <TimeField
             label="Time it happened (optional)"
-            type="time"
             value={time}
-            onChange={(event) => setTime(event.target.value)}
+            onValueChange={setTime}
+            now={() => clockNow()}
             hint="Empty is now."
           />
           {failure && <Alert tone="danger">{failure}</Alert>}

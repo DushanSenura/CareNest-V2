@@ -30,6 +30,7 @@ import {
   Boxes,
   ClipboardPen,
   FileSpreadsheet,
+  FileCheck2,
   FileText,
   PackageCheck,
   Pill,
@@ -209,7 +210,13 @@ const GROUPS: NavGroup[] = [
         segment: 'daily-reports',
         icon: NotebookPen,
         anyOf: ['daily_reports.read'],
-        notFor: ['CAREGIVER'],
+      },
+      {
+        label: 'Saved reports',
+        shortLabel: 'Saved',
+        segment: 'saved-reports',
+        icon: FileCheck2,
+        anyOf: ['daily_reports.read'],
       },
       {
         label: 'Care plans',

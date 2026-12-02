@@ -1,7 +1,7 @@
 'use client';
 
 import type { ChartPoint, ChartSeries, ChartsView } from '@carenest/types';
-import { Badge, Card, EmptyState, SelectField } from '@carenest/ui';
+import { Badge, Card, EmptyState, SelectMenuField } from '@carenest/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useReducedMotion } from 'motion/react';
 import { useState } from 'react';
@@ -312,7 +312,7 @@ function Charts({ id }: { id: string }) {
                   {day(data.from)} to {day(data.to)}
                 </p>
               </div>
-              <SelectField
+              <SelectMenuField
                 label="Period"
                 value={String(days)}
                 onChange={(event) => setDays(Number(event.target.value))}
@@ -322,7 +322,7 @@ function Charts({ id }: { id: string }) {
                     {label}
                   </option>
                 ))}
-              </SelectField>
+              </SelectMenuField>
             </Card>
             {data.series.length === 0 ? (
               <Card className="p-4">

@@ -1,13 +1,14 @@
 'use client';
 
 import type { MorningItem, MorningView } from '@carenest/types';
-import { Badge, Button, cn, TextField, TextareaField } from '@carenest/ui';
+import { Badge, Button, cn, TextField, TextareaField, TimeField } from '@carenest/ui';
 import { type DailyDraftInput, morningActivity } from '@carenest/validation';
 import { motion, useReducedMotion } from 'motion/react';
 import { type ReactNode, useState } from 'react';
 import { useUser } from '@/features/auth/session';
 import { CategoryField, type FieldValue } from '@/features/daily-reports/fields';
 import { formatDateTime, humanise } from '@/lib/format';
+import { clockNow } from '@/lib/clock';
 import { entriesFor, formOf, type MorningForms } from './use-forms';
 
 type Tone = 'neutral' | 'success' | 'warning' | 'danger';
@@ -115,14 +116,13 @@ function Fields({
           onChange={(value) => set(field.name, value)}
         />
       ))}
-      <TextField
+      <TimeField
         label="Actual time (optional)"
-        type="time"
-        className="max-w-48"
         hint="Empty uses the time you save."
         error={errors.time}
         value={form.time}
-        onChange={(event) => onChange({ ...form, time: event.target.value })}
+        now={() => clockNow()}
+        onValueChange={(time) => onChange({ ...form, time })}
       />
       <TextareaField
         label="Additional observations (optional)"

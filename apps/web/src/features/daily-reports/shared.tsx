@@ -136,13 +136,12 @@ export const entryText = (category: string, data: Record<string, unknown>) =>
 
 /** The sections of the module the signed-in role may open. */
 export function ReportSections() {
-  const { user, can, href } = useUser();
+  const { can, href } = useUser();
   const pathname = usePathname();
-  const caregiver = user.assignment.role === 'CAREGIVER';
   const links = [
     {
-      path: caregiver ? href('daily-care') : href('daily-reports'),
-      label: caregiver ? 'Daily care' : 'Reports',
+      path: href('daily-reports'),
+      label: 'Reports',
       shown: true,
     },
     {

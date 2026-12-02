@@ -674,6 +674,46 @@ describe('the morning session', () => {
   });
 });
 
+describe('browsing saved and draft reports', () => {
+  it('lists saved reports and drafts across days, within what the caller may reach', async () => {
+    const t = await team();
+    const { report } = await expired(t);
+    const list = (browser: Browser, query: string) => browser.get(`/daily-reports/list?${query}`);
+    const ids = (page: { items: { id: string }[] }) => page.items.map((item) => item.id);
+    const get = async (browser: Browser, query: string) => {
+      const response = await list(browser, query);
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      return {
+        items: response.body.data as { id: string; status: string; awaitingSave: boolean }[],
+      };
+    };
+
+    // Yesterday's report is still a draft until the day's job saves it.
+    const draft = await get(t.nurse.browser, 'kind=DRAFT');
+    expect(ids(draft)).toContain(report.id);
+    expect(draft.items.find((item) => item.id === report.id)).toMatchObject({ status: 'DRAFT' });
+    expect(ids(await get(t.nurse.browser, 'kind=SAVED'))).not.toContain(report.id);
+
+    await jobs.finalize(report.id);
+    const saved = await get(t.nurse.browser, 'kind=SAVED');
+    expect(ids(saved)).toContain(report.id);
+    expect(saved.items.find((item) => item.id === report.id)).toMatchObject({
+      status: 'FINALIZED',
+    });
+    expect(ids(await get(t.nurse.browser, 'kind=DRAFT'))).not.toContain(report.id);
+
+    // Dates narrow it, search finds the resident, and another home's reports never appear.
+    expect(ids(await get(t.nurse.browser, `kind=SAVED&from=${dayFromNow(0)}`))).not.toContain(
+      report.id,
+    );
+    const found = await get(t.nurse.browser, `kind=SAVED&search=${t.person.lastName}`);
+    expect(ids(found)).toContain(report.id);
+    const elsewhere = await team();
+    expect(ids(await get(elsewhere.nurse.browser, 'kind=SAVED'))).not.toContain(report.id);
+    await refused(list(t.nurse.browser, 'kind=OTHER'), 400);
+  });
+});
+
 describe('care rounds in the daily report', () => {
   it('keeps what was done in the rounds with the report, its revisions and its PDF', async () => {
     const t = await team();

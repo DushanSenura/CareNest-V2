@@ -7,8 +7,9 @@ import {
   CheckboxField,
   Dialog,
   DialogContent,
-  SelectField,
+  SelectMenuField,
   TextField,
+  TimeField,
 } from '@carenest/ui';
 import { MORNING_SCHEDULE_ITEMS, morningScheduleSchema } from '@carenest/validation';
 import { useQueryClient } from '@tanstack/react-query';
@@ -126,7 +127,7 @@ export function ScheduleDialog({ view, onClose }: { view: MorningView; onClose: 
             }}
           >
             {problem && <Alert tone="danger">{problem}</Alert>}
-            <SelectField
+            <SelectMenuField
               label="Activity or health check"
               value={itemKey}
               onChange={(event) => setItem(event.target.value)}
@@ -137,19 +138,19 @@ export function ScheduleDialog({ view, onClose }: { view: MorningView; onClose: 
                   {key.startsWith('health:') ? `Health check: ${label}` : label}
                 </option>
               ))}
-            </SelectField>
+            </SelectMenuField>
             {view.may.schedule && view.may.scheduleFacility && (
-              <SelectField
+              <SelectMenuField
                 label="Applies to"
                 value={scope}
                 onChange={(event) => setScope(event.target.value)}
               >
                 <option value="RESIDENT">This resident</option>
                 <option value="FACILITY">Every resident of the facility</option>
-              </SelectField>
+              </SelectMenuField>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
-              <SelectField
+              <SelectMenuField
                 label="On the chosen days"
                 value={mode}
                 onChange={(event) => setMode(event.target.value)}
@@ -157,13 +158,8 @@ export function ScheduleDialog({ view, onClose }: { view: MorningView; onClose: 
                 <option value="REQUIRED">Required</option>
                 <option value="OPTIONAL">Optional</option>
                 <option value="HIDDEN">Never shown</option>
-              </SelectField>
-              <TextField
-                label="Scheduled time"
-                type="time"
-                value={time}
-                onChange={(event) => setTime(event.target.value)}
-              />
+              </SelectMenuField>
+              <TimeField label="Scheduled time" value={time} onValueChange={setTime} />
             </div>
             <fieldset className="grid">
               <legend className="text-sm font-medium">Days (hidden on other days)</legend>

@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckboxField, cn, SelectField, TextField } from '@carenest/ui';
+import { CheckboxField, cn, SelectMenuField, TextField } from '@carenest/ui';
 import type { DailyField } from '@carenest/validation';
 import { Angry, CircleHelp, Frown, Laugh, Meh, type LucideIcon, Smile } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
@@ -208,7 +208,7 @@ export function CategoryField({
           ]
         : field.options!;
     const select = (
-      <SelectField
+      <SelectMenuField
         label={field.label + optional}
         error={error}
         value={value === undefined ? '' : String(value)}
@@ -223,7 +223,7 @@ export function CategoryField({
             {label}
           </option>
         ))}
-      </SelectField>
+      </SelectMenuField>
     );
     if (field.name !== 'location') return select;
     return (

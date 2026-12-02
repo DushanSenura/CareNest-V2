@@ -265,3 +265,32 @@ export interface DailyJobs {
   lastFinalizedAt: string | null;
   failures: { id: string; reason: string }[];
 }
+
+/** One report in a list across days: a saved report, or a draft still being written. */
+export interface ReportListRow {
+  id: string;
+  reference: string;
+  date: string;
+  resident: Named;
+  residentReference: string;
+  facility: string;
+  status: 'DRAFT' | 'FINALIZED' | 'AMENDED';
+  /** True once the day has ended, whether or not it has been saved yet. */
+  locked: boolean;
+  /** A draft whose day has ended and which waits to be saved. */
+  awaitingSave: boolean;
+  reviewStatus: string;
+  percent: number | null;
+  missed: number | null;
+  /** Checks of a draft still waiting for someone. Null for a saved report. */
+  outstanding: { pending: number; overdue: number; requiresReview: number } | null;
+  entries: number;
+  contributors: number;
+  amendments: number;
+  revision: number;
+  startedBy: string;
+  reviewedBy: string | null;
+  lastSavedAt: string;
+  savedAt: string | null;
+  editableUntil: string;
+}

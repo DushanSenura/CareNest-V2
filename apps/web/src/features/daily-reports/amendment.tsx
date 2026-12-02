@@ -1,7 +1,7 @@
 'use client';
 
 import type { DailyReportDetail } from '@carenest/types';
-import { Alert, Button, CheckboxField, SelectField, TextareaField } from '@carenest/ui';
+import { Alert, Button, CheckboxField, SelectMenuField, TextareaField } from '@carenest/ui';
 import {
   categoryInfo,
   type DailyCategoryKey,
@@ -82,7 +82,7 @@ export function AmendmentPanel({
       </p>
       {problem && <Alert tone="danger">{problem}</Alert>}
       {open.length > 0 && (
-        <SelectField
+        <SelectMenuField
           label="Correction request (optional)"
           value={requestId}
           onChange={(event) => {
@@ -97,10 +97,10 @@ export function AmendmentPanel({
               {categoryTitle(item.category)}: {item.correction} ({item.by})
             </option>
           ))}
-        </SelectField>
+        </SelectMenuField>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
-        <SelectField
+        <SelectMenuField
           label="Add or replace an observation in"
           value={chosen ?? ''}
           onChange={(event) => {
@@ -114,9 +114,9 @@ export function AmendmentPanel({
               {categoryTitle(key)}
             </option>
           ))}
-        </SelectField>
+        </SelectMenuField>
         {chosen && replaceable.length > 0 && (
-          <SelectField
+          <SelectMenuField
             label="Entry it replaces (optional)"
             value={replaces}
             onChange={(event) => setReplaces(event.target.value)}
@@ -127,7 +127,7 @@ export function AmendmentPanel({
                 {entry.time} · {entryText(entry.category, entry.data)}
               </option>
             ))}
-          </SelectField>
+          </SelectMenuField>
         )}
       </div>
       {chosen && (
