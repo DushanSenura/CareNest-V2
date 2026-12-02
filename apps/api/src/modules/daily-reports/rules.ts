@@ -15,6 +15,7 @@ import {
   type DailyCategoryKey,
   type DailyShiftKey,
   describeDailyData,
+  morningStateOf,
 } from '@carenest/validation';
 import { addDays } from '../accommodation/state.js';
 import { GRACE_MINUTES } from '../care/schedule.js';
@@ -149,6 +150,12 @@ function entryAlert(entry: DailyEntryView): string | null {
   const data = entry.data;
   const list = (name: string) => (data[name] as string[] | undefined) ?? [];
   if (entry.reviewReason) return `Review asked: ${entry.reviewReason}`;
+  if (entry.category === 'MORNING' && morningStateOf(data) === 'REQUIRES_REVIEW') {
+    return describeDailyData(entry.category, data);
+  }
+  if (entry.category === 'NUTRITION' && data.dietCheck === 'CONCERN') {
+    return 'A dietary concern was noted';
+  }
   if (entry.category === 'SYMPTOMS' && (data.severity === 'SEVERE' || data.escalated === true)) {
     return describeDailyData(entry.category, data);
   }

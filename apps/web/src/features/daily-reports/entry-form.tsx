@@ -2,13 +2,15 @@
 
 import { ApiError } from '@carenest/api-client';
 import type { DailyReportDetail } from '@carenest/types';
-import { Alert, Button, cn, TextareaField, TextField } from '@carenest/ui';
+import { Alert, Button, cn, SelectField, TextareaField, TextField } from '@carenest/ui';
 import {
   categoryInfo,
   type DailyCategoryKey,
   type DailyDraftInput,
   type DailyEntryInput,
   dailyEntrySchema,
+  fieldsOf,
+  MORNING_ACTIVITIES,
 } from '@carenest/validation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
@@ -52,10 +54,15 @@ const blank = (timezone: string): DailyDraftInput => ({
   correctsId: null,
 });
 
+const withPreset = (form: DailyDraftInput, preset?: Record<string, string>) =>
+  preset ? { ...form, data: { ...form.data, ...preset } } : form;
+
 /** What was typed, as the API expects it: empty fields left out and numbers as numbers. */
 export function toEntry(category: DailyCategoryKey, form: DailyDraftInput) {
   const data: Record<string, unknown> = {};
-  for (const field of categoryInfo(category).fields) {
+  // A morning activity names itself; its fields follow from that.
+  if (category === 'MORNING') data.activity = form.data.activity;
+  for (const field of fieldsOf(category, form.data)) {
     const value = form.data[field.name];
     if (value === undefined || value === '') continue;
     if (Array.isArray(value) && value.length === 0) continue;
@@ -82,6 +89,7 @@ export function EntryForm({
   correcting,
   onDone,
   collect,
+  preset,
 }: {
   report: DailyReportDetail;
   category: DailyCategoryKey;
@@ -90,6 +98,8 @@ export function EntryForm({
   onDone?: () => void;
   /** In an amendment, entries are gathered and sent together, without drafts. */
   collect?: (entry: DailyEntryInput) => void;
+  /** Answers already known from where the form was opened, such as which meal. */
+  preset?: Record<string, string>;
 }) {
   const info = categoryInfo(category);
   const queryClient = useQueryClient();
@@ -105,7 +115,10 @@ export function EntryForm({
           reviewReason: correcting.reviewReason ?? '',
           correctsId: correcting.id,
         }
-      : ((stored?.value as DailyDraftInput | undefined) ?? blank(report.timezone)),
+      : withPreset(
+          (stored?.value as DailyDraftInput | undefined) ?? blank(report.timezone),
+          preset,
+        ),
   );
   const [state, setState] = useState<SaveState>(stored && !correcting ? 'saved' : 'clean');
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -293,7 +306,22 @@ export function EntryForm({
         value={form.time}
         onChange={(event) => change({ time: event.target.value })}
       />
-      {info.fields
+      {category === 'MORNING' && (
+        <SelectField
+          label="Activity"
+          error={errors.activity}
+          value={String(form.data.activity ?? '')}
+          onChange={(event) => change({ data: { activity: event.target.value } })}
+        >
+          <option value="">Choose</option>
+          {MORNING_ACTIVITIES.map((activity) => (
+            <option key={activity.key} value={activity.key}>
+              {activity.title}
+            </option>
+          ))}
+        </SelectField>
+      )}
+      {fieldsOf(category, form.data)
         .filter((field) => !field.professional || report.may.add.includes('VITALS'))
         .map((field) => (
           <div key={field.name} className="grid gap-2">

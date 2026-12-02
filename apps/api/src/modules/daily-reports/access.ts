@@ -3,7 +3,7 @@
  * an approved, unexpired grant for that resident.
  */
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { DailyContent, DailyReportDetail } from '@carenest/types';
+import type { DailyContent, DailyReportDetail, MorningItem } from '@carenest/types';
 import {
   categoryInfo,
   type Contributor,
@@ -46,6 +46,15 @@ export function maySee(actor: Principal, category: string): boolean {
 export const visibleCategories = (actor: Principal) =>
   DAILY_CATEGORIES.filter((category) => maySee(actor, category));
 
+/** Whether the detail behind a morning item follows from a record the caller may read. */
+export function mayReadItem(actor: Principal, item: MorningItem): boolean {
+  if (item.kind === 'BOWEL') return maySee(actor, 'ELIMINATION');
+  if (needsGrant(actor)) return true;
+  if (item.kind === 'MEDICATION') return actor.permissions.has('medications.read');
+  if (item.kind === 'THERAPY') return actor.permissions.has('rehabilitation.read');
+  return true;
+}
+
 /** The content as the caller may read it. Overall progress still counts every check. */
 export function filterContent(actor: Principal, content: DailyContent): DailyContent {
   const open = (category: string) => maySee(actor, category);
@@ -80,6 +89,40 @@ export function filterContent(actor: Principal, content: DailyContent): DailyCon
             [...entries, ...sources].some((item) => item.by === person.name),
           ),
     alerts: content.alerts.filter((alert) => open(alert.category)),
+    // Clinical care recorded in a round follows the permission to read clinical detail.
+    rounds: content.rounds?.filter(
+      (record) =>
+        !record.clinical ||
+        needsGrant(actor) ||
+        actor.permissions.has('daily_reports.read_clinical') ||
+        contributesAs(actor, 'nursing') ||
+        contributesAs(actor, 'medical'),
+    ),
+    morning: content.morning && {
+      ...content.morning,
+      items: content.morning.items.map((item) =>
+        mayReadItem(actor, item)
+          ? {
+              ...item,
+              // The support plan's words follow the care plan's permission.
+              instruction:
+                needsGrant(actor) || actor.permissions.has('care_plans.read')
+                  ? item.instruction
+                  : null,
+            }
+          : {
+              ...item,
+              title:
+                item.kind === 'MEDICATION'
+                  ? 'Scheduled medication'
+                  : item.kind === 'THERAPY'
+                    ? 'Therapy session'
+                    : item.title,
+              instruction: null,
+              detail: null,
+            },
+      ),
+    },
   };
 }
 
@@ -109,6 +152,16 @@ export class DailyAccess {
         some: { userId: actor.userId, status: 'APPROVED', expiresAt: { gt: new Date() } },
       },
     };
+  }
+
+  /** The Morning Session follows the same reach as the report: no assignment is needed. */
+  async morningResident(actor: Principal, id: string, db: Prisma.TransactionClient = this.prisma) {
+    const row = await db.resident.findFirst({
+      where: { AND: [{ id }, this.residents(actor)] },
+      include: { facility: { select: { timezone: true, name: true } } },
+    });
+    if (!row) throw new NotFoundException('Resident not found.');
+    return row;
   }
 
   async resident(actor: Principal, id: string, db: Prisma.TransactionClient = this.prisma) {

@@ -28,6 +28,20 @@ export interface FamilyLinkResult {
   temporaryPassword: string | null;
 }
 
+/** One family login asked for at registration, and what happened when the resident was admitted. */
+export interface FamilyLoginOutcome {
+  name: string;
+  email: string;
+  /** Shown once, when an account was created. */
+  temporaryPassword: string | null;
+  /** Why no account was created, when none was. */
+  skipped: string | null;
+}
+
+export interface AdmitResult {
+  familyLogins: FamilyLoginOutcome[];
+}
+
 export interface FamilyUpdateEntry {
   id: string;
   resident: Named;

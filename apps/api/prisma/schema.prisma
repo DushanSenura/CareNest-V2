@@ -509,6 +509,15 @@ model FacilitySettings {
   visitingTo     String?  @map("visiting_to") @db.VarChar(5)
   emergencyPhone String?  @map("emergency_phone") @db.VarChar(32)
   operatingNotes String?  @map("operating_notes") @db.VarChar(2000)
+  morningFrom    String?  @map("morning_from") @db.VarChar(5)
+  morningTo      String?  @map("morning_to") @db.VarChar(5)
+  /// The other care rounds. The night round ends after midnight. Empty keeps the defaults.
+  afternoonFrom  String?  @map("afternoon_from") @db.VarChar(5)
+  afternoonTo    String?  @map("afternoon_to") @db.VarChar(5)
+  eveningFrom    String?  @map("evening_from") @db.VarChar(5)
+  eveningTo      String?  @map("evening_to") @db.VarChar(5)
+  nightFrom      String?  @map("night_from") @db.VarChar(5)
+  nightTo        String?  @map("night_to") @db.VarChar(5)
   version        Int      @default(1)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   facility       Facility @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
@@ -628,6 +637,7 @@ model Resident {
   consultations        Consultation[]
   healthDevices        HealthDevice[]
   dailyResidentReports DailyResidentReport[]
+  careRoundRecords     CareRoundRecord[]
   dailyReportSchedules DailyReportSchedule[]
   residentAccessGrants ResidentAccessGrant[]
 
@@ -5714,6 +5724,7 @@ enum DailyReviewStatus {
 
 enum DailyCategory {
   BASIC
+  MORNING
   VITALS
   PERSONAL_CARE
   NUTRITION
@@ -5805,6 +5816,10 @@ model DailyReportEntry {
   followUp       String?             @map("follow_up") @db.VarChar(1000)
   reviewReason   String?             @map("review_reason") @db.VarChar(500)
   unscheduledReason String?          @map("unscheduled_reason") @db.VarChar(500)
+  /// What the plan asked for when a morning activity was recorded.
+  scheduledTime      String?         @map("scheduled_time") @db.VarChar(5)
+  requiredAssistance String?         @map("required_assistance") @db.VarChar(32)
+  supportPlanNumber  Int?            @map("support_plan_number")
   correctsId     String?             @unique @map("corrects_id") @db.Uuid
   /// Set only on entries written by an amendment after the deadline.
   amendmentId    String?             @map("amendment_id") @db.Uuid
@@ -5868,6 +5883,36 @@ model DailyReportSchedule {
 
 /// A facility's or a resident's setting for one assessment, for the days it applies. A change
 /// ends the row and adds another, so that the history is kept.
+/// One thing done, or not done, in a care round. Never changed: a later record of the same
+/// activity replaces it in the round and the earlier one stays in the history.
+model CareRoundRecord {
+  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  facilityId     String      @map("facility_id") @db.Uuid
+  residentId     String      @map("resident_id") @db.Uuid
+  /// The day the round began. The night round that ends after midnight belongs to the evening it began.
+  roundDate      DateTime    @map("round_date") @db.Date
+  round          DailyShift
+  activityKey    String      @map("activity_key") @db.VarChar(48)
+  status         String      @db.VarChar(24)
+  assistance     String?     @db.VarChar(16)
+  service        String?     @db.VarChar(500)
+  /// What the plan asked for when it was recorded.
+  plannedAssistance String?  @map("planned_assistance") @db.VarChar(32)
+  scheduledTime  String?     @map("scheduled_time") @db.VarChar(5)
+  data           Json
+  note           String?     @db.VarChar(1000)
+  observedAt     DateTime    @map("observed_at") @db.Timestamptz(3)
+  recordedById   String      @map("recorded_by_id") @db.Uuid
+  recordedByRole String      @map("recorded_by_role") @db.VarChar(32)
+  recordedAt     DateTime    @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  resident       Resident    @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([residentId, roundDate, round])
+  @@index([facilityId, roundDate])
+  @@map("care_round_records")
+}
+
 model DailyAssessmentSchedule {
   id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String       @map("organization_id") @db.Uuid

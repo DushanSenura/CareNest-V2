@@ -65,6 +65,16 @@ export const facilitySettingsSchema = z
     visitingTo: time,
     emergencyPhone: optionalText(32),
     operatingNotes: optionalText(2000),
+    /** The Morning Session of daily care. Empty keeps 06:00 to 11:59. */
+    morningFrom: time.optional(),
+    morningTo: time.optional(),
+    /** The other care rounds. The night round may end after midnight. */
+    afternoonFrom: time.optional(),
+    afternoonTo: time.optional(),
+    eveningFrom: time.optional(),
+    eveningTo: time.optional(),
+    nightFrom: time.optional(),
+    nightTo: time.optional(),
     /** 0 when the settings have never been saved. */
     version: z.number().int().min(0),
   })
@@ -75,6 +85,34 @@ export const facilitySettingsSchema = z
   .refine((value) => !value.visitingFrom || value.visitingFrom < value.visitingTo!, {
     path: ['visitingTo'],
     message: 'Visiting must end after it starts',
+  })
+  .refine((value) => !value.morningFrom === !value.morningTo, {
+    path: ['morningTo'],
+    message: 'Give both morning times or neither',
+  })
+  .refine((value) => !value.morningFrom || value.morningFrom < value.morningTo!, {
+    path: ['morningTo'],
+    message: 'The morning must end after it starts',
+  })
+  .refine((value) => !value.afternoonFrom === !value.afternoonTo, {
+    path: ['afternoonTo'],
+    message: 'Give both afternoon times or neither',
+  })
+  .refine((value) => !value.afternoonFrom || value.afternoonFrom < value.afternoonTo!, {
+    path: ['afternoonTo'],
+    message: 'The afternoon must end after it starts',
+  })
+  .refine((value) => !value.eveningFrom === !value.eveningTo, {
+    path: ['eveningTo'],
+    message: 'Give both evening times or neither',
+  })
+  .refine((value) => !value.eveningFrom || value.eveningFrom < value.eveningTo!, {
+    path: ['eveningTo'],
+    message: 'The evening must end after it starts',
+  })
+  .refine((value) => !value.nightFrom === !value.nightTo, {
+    path: ['nightTo'],
+    message: 'Give both night times or neither',
   });
 
 export const organizationProfileSchema = z.strictObject({

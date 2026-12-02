@@ -144,8 +144,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
       await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
       if (path === 'daily-care') {
-        // The report arrives after the page does, and fades in.
-        await expect(page.getByRole('button', { name: 'Save report' })).toBeVisible();
+        // The resident list arrives after the page does.
+        await expect(page.getByRole('list', { name: 'Residents' })).toBeVisible();
       }
       if (path === 'care-reports') {
         await expect(page.getByText('of due care was fully done')).toBeVisible();

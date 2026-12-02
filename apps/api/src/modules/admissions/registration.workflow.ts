@@ -99,6 +99,31 @@ export function contactsOf(data: RegistrationData) {
     .map((item) => ({ ...item.contact, name: item.contact.name! }));
 }
 
+/** Guardians and family members marked “Create a family login”, who have an email address. */
+export function familyLoginsOf(row: ApplicationRecord) {
+  const data = dataOf(row);
+  const seen = new Set<string>();
+  return (['guardians', 'members'] as const)
+    .flatMap((group) => list(data, 'family', group))
+    .filter((entry) => entry.wantsLogin === true)
+    .flatMap((entry) => {
+      const name = str(entry.name)?.trim() ?? '';
+      const email = str(entry.email)?.trim().toLowerCase() ?? '';
+      if (!name || seen.has(email)) return [];
+      seen.add(email);
+      const [firstName = '', ...rest] = name.split(/\s+/);
+      return [
+        {
+          name,
+          email,
+          firstName,
+          lastName: rest.join(' ') || firstName,
+          relationship: registrationOptionLabel(str(entry.relationship) ?? 'OTHER'),
+        },
+      ];
+    });
+}
+
 /**
  * Allergies supplied at registration are not clinical allergy records, so they are stated, as
  * unverified, where care staff will read them.

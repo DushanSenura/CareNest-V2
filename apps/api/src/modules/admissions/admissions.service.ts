@@ -2,11 +2,19 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import type { ApplicationDetail, ApplicationSummary, EnquirySummary } from '@carenest/types';
+import type { Permission } from '@carenest/permissions';
+import type {
+  AdmitResult,
+  ApplicationDetail,
+  ApplicationSummary,
+  EnquirySummary,
+  FamilyLoginOutcome,
+} from '@carenest/types';
 import type {
   AdmitInput,
   ApplicationActionInput,
@@ -40,9 +48,11 @@ import {
 } from '../residents/records.js';
 import { SubscriptionLimits } from '../subscriptions/limits.js';
 import { AllocationsService } from '../accommodation/allocations.service.js';
+import { FamilyStaffService } from '../family/staff.service.js';
 import {
   assertSubmittable,
   completeAdmission,
+  familyLoginsOf,
   residentFromRegistration,
 } from './registration.workflow.js';
 
@@ -103,6 +113,7 @@ export class AdmissionsService {
     private readonly limits: SubscriptionLimits,
     private readonly allocations: AllocationsService,
     private readonly storage: StorageService,
+    private readonly family: FamilyStaffService,
   ) {}
 
   // Enquiries
@@ -515,7 +526,12 @@ export class AdmissionsService {
   }
 
   /** The resident moves in: care consent and a free place are required. */
-  async admit(actor: Principal, id: string, input: AdmitInput, meta: RequestMeta) {
+  async admit(
+    actor: Principal,
+    id: string,
+    input: AdmitInput,
+    meta: RequestMeta,
+  ): Promise<AdmitResult> {
     const row = await this.find(actor, id);
     const { timezone } = await this.prisma.facility.findUniqueOrThrow({
       where: { id: row.facilityId },
@@ -562,6 +578,60 @@ export class AdmissionsService {
       }
       await this.record(actor, 'admission.admitted', 'application', row, meta, tx, { residentId });
     });
+    return { familyLogins: await this.createFamilyLogins(actor, row, meta) };
+  }
+
+  /**
+   * Creates the family logins asked for on the registration. The resident is already admitted, so
+   * one that cannot be made, for lack of consent or because the email is taken, is reported and
+   * can be made later from the registration; it never undoes the admission.
+   */
+  private async createFamilyLogins(
+    actor: Principal,
+    row: ApplicationRecord,
+    meta: RequestMeta,
+  ): Promise<FamilyLoginOutcome[]> {
+    const people = familyLoginsOf(row);
+    const outcomes: FamilyLoginOutcome[] = [];
+    for (const person of people) {
+      const outcome = { name: person.name, email: person.email, temporaryPassword: null };
+      if (!actor.permissions.has('family_access.manage' as Permission)) {
+        outcomes.push({ ...outcome, skipped: 'Your role cannot create family logins.' });
+        continue;
+      }
+      if (!person.email) {
+        outcomes.push({ ...outcome, skipped: 'No email address was recorded.' });
+        continue;
+      }
+      try {
+        const result = await this.family.createLink(
+          actor,
+          {
+            residentId: row.residentId!,
+            userId: null,
+            email: person.email,
+            firstName: person.firstName,
+            lastName: person.lastName,
+            relationship: person.relationship.slice(0, 60),
+            basis: 'RESIDENT_CONSENT',
+            basisNote: null,
+            scopes: ['WELLBEING', 'VISITS'],
+          },
+          meta,
+        );
+        outcomes.push({ ...outcome, temporaryPassword: result.temporaryPassword, skipped: null });
+      } catch (error) {
+        const reason =
+          error instanceof HttpException
+            ? (error.getResponse() as { message?: string }).message
+            : undefined;
+        this.logger.warn(
+          `Family login not created for ${row.reference}: ${String(reason ?? error)}`,
+        );
+        outcomes.push({ ...outcome, skipped: reason ?? 'The login could not be created.' });
+      }
+    }
+    return outcomes;
   }
 
   // Internals

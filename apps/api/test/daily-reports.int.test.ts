@@ -442,6 +442,309 @@ describe('the basic daily report', () => {
   });
 });
 
+describe('the morning session', () => {
+  const morning = (data: object, extra: object = {}) => ({
+    category: 'MORNING',
+    time: '00:00',
+    data,
+    ...extra,
+  });
+  const washed = { activity: 'FACE_WASH', status: 'COMPLETED', assistance: 'SOME' };
+  const viewOf = (browser: Browser, residentId: string) =>
+    browser.get(`/daily-reports/morning/residents/${residentId}`);
+  const itemOf = (view: { items: { key: string }[] }, key: string) =>
+    view.items.find((item) => item.key === key) as Record<string, unknown> | undefined;
+
+  const supportPlan = (t: Team, sections: Record<string, string[]>) =>
+    world.prisma.supportPlan.create({
+      data: {
+        residentId: t.person.id,
+        number: 1,
+        doctor: 'Fictional Doctor',
+        diagnosis: '',
+        sections: Object.fromEntries(
+          Object.entries(sections).map(([key, options]) => [
+            key,
+            { options, level: 'FULL', detail: '', service: 'Fixture instruction' },
+          ]),
+        ),
+        reviewOn: date(dayFromNow(90)),
+        effectiveFrom: date(dayFromNow(-5)),
+        createdById: t.manager.user.id,
+        approvedById: t.manager.user.id,
+        approvedAt: new Date(),
+      },
+    });
+
+  it('opens every current resident of the home to a caregiver, creating nothing', async () => {
+    const t = await team();
+    const rows = await ok(t.carer.browser.get('/daily-reports/morning/residents'));
+    expect(rows.map((row: { id: string }) => row.id)).toEqual([t.person.id]);
+    // No assignment is needed: a colleague finds the same resident.
+    const colleague = await ok(t.other.browser.get('/daily-reports/morning/residents'));
+    expect(colleague.map((row: { id: string }) => row.id)).toEqual([t.person.id]);
+    await ok(viewOf(t.other.browser, t.person.id));
+    await ok(viewOf(t.nurse.browser, t.person.id));
+    // Reading reports alone does not open the working view.
+    await refused(viewOf(t.facility.browser, t.person.id), 403);
+    const elsewhere = await team();
+    await refused(viewOf(elsewhere.nurse.browser, t.person.id), 404);
+    await refused(viewOf(elsewhere.carer.browser, t.person.id), 404);
+    const view = await ok(viewOf(t.carer.browser, t.person.id));
+    expect(view).toMatchObject({ report: null, window: { from: '06:00', to: '11:59' } });
+    expect(view.warnings[0]).toContain('No Interim Support Plan');
+    expect(
+      await world.prisma.dailyResidentReport.count({ where: { residentId: t.person.id } }),
+    ).toBe(0);
+    // Another caregiver may start the day's report and record this resident's morning too.
+    const { id } = await ok(
+      t.other.browser.post('/daily-reports', { residentId: t.person.id }),
+      201,
+    );
+    await ok(add(t.other.browser, id, morning(washed)), 201);
+  });
+
+  it('adapts to the support plan and keeps what the plan asked with each entry', async () => {
+    const t = await team();
+    await supportPlan(t, { oral: ['DENTURES'], showering: [] });
+    const view = await ok(viewOf(t.carer.browser, t.person.id));
+    expect(itemOf(view, 'DENTURE_CLEAN')).toMatchObject({
+      required: true,
+      planned: 'Full assistance',
+    });
+    expect(itemOf(view, 'TEETH')).toBeUndefined();
+    expect(itemOf(view, 'HEARING_AID')).toBeUndefined();
+    expect(itemOf(view, 'FACE_WASH')?.instruction).toContain('Fixture instruction');
+    // A plan never completes anything by itself.
+    expect(view.progress.completed).toBe(0);
+    const { id } = await ok(
+      t.carer.browser.post('/daily-reports', { residentId: t.person.id }),
+      201,
+    );
+    const saved = await ok(add(t.carer.browser, id, morning(washed)), 201);
+    expect(
+      await world.prisma.dailyReportEntry.findUnique({ where: { id: saved.id } }),
+    ).toMatchObject({ requiredAssistance: 'Full assistance', supportPlanNumber: 1 });
+    const after = await ok(viewOf(t.carer.browser, t.person.id));
+    expect(itemOf(after, 'FACE_WASH')).toMatchObject({ state: 'COMPLETED' });
+    expect(after.progress.completed).toBe(1);
+  });
+
+  it('refuses an accidental second record and incomplete ones', async () => {
+    const t = await team();
+    const { id } = await ok(
+      t.carer.browser.post('/daily-reports', { residentId: t.person.id }),
+      201,
+    );
+    await refused(
+      add(t.carer.browser, id, morning({ activity: 'FACE_WASH', status: 'COMPLETED' })),
+      400,
+    );
+    const first = await ok(add(t.carer.browser, id, morning(washed)), 201);
+    await refused(add(t.carer.browser, id, morning(washed)), 409, 'ALREADY_RECORDED');
+    await ok(add(t.carer.browser, id, morning(washed, { correctsId: first.id })), 201);
+    await ok(add(t.nurse.browser, id, morning(washed)), 201);
+    const toilet = { activity: 'TOILETING', status: 'COMPLETED', assistance: 'FULL' };
+    await ok(add(t.carer.browser, id, morning(toilet)), 201);
+    await ok(add(t.carer.browser, id, morning(toilet)), 201);
+  });
+
+  it('keeps the typed morning as a private draft', async () => {
+    const t = await team();
+    const { id } = await ok(
+      t.carer.browser.post('/daily-reports', { residentId: t.person.id }),
+      201,
+    );
+    const form = {
+      time: '',
+      data: { activity: 'FACE_WASH', status: 'COMPLETED' },
+      note: '',
+      followUp: '',
+      reviewReason: '',
+      correctsId: null,
+    };
+    const path = `/daily-reports/${id}/morning-draft`;
+    await ok(t.carer.browser.put(path, { forms: { FACE_WASH: form } }));
+    expect((await ok(viewOf(t.carer.browser, t.person.id))).draft.forms.FACE_WASH).toEqual(form);
+    expect((await ok(viewOf(t.nurse.browser, t.person.id))).draft).toBeNull();
+    expect((await ok(t.carer.browser.get(`/daily-reports/${id}`))).drafts).toEqual([]);
+    await refused(t.carer.browser.put(`/daily-reports/${id}/drafts/MORNING`, form), 400);
+    // A colleague has a draft of their own; it never replaces this one.
+    await ok(t.other.browser.put(path, { forms: {} }));
+    expect((await ok(viewOf(t.carer.browser, t.person.id))).draft.forms.FACE_WASH).toEqual(form);
+    await ok(t.carer.browser.put(path, { forms: {} }));
+    expect((await ok(viewOf(t.carer.browser, t.person.id))).draft).toBeNull();
+  });
+
+  it('reads fluids, bowel, medicines and measurements from their own records', async () => {
+    const t = await team();
+    const { id } = await ok(
+      t.carer.browser.post('/daily-reports', { residentId: t.person.id }),
+      201,
+    );
+    // The morning is moved to midnight so that entries of this instant belong to it.
+    await world.prisma.facilitySettings.create({
+      data: { ...placeOf(t.tenant), morningFrom: '00:00', morningTo: '23:59' },
+    });
+    await ok(add(t.carer.browser, id, drink(150)), 201);
+    await ok(
+      add(t.carer.browser, id, {
+        category: 'ELIMINATION',
+        time: '00:00',
+        data: { kind: 'BOWEL', bowelStatus: 'BNO' },
+      }),
+      201,
+    );
+    const check = {
+      itemKey: 'health:weight',
+      scope: 'RESIDENT',
+      enabled: true,
+      required: true,
+      time: '00:00',
+      weekdays: [1, 2, 3, 4, 5, 6, 7],
+      reason: 'Fixture',
+    };
+    const path = `/daily-reports/morning/residents/${t.person.id}/schedules`;
+    await refused(t.carer.browser.post(path, check), 403);
+    // A care manager plans care and gets no clinical power from it.
+    await refused(t.manager.browser.post(path, check), 403);
+    await ok(t.nurse.browser.post(path, check), 201);
+    await ok(t.manager.browser.post(path, { ...check, itemKey: 'HAIR_WASH' }), 201);
+    await refused(
+      t.manager.browser.post(path, { ...check, itemKey: 'SHAVING', scope: 'FACILITY' }),
+      403,
+    );
+    await ok(
+      t.facility.browser.post(path, { ...check, itemKey: 'SHAVING', scope: 'FACILITY' }),
+      201,
+    );
+
+    const view = await ok(viewOf(t.carer.browser, t.person.id));
+    expect(view.fluids.totalMl).toBe(150);
+    expect(itemOf(view, 'BOWEL')).toMatchObject({ state: 'COMPLETED' });
+    expect(itemOf(view, 'HAIR_WASH')).toMatchObject({ required: true });
+    expect(itemOf(view, 'SHAVING')).toBeDefined();
+    expect(view.health).toMatchObject([{ measure: 'weight', value: null }]);
+    const month = await ok(
+      t.carer.browser.get(
+        `/daily-reports/morning/residents/${t.person.id}/bowel/${today.slice(0, 7)}`,
+      ),
+    );
+    const days = month.days as { date: string; status: string | null }[];
+    expect(days.find((day) => day.date === today)?.status).toBe('BNO');
+    expect(days.filter((day) => day.status === null)).toHaveLength(days.length - 1);
+
+    await world.prisma.vitalSet.create({
+      data: {
+        residentId: t.person.id,
+        takenAt: new Date(`${today}T00:10:00Z`),
+        weight: 61,
+        flags: [],
+        recordedById: t.nurse.user.id,
+      },
+    });
+    const measured = await ok(viewOf(t.nurse.browser, t.person.id));
+    expect(measured.health).toMatchObject([{ state: 'COMPLETED', value: '61' }]);
+  });
+
+  it('is finalized with the day, keeping what was left undone', async () => {
+    const t = await team();
+    const { report } = await expired(t);
+    await jobs.finalize(report.id);
+    const stored = await ok(t.nurse.browser.get(`/daily-reports/${report.id}`));
+    const items = stored.content.morning.items as { key: string; state: string }[];
+    expect(items.find((item) => item.key === 'FACE_WASH')?.state).toBe('MISSED');
+    expect(items.find((item) => item.key === 'BOWEL')?.state).toBe('COMPLETED');
+    await refused(add(t.carer.browser, report.id, morning(washed)), 409, 'REPORT_LOCKED');
+    await ok(
+      t.admin.browser.post(`/daily-reports/${report.id}/amendments`, {
+        reason: 'The wash was given and not entered',
+        entries: [morning(washed, { time: '07:00' })],
+        version: stored.version,
+      }),
+      201,
+    );
+    const amended = await ok(t.nurse.browser.get(`/daily-reports/${report.id}`));
+    const after = amended.content.morning.items as { key: string; state: string }[];
+    expect(after.find((item) => item.key === 'FACE_WASH')?.state).toBe('COMPLETED');
+    expect(after.find((item) => item.key === 'HAND_WASH')?.state).toBe('MISSED');
+    const original = await ok(t.nurse.browser.get(`/daily-reports/${report.id}/revisions/1`));
+    const first = original.content.morning.items as { key: string; state: string }[];
+    expect(first.find((item) => item.key === 'FACE_WASH')?.state).toBe('MISSED');
+  });
+});
+
+describe('care rounds in the daily report', () => {
+  it('keeps what was done in the rounds with the report, its revisions and its PDF', async () => {
+    const t = await team();
+    const { report } = await expired(t);
+    const yesterday = `${dayFromNow(-1)}T`;
+    const round = (activityKey: string, hour: string, extra: object = {}) =>
+      world.prisma.careRoundRecord.create({
+        data: {
+          organizationId: t.tenant.organizationId,
+          facilityId: t.tenant.facilityId,
+          residentId: t.person.id,
+          roundDate: date(dayFromNow(-1)),
+          round: 'AFTERNOON',
+          activityKey,
+          status: 'COMPLETED',
+          data: {},
+          observedAt: new Date(`${yesterday}${hour}:00Z`),
+          recordedById: t.carer.user.id,
+          recordedByRole: 'CAREGIVER',
+          ...extra,
+        },
+      });
+    await round('LUNCH', '12:30', { assistance: 'SOME', data: { eaten: 'MOST' } });
+    await round('CLINICAL_PM', '14:00', {
+      recordedById: t.nurse.user.id,
+      recordedByRole: 'NURSE',
+    });
+    // Another day's record is not part of this report.
+    await round('DINNER', '18:00', {
+      round: 'EVENING',
+      roundDate: date(dayFromNow(-3)),
+      observedAt: new Date(`${dayFromNow(-3)}T18:00:00Z`),
+    });
+
+    await jobs.finalize(report.id);
+    const nurse = await ok(t.nurse.browser.get(`/daily-reports/${report.id}`));
+    expect(nurse.content.rounds.map((item: { title: string }) => item.title)).toEqual([
+      'Lunch',
+      'Scheduled clinical care',
+    ]);
+    expect(nurse.content.rounds[0]).toMatchObject({
+      round: 'AFTERNOON',
+      roundTitle: 'Afternoon',
+      time: '12:30',
+      status: 'COMPLETED',
+      assistance: 'SOME',
+      by: expect.any(String),
+    });
+    // Those who may not read clinical detail do not see clinical care.
+    const carer = await ok(t.carer.browser.get(`/daily-reports/${report.id}`));
+    expect(carer.content.rounds.map((item: { title: string }) => item.title)).toEqual(['Lunch']);
+
+    // The finalized revision keeps them, and an amendment does not lose or change them.
+    await ok(
+      t.admin.browser.post(`/daily-reports/${report.id}/amendments`, {
+        reason: 'A drink was not entered',
+        entries: [drink(100, { time: '10:00' })],
+        version: nurse.version,
+      }),
+      201,
+    );
+    const amended = await ok(t.nurse.browser.get(`/daily-reports/${report.id}`));
+    expect(amended.content.rounds).toHaveLength(2);
+    const first = await ok(t.nurse.browser.get(`/daily-reports/${report.id}/revisions/1`));
+    expect(first.content.rounds).toHaveLength(2);
+
+    const pdf = await t.nurse.browser.get(`/daily-reports/${report.id}/export`);
+    expect(pdf.status).toBe(200);
+  });
+});
+
 describe('the interim support plan', () => {
   const answer = (extra: object = {}) => ({
     options: [],
@@ -764,5 +1067,321 @@ describe('exceptional access', () => {
     expect(audited?.severity).toBe('WARNING');
     await ok(t.admin.browser.post(`/report-access-grants/${id}/revocation`, {}));
     await refused(platform.browser.get(path), 404);
+  });
+
+  it('records care rounds for any resident of the home, and keeps clinical care for clinicians', async () => {
+    const t = await team();
+    const round = (id: string) => `/daily-reports/rounds/residents/${id}?round=AFTERNOON`;
+    const post = (browser: Browser, body: object) =>
+      browser.post(`/daily-reports/rounds/residents/${t.person.id}/records`, {
+        round: 'AFTERNOON',
+        data: {},
+        ...body,
+      });
+    const before = await ok(t.carer.browser.get(round(t.person.id)));
+    expect(before.round).toBe('AFTERNOON');
+    expect(before.items.map((item: { key: string }) => item.key)).toContain('LUNCH');
+    expect(before.items.map((item: { key: string }) => item.key)).not.toContain('CLINICAL_PM');
+    expect(before.rounds).toHaveLength(4);
+
+    await ok(
+      post(t.carer.browser, {
+        activity: 'LUNCH',
+        status: 'COMPLETED',
+        assistance: 'SOME',
+        data: { eaten: 'MOST', fluidMl: 200 },
+      }),
+      201,
+    );
+    // Nobody needs an assignment: a colleague sees it and may add to it.
+    const seen = await ok(t.other.browser.get(round(t.person.id)));
+    const lunch = seen.items.find((item: { key: string }) => item.key === 'LUNCH');
+    expect(lunch).toMatchObject({ state: 'COMPLETED', records: 1 });
+    expect(lunch.detail).toContain('More than half');
+    expect(seen.records[0]).toMatchObject({ activity: 'LUNCH', status: 'COMPLETED' });
+    await ok(post(t.other.browser, { activity: 'LUNCH', status: 'COMPLETED' }), 201);
+
+    await refused(post(t.carer.browser, { activity: 'DINNER', status: 'COMPLETED' }), 400);
+    await refused(post(t.carer.browser, { activity: 'LUNCH', status: 'DECLINED' }), 400);
+    await ok(
+      post(t.carer.browser, { activity: 'LUNCH', status: 'DECLINED', note: 'Not hungry' }),
+      201,
+    );
+    await refused(post(t.carer.browser, { activity: 'CLINICAL_PM', status: 'COMPLETED' }), 403);
+    await ok(post(t.nurse.browser, { activity: 'CLINICAL_PM', status: 'COMPLETED' }), 201);
+    await refused(post(t.facility.browser, { activity: 'LUNCH', status: 'COMPLETED' }), 403);
+    await refused(
+      post(t.carer.browser, {
+        activity: 'LUNCH',
+        status: 'COMPLETED',
+        date: dayFromNow(-3),
+      }),
+      409,
+      'DAY_CLOSED',
+    );
+    // Another home's resident does not exist for this caregiver.
+    const elsewhere = await team();
+    await refused(t.carer.browser.get(round(elsewhere.person.id)), 404);
+    // The report itself is untouched by round records.
+    expect(
+      await world.prisma.dailyResidentReport.count({ where: { residentId: t.person.id } }),
+    ).toBe(0);
+    expect(await world.prisma.careRoundRecord.count({ where: { residentId: t.person.id } })).toBe(
+      4,
+    );
+  });
+
+  it('shows a resident’s day as one timeline, without anything their role may not read', async () => {
+    const t = await team();
+    const line = (browser: Browser, query = '') =>
+      browser.get(`/daily-reports/timeline/residents/${t.person.id}${query}`);
+    const post = (browser: Browser, body: object) =>
+      browser.post(`/daily-reports/rounds/residents/${t.person.id}/records`, {
+        data: {},
+        ...body,
+      });
+    await ok(
+      post(t.carer.browser, { round: 'AFTERNOON', activity: 'LUNCH', status: 'COMPLETED' }),
+      201,
+    );
+    await ok(
+      post(t.nurse.browser, { round: 'AFTERNOON', activity: 'CLINICAL_PM', status: 'COMPLETED' }),
+      201,
+    );
+    const { id } = await ok(
+      t.carer.browser.post('/daily-reports', { residentId: t.person.id }),
+      201,
+    );
+    await ok(add(t.carer.browser, id, drink(150)), 201);
+
+    const seen = await ok(line(t.other.browser));
+    const titles = seen.events.map((event: { title: string }) => event.title);
+    expect(titles).toEqual(expect.arrayContaining(['Lunch', 'Hydration']));
+    // Clinical care is shown to those who may read clinical detail only.
+    expect(titles).not.toContain('Scheduled clinical care');
+    const nurse = await ok(line(t.nurse.browser));
+    expect(nurse.events.map((event: { title: string }) => event.title)).toContain(
+      'Scheduled clinical care',
+    );
+    const times = nurse.events.map((event: { at: string }) => event.at);
+    expect(times).toEqual([...times].sort());
+    expect(seen.staff.length).toBeGreaterThan(0);
+    // Earlier days are readable but empty here, and later days do not exist.
+    const past = await ok(line(t.carer.browser, `?date=${dayFromNow(-5)}`));
+    expect(past.events).toEqual([]);
+    const future = await ok(line(t.carer.browser, `?date=${dayFromNow(5)}`));
+    expect(future.date).toBe(seen.date);
+    await refused(line((await team()).carer.browser), 404);
+  });
+
+  it('summarises a resident’s day for handover, with what needs attention first', async () => {
+    const t = await team();
+    const summary = (browser: Browser, query = '') =>
+      browser.get(`/daily-reports/summary/residents/${t.person.id}${query}`);
+    const post = (browser: Browser, body: object) =>
+      browser.post(`/daily-reports/rounds/residents/${t.person.id}/records`, {
+        data: {},
+        round: 'AFTERNOON',
+        ...body,
+      });
+    await ok(
+      post(t.carer.browser, { activity: 'LUNCH', status: 'COMPLETED', data: { eaten: 'MOST' } }),
+      201,
+    );
+    await ok(
+      post(t.carer.browser, { activity: 'REST', status: 'DECLINED', note: 'Preferred the garden' }),
+      201,
+    );
+    await ok(
+      post(t.nurse.browser, {
+        activity: 'CLINICAL_PM',
+        status: 'REQUIRES_REVIEW',
+        note: 'Wound looks red',
+      }),
+      201,
+    );
+    await ok(
+      post(t.carer.browser, {
+        activity: 'HANDOVER_PM',
+        status: 'COMPLETED',
+        data: { message: 'Slept well after lunch' },
+      }),
+      201,
+    );
+    const nurse = await ok(summary(t.nurse.browser));
+    expect(nurse.rounds.map((round: { round: string }) => round.round)).toEqual([
+      'MORNING',
+      'AFTERNOON',
+      'EVENING',
+      'NIGHT',
+    ]);
+    expect(nurse.attention[0]).toMatchObject({ level: 'REVIEW' });
+    expect(nurse.attention.map((item: { text: string }) => item.text).join(' ')).toContain(
+      'Scheduled clinical care',
+    );
+    expect(nurse.handover.map((item: { text: string }) => item.text)).toContain(
+      'Slept well after lunch',
+    );
+    expect(nurse.intake.meals.some((meal: { meal: string }) => meal.meal === 'Lunch')).toBe(true);
+    expect(nurse.lines.join(' ')).toContain('Slept well after lunch');
+    // A caregiver does not read clinical care, and needs no assignment.
+    const carer = await ok(summary(t.other.browser));
+    expect(carer.attention.map((item: { text: string }) => item.text).join(' ')).not.toContain(
+      'clinical care',
+    );
+    expect(
+      carer.rounds.find((round: { round: string }) => round.round === 'AFTERNOON').declined,
+    ).toContain('Rest');
+    await refused(summary((await team()).carer.browser), 404);
+    const past = await ok(summary(t.carer.browser, `?date=${dayFromNow(-4)}`));
+    expect(past.handover).toEqual([]);
+  });
+
+  it('charts what was recorded over a period, leaving gaps where nothing was', async () => {
+    const t = await team();
+    const charts = (browser: Browser, query = '') =>
+      browser.get(`/daily-reports/charts/residents/${t.person.id}${query}`);
+    await world.prisma.vitalSet.create({
+      data: {
+        residentId: t.person.id,
+        takenAt: new Date(Date.now() - 3_600_000),
+        systolic: 128,
+        diastolic: 82,
+        heartRate: 74,
+        flagged: true,
+        flags: {},
+        recordedById: t.nurse.user.id,
+      },
+    });
+    const { id } = await ok(
+      t.carer.browser.post('/daily-reports', { residentId: t.person.id }),
+      201,
+    );
+    await ok(add(t.carer.browser, id, drink(250)), 201);
+    await ok(add(t.carer.browser, id, drink(150)), 201);
+    await ok(add(t.carer.browser, id, bowel), 201);
+    await ok(
+      t.carer.browser.post(`/daily-reports/rounds/residents/${t.person.id}/records`, {
+        round: 'AFTERNOON',
+        activity: 'LUNCH',
+        status: 'COMPLETED',
+        data: { eaten: 'HALF' },
+      }),
+      201,
+    );
+
+    const nurse = await ok(charts(t.nurse.browser, '?days=7'));
+    expect(nurse.days).toBe(7);
+    const by = (key: string) => nurse.series.find((item: { key: string }) => item.key === key);
+    const bp = by('bloodPressure');
+    expect(bp.points).toHaveLength(1);
+    expect(bp.points[0]).toMatchObject({ value: 128, second: 82, flagged: true });
+    expect(by('heartRate').points[0].value).toBe(74);
+    expect(by('temperature').points).toEqual([]);
+    const fluids = by('fluids');
+    expect(fluids.points).toHaveLength(7);
+    expect(fluids.points.at(-1).value).toBe(400);
+    expect(fluids.points[0].value).toBeNull();
+    expect(by('intake').points.at(-1).value).toBe(50);
+    expect(by('bowel').points.at(-1).value).toBe(1);
+
+    // A caregiver has no vital signs, and no assignment is needed.
+    const carer = await ok(charts(t.other.browser));
+    expect(carer.days).toBe(14);
+    expect(carer.series.map((item: { key: string }) => item.key)).not.toContain('bloodPressure');
+    await refused(charts(t.carer.browser, '?days=5'), 400);
+    await refused(charts((await team()).carer.browser), 404);
+  });
+
+  it('reads the plans together for anyone who helps, and shows each role only what it may read', async () => {
+    const t = await team();
+    const view = (browser: Browser, id = t.person.id) =>
+      browser.get(`/daily-reports/instructions/residents/${id}`);
+    const bare = await ok(view(t.carer.browser));
+    expect(bare.support).toBeNull();
+    expect(bare.carePlan).toBeNull();
+    expect(bare.gaps).toEqual(
+      expect.arrayContaining(['No Interim Support Plan is in effect.', 'No active care plan.']),
+    );
+
+    await world.prisma.supportPlan.create({
+      data: {
+        residentId: t.person.id,
+        number: 1,
+        doctor: 'Fictional Doctor',
+        diagnosis: '',
+        sections: {
+          oral: {
+            options: ['DENTURES'],
+            level: 'SOME',
+            detail: 'Soak overnight',
+            service: 'Brush gums',
+          },
+        },
+        reviewOn: date(dayFromNow(90)),
+        effectiveFrom: date(dayFromNow(-5)),
+        createdById: t.manager.user.id,
+        approvedById: t.manager.user.id,
+        approvedAt: new Date(),
+      },
+    });
+    await world.prisma.dietPlan.create({
+      data: {
+        residentId: t.person.id,
+        status: 'ACTIVE',
+        texture: 'SOFT',
+        fluids: 'THIN',
+        dietTypes: ['LOW_SALT'],
+        avoid: ['Peanuts'],
+        instructions: 'Smaller portions',
+        fluidTargetMl: 1500,
+        startsOn: date(dayFromNow(-10)),
+        reviewOn: date(dayFromNow(60)),
+        authorId: t.manager.user.id,
+        approvedById: t.manager.user.id,
+        approvedAt: new Date(),
+      },
+    });
+    await world.prisma.carePlan.create({
+      data: {
+        residentId: t.person.id,
+        title: 'Everyday care',
+        revision: 1,
+        status: 'ACTIVE',
+        startsOn: date(dayFromNow(-2)),
+        activatedOn: date(dayFromNow(-2)),
+        reviewOn: date(dayFromNow(60)),
+        instructions: 'Explain each step',
+        createdById: t.manager.user.id,
+        approvedById: t.manager.user.id,
+        approvedAt: new Date(),
+        activities: {
+          create: {
+            category: 'HYGIENE',
+            title: 'Wash hands before lunch',
+            instructions: 'Use warm water',
+            times: ['12:00'],
+            weekdays: [1, 2, 3, 4, 5, 6, 7],
+            position: 0,
+          },
+        },
+      },
+    });
+    // No assignment is needed.
+    const full = await ok(view(t.other.browser));
+    expect(full.gaps).toEqual([]);
+    expect(full.support.groups[0].sections[0]).toMatchObject({
+      key: 'oral',
+      level: 'Some assistance',
+      detail: 'Soak overnight',
+      service: 'Brush gums',
+    });
+    expect(full.diet).toMatchObject({ texture: 'Soft', avoid: ['Peanuts'], fluidTargetMl: 1500 });
+    expect(full.carePlan.activities[0]).toMatchObject({
+      title: 'Wash hands before lunch',
+      times: ['12:00'],
+    });
+    expect(full.plansVisible).toBe(true);
+    await refused(view((await team()).carer.browser), 404);
   });
 });

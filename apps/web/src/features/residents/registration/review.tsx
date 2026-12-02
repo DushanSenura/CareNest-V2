@@ -1,6 +1,11 @@
 'use client';
 
-import type { DuplicateMatch, RegistrationDetail } from '@carenest/types';
+import type {
+  AdmitResult,
+  DuplicateMatch,
+  FamilyLoginOutcome,
+  RegistrationDetail,
+} from '@carenest/types';
 import { Alert, Badge, Button, Card, TextareaField } from '@carenest/ui';
 import {
   admitSchema,
@@ -117,6 +122,7 @@ function Actions({ registration }: { registration: RegistrationDetail }) {
   const { user, can, href } = useUser();
   const save = useSave();
   const [action, setAction] = useState<'submit' | 'approve' | 'admit' | 'withdraw' | null>(null);
+  const [logins, setLogins] = useState<FamilyLoginOutcome[]>([]);
   const { status, version, id } = registration;
   const base = `/admissions/applications/${id}`;
   const mayWithdraw =
@@ -201,14 +207,42 @@ function Actions({ registration }: { registration: RegistrationDetail }) {
       {action === 'admit' && (
         <EntityDialog
           title="Complete registration"
-          description={`Admits the resident today, ${formatDay(today())}, confirmed by ${user.firstName} ${user.lastName} (${roleLabel(user.assignment.role)}). Records the consents given, assigns the care team and allocates the chosen bed. Needs consent to care and a free place.`}
+          description={`Admits the resident today, ${formatDay(today())}, confirmed by ${user.firstName} ${user.lastName} (${roleLabel(user.assignment.role)}). Records the consents given, assigns the care team, allocates the chosen bed and creates the family logins asked for. Needs consent to care and a free place.`}
           submitLabel="Admit resident"
           schema={admitSchema}
           fields={[]}
           defaults={{ version }}
-          onSubmit={(body) => save('POST', `${base}/admit`, body, 'Resident admitted.')}
+          onSubmit={async (body) => {
+            const result = (await save('POST', `${base}/admit`, body, 'Resident admitted.')) as
+              AdmitResult | undefined;
+            if (result?.familyLogins?.length) setLogins(result.familyLogins);
+          }}
           onClose={close}
         />
+      )}
+      {logins.length > 0 && (
+        <Alert tone="success" aria-label="Family logins created">
+          <p className="font-medium">Family logins</p>
+          <p>
+            Give each temporary password to the family member in person or by telephone. It is not
+            shown again, and they must replace it when they first sign in.
+          </p>
+          <ul className="mt-2 grid gap-1">
+            {logins.map((login) => (
+              <li key={`${login.email}-${login.name}`} className="break-words">
+                {login.name}
+                {login.email && ` (${login.email})`}:{' '}
+                {login.temporaryPassword ? (
+                  <strong data-testid="temporary-password" className="break-all">
+                    {login.temporaryPassword}
+                  </strong>
+                ) : (
+                  <span>No account created. {login.skipped}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Alert>
       )}
       {action === 'withdraw' && (
         <EntityDialog
@@ -234,7 +268,7 @@ function Confirmation({ registration }: { registration: RegistrationDetail }) {
       <CircleCheck aria-hidden className="size-10 text-success" />
       <h3 className="text-lg font-semibold">Registration complete</h3>
       <p className="text-sm text-muted-foreground">
-        {resident?.reference} is admitted. Assigned caregivers now find this resident on Daily care.
+        {resident?.reference} is admitted. Caregivers now find this resident on Daily care.
       </p>
       <div className="flex flex-wrap justify-center gap-2">
         {resident && can('residents.read') && (

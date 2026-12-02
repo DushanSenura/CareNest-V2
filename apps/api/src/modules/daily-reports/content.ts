@@ -9,6 +9,9 @@ import { allergyWarnings } from '../clinical/allergy-warnings.js';
 import { planCovers, presentOn, weekdayOf } from '../care/schedule.js';
 import { fromDate, namesOf, toDate } from '../residents/records.js';
 import { localParts, zonedInstant } from '../scheduling/time.js';
+import { loadMorning } from './morning-data.js';
+import { morningProgress } from './morning-rules.js';
+import { loadRoundRecords } from './rounds-report.js';
 import {
   CARE_TO_DAILY,
   deadlineOf,
@@ -464,6 +467,9 @@ export async function entriesOf(
     correctsId: row.correctsId,
     replaced: !!row.correctedBy,
     amendment: !!row.amendmentId,
+    scheduledTime: row.scheduledTime,
+    requiredAssistance: row.requiredAssistance,
+    supportPlanNumber: row.supportPlanNumber,
   }));
 }
 
@@ -506,12 +512,21 @@ export async function buildContent(
         },
       ]
     : [];
-  return summarise({
-    ...(await residentOf(db, day)),
-    entries,
-    sources: items,
-    checks,
-    targetMl: diet?.fluidTargetMl ?? null,
-    standingAlerts,
-  });
+  const morning = await loadMorning(db, day, entries, at, final);
+  return {
+    ...summarise({
+      ...(await residentOf(db, day)),
+      entries,
+      sources: items,
+      checks,
+      targetMl: diet?.fluidTargetMl ?? null,
+      standingAlerts,
+    }),
+    morning: {
+      window: morning.window,
+      items: morning.items,
+      progress: morningProgress(morning.items),
+    },
+    rounds: await loadRoundRecords(db, day),
+  };
 }

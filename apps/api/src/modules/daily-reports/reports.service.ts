@@ -20,6 +20,8 @@ import {
   type DailyDraftInput,
   type DailyEntryInput,
   type DailyMarkInput,
+  morningActivity,
+  type MorningDraftInput,
   type DailyReviewInput,
   type DailyScheduleInput,
   type HistoryQuery,
@@ -47,6 +49,7 @@ import {
 } from './access.js';
 import { allergyWarnings } from '../clinical/allergy-warnings.js';
 import { buildContent, type ReportDay } from './content.js';
+import { loadMorning } from './morning-data.js';
 import { renderDailyReport } from './pdf.js';
 import { correctionEntry } from './views.js';
 import { DailyJobsService } from './jobs.service.js';
@@ -170,7 +173,10 @@ export class DailyReportsService {
     meta: RequestMeta,
   ) {
     this.assertContributor(actor, input);
-    await this.access.report(actor, id);
+    const target = await this.access.report(actor, id);
+    if (input.category === 'MORNING') {
+      await this.access.morningResident(actor, target.residentId);
+    }
     return runOnce(
       this.prisma,
       actor.userId,
@@ -203,6 +209,8 @@ export class DailyReportsService {
             );
           }
         }
+        const planned =
+          input.category === 'MORNING' ? await this.morningPlan(tx, actor, report, now, input) : {};
         let entryId: string;
         if (input.category === 'PERSONAL_CARE') {
           // Personal care has one home: the daily care record.
@@ -243,13 +251,17 @@ export class DailyReportsService {
               correctsId: input.correctsId,
               recordedById: actor.userId,
               recordedByRole: actor.role,
+              ...planned,
             },
           });
           entryId = row.id;
         }
-        await tx.dailyEntryDraft.deleteMany({
-          where: { reportId: id, userId: actor.userId, category: input.category },
-        });
+        // The morning keeps one draft for all its activities; its form tidies it itself.
+        if (input.category !== 'MORNING') {
+          await tx.dailyEntryDraft.deleteMany({
+            where: { reportId: id, userId: actor.userId, category: input.category },
+          });
+        }
         const saved = await tx.dailyResidentReport.update({
           where: { id },
           data: {
@@ -277,6 +289,73 @@ export class DailyReportsService {
     );
   }
 
+  /**
+   * Refuses an accidental second record of an activity, and returns what the resident's plans
+   * asked for, which is kept with the entry.
+   */
+  private async morningPlan(
+    tx: Prisma.TransactionClient,
+    actor: Principal,
+    report: DailyResidentReport,
+    now: Date,
+    input: DailyEntryInput,
+  ) {
+    const activity = morningActivity(input.data.activity)!;
+    const same = await tx.dailyReportEntry.findMany({
+      where: {
+        reportId: report.id,
+        category: 'MORNING',
+        data: { path: ['activity'], equals: activity.key },
+      },
+      include: { correctedBy: { select: { id: true } } },
+    });
+    if (input.correctsId && !same.some((row) => row.id === input.correctsId)) {
+      throw invalid('correctsId', 'A correction replaces an entry of the same activity.');
+    }
+    const own = same.some(
+      (row) => !row.correctedBy && row.recordedById === actor.userId && row.id !== input.correctsId,
+    );
+    if (!activity.repeatable && own) {
+      throw refused(
+        'ALREADY_RECORDED',
+        'You have already recorded this activity. Change that entry instead.',
+      );
+    }
+    const { items, support } = await loadMorning(tx, dayOf(report), [], now, false);
+    const item = items.find((candidate) => candidate.key === activity.key);
+    return {
+      scheduledTime: item?.time ?? null,
+      requiredAssistance: item?.planned ?? null,
+      supportPlanNumber: support?.number ?? null,
+    };
+  }
+
+  /** The Morning Session's private draft. An empty one is removed. */
+  async saveMorningDraft(actor: Principal, id: string, input: MorningDraftInput) {
+    if (!mayAdd(actor, 'MORNING')) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Your role does not record this section.',
+      });
+    }
+    const target = await this.access.report(actor, id);
+    await this.access.morningResident(actor, target.residentId);
+    return this.prisma.$transaction(async (tx) => {
+      await this.open(tx, actor, id);
+      const key = { reportId: id, userId: actor.userId, category: 'MORNING' as const, period: '' };
+      if (Object.keys(input.forms).length === 0) {
+        await tx.dailyEntryDraft.deleteMany({ where: key });
+        return { savedAt: new Date().toISOString() };
+      }
+      const row = await tx.dailyEntryDraft.upsert({
+        where: { reportId_userId_category_period: key },
+        create: { ...key, value: input as Prisma.InputJsonObject },
+        update: { value: input as Prisma.InputJsonObject },
+      });
+      return { savedAt: row.savedAt.toISOString() };
+    });
+  }
+
   /** Keeps an unfinished form on the server, so that nothing is left in the browser. */
   async saveDraft(
     actor: Principal,
@@ -290,6 +369,7 @@ export class DailyReportsService {
         message: 'Your role does not record this section.',
       });
     }
+    if (category === 'MORNING') throw invalid('category', 'Use the morning draft.');
     return this.prisma.$transaction(async (tx) => {
       await this.open(tx, actor, id);
       const key = { reportId: id, userId: actor.userId, category, period: '' };
@@ -413,7 +493,7 @@ export class DailyReportsService {
     const open = report.status === 'DRAFT' && new Date() < report.editableUntil;
     const drafts = open
       ? await this.prisma.dailyEntryDraft.findMany({
-          where: { reportId: id, userId: actor.userId },
+          where: { reportId: id, userId: actor.userId, category: { not: 'MORNING' } },
         })
       : [];
     const [revisions, amendments, requests, organization, facility, branch] = [
@@ -559,7 +639,10 @@ export class DailyReportsService {
   /** Residents and where their report for one day stands. Missing reports are listed, not made. */
   async board(actor: Principal, query: DailyBoardQuery): Promise<DailyBoard> {
     const scope: Prisma.ResidentWhereInput = {
-      AND: [this.access.residents(actor), { facilityId: query.facilityId }],
+      AND: [
+        this.access.residents(actor),
+        { facilityId: query.facilityId, branchId: query.branchId },
+      ],
     };
     const first = await this.prisma.resident.findFirst({
       where: scope,
@@ -597,6 +680,29 @@ export class DailyReportsService {
         ],
       };
     });
+    // The room or floor occupied that day.
+    const bedFilter: Prisma.ResidentWhereInput[] =
+      query.buildingId || query.floorId
+        ? [
+            {
+              bedAllocations: {
+                some: {
+                  AND: [
+                    occupied,
+                    {
+                      bed: {
+                        room: {
+                          floorId: query.floorId,
+                          floor: query.buildingId ? { buildingId: query.buildingId } : undefined,
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          ]
+        : [];
     const present: Prisma.ResidentWhereInput = {
       AND: [scope, { status: { in: [...OCCUPYING] }, admittedOn: { lte: on } }],
     };
@@ -614,6 +720,7 @@ export class DailyReportsService {
       AND: [
         scope,
         ...matching,
+        ...bedFilter,
         status
           ? { dailyResidentReports: { some: { reportDate: on, ...status } } }
           : query.show === 'MISSING'
@@ -638,13 +745,15 @@ export class DailyReportsService {
           branch: { select: { name: true } },
           bedAllocations: {
             where: { startsOn: { lte: on }, OR: [{ endsOn: null }, { endsOn: { gt: on } }] },
-            include: { bed: { include: { room: true } } },
+            include: {
+              bed: { include: { room: { include: { floor: { include: { building: true } } } } } },
+            },
             take: 1,
           },
           dailyResidentReports: {
             where: { reportDate: on },
             include: {
-              entries: { select: { recordedById: true } },
+              entries: { select: { recordedById: true, recordedAt: true } },
               _count: { select: { amendments: true } },
             },
           },
@@ -654,8 +763,37 @@ export class DailyReportsService {
       }),
       this.prisma.resident.count({ where }),
     ]);
+    const latest = rows.map((row) =>
+      (row.dailyResidentReports[0]?.entries ?? []).reduce<{ at: Date; by: string } | null>(
+        (last, entry) =>
+          !last || entry.recordedAt > last.at
+            ? { at: entry.recordedAt, by: entry.recordedById }
+            : last,
+        null,
+      ),
+    );
+    const names = await namesOf(
+      this.prisma,
+      latest.flatMap((item) => (item ? [item.by] : [])),
+    );
+    const buildings = await this.prisma.building.findMany({
+      where: {
+        organizationId: actor.scope.organizationId ?? undefined,
+        facilityId: query.facilityId ?? actor.scope.facilityId ?? undefined,
+        status: 'ACTIVE',
+        ...(query.branchId || actor.scope.branchId
+          ? { OR: [{ branchId: null }, { branchId: query.branchId ?? actor.scope.branchId }] }
+          : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        floors: { select: { id: true, name: true }, orderBy: { level: 'asc' } },
+      },
+      orderBy: { name: 'asc' },
+    });
     const items: DailyBoard['rows'] = [];
-    for (const row of rows) {
+    for (const [index, row] of rows.entries()) {
       const report = row.dailyResidentReports[0];
       const bed = row.bedAllocations[0]?.bed;
       // A draft's progress is worked out as it is read.
@@ -675,6 +813,11 @@ export class DailyReportsService {
         facility: row.facility.name,
         branch: row.branch?.name ?? null,
         room: bed ? `${bed.room.number} · ${bed.label}` : null,
+        building: bed?.room.floor.building.name ?? null,
+        floor: bed?.room.floor.name ?? null,
+        lastActivity: latest[index]
+          ? { at: latest[index].at.toISOString(), by: names(latest[index].by) }
+          : null,
         report: report
           ? {
               id: report.id,
@@ -701,6 +844,7 @@ export class DailyReportsService {
       date,
       mayCreate: actor.permissions.has('daily_reports.create') && date === today,
       counts: { residents, created, drafts, notStarted },
+      buildings,
       rows: items,
       total,
       page: query.page,

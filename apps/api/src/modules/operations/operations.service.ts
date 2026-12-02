@@ -366,6 +366,14 @@ export class OperationsService {
       visitingTo: row?.visitingTo ?? null,
       emergencyPhone: row?.emergencyPhone ?? null,
       operatingNotes: row?.operatingNotes ?? null,
+      morningFrom: row?.morningFrom ?? null,
+      morningTo: row?.morningTo ?? null,
+      afternoonFrom: row?.afternoonFrom ?? null,
+      afternoonTo: row?.afternoonTo ?? null,
+      eveningFrom: row?.eveningFrom ?? null,
+      eveningTo: row?.eveningTo ?? null,
+      nightFrom: row?.nightFrom ?? null,
+      nightTo: row?.nightTo ?? null,
       version: row?.version ?? 0,
     };
   }

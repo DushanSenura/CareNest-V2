@@ -64,7 +64,7 @@ function formSchema(correcting: boolean) {
     });
 }
 
-function VitalsDialog({
+export function VitalsDialog({
   residentId,
   correcting,
   onClose,

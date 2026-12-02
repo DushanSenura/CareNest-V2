@@ -83,7 +83,7 @@ stateDiagram-v2
 ## 5. Who may do what
 
 Every use is also limited by organization, facility and branch. Daily reports need no resident
-assignment; the rest of a caregiver’s work, including the care checklist, still does.
+assignment, except the Morning Session; the rest of a caregiver’s work, including the care checklist, still does.
 
 | Role             | Reads                         | Starts | Records                | Amends        | PDF |
 | ---------------- | ----------------------------- | ------ | ---------------------- | ------------- | --- |
@@ -107,11 +107,12 @@ ended early. Each request, decision and view is audited with a warning severity.
 ## 6. Screens and interface
 
 - **Daily care** is where caregivers work; they have no separate menu entry, and the old list
-  address leads here. It is one basic report for each resident and day: general wellbeing,
-  showering and dressing, breakfast, lunch, dinner, fluids, toileting, bowels, mobility, last
-  night's sleep, behaviour and mood, and notes. Nothing is chosen in advance. **Save report**
-  records it in the day's report and starts that report if needed. Saving again replaces one's own
-  earlier entry, which is kept as replaced. It locks at midnight.
+  address leads here. It has two tabs: **Morning** (section 7) and **Basic report**. The basic
+  report is one page for each resident and day: general wellbeing, showering and dressing,
+  breakfast, lunch, dinner, fluids, toileting, bowels, mobility, last night's sleep, behaviour
+  and mood, and notes. Nothing is chosen in advance. **Save report** records it in the day's
+  report and starts that report if needed. Saving again replaces one's own earlier entry, which
+  is kept as replaced. It locks at midnight.
 - **Daily reports** (other roles): the day's residents with state, progress and a start or open
   button; filters for date, facility, state, missing, missed checks and review.
 - **Report**: identity, countdown, last saved, alerts, shift selector, sections, records and
@@ -127,22 +128,70 @@ ended early. Each request, decision and view is audited with a warning severity.
 Reminders at 22:00 and 23:30 facility time tell the assigned caregivers and the report's starter
 that checks are open. They name no resident.
 
-## 7. Endpoints
+## 7. The Morning Session
+
+Part of the day's one report, in twelve sections. The period is 06:00 to 11:59 unless the
+facility's operating settings give another. The afternoon, evening and night are not built.
+
+**What appears** follows, in this order: general daily activities; the Interim Support Plan in
+effect (dentures, sensory aids, continence equipment, transfers, creams); a facility or resident
+schedule (days, time, required, optional or never shown); care plan activities timed in the
+morning; prescriptions, therapy sessions and health checks of the day. Hair washing, shaving, nail
+care, exercise, repositioning and pressure relief appear only when scheduled. Missing plans are
+stated as warnings. Care that was recorded is shown even if nothing asked for it.
+
+**Where it is kept.** Morning activities are report entries of the section `MORNING`, each with
+the scheduled time, the assistance the plan asked for and the plan's number. The rest is read from
+its own record and entered once:
+
+| Shown in the morning   | Record                                                      |
+| ---------------------- | ----------------------------------------------------------- |
+| Breakfast and snacks   | Nutrition entries, meal orders                              |
+| Fluids                 | Hydration entries, care records, meals                      |
+| Bowel observation      | Elimination entries (BO, BNO, not observed, unknown)        |
+| Care plan activities   | Daily care records                                          |
+| Medicines, treatments  | Medication record, read only; grouped by instruction text   |
+| Health checks          | Vital signs or a wellbeing entry within an hour of the time |
+| Therapy, dietary needs | Therapy sessions, approved diet plan                        |
+
+A missing bowel observation is never read as BNO. The monthly chart leaves that day blank.
+
+**States** are pending, overdue (while the day is open), completed, declined, missed (at
+finalization), not scheduled, not applicable and needs review. Completion counts required items
+only, leaving out not applicable and not scheduled ones. Care is completed only with the help
+given. The state of the morning is stored with each finalized revision; an amendment changes only
+the items it bears on.
+
+**Saving.** Typing is kept as a private server draft. **Save Draft** records every complete
+activity in the report and keeps incomplete ones in the draft. One's own entry of a
+non-repeating activity is changed, never added twice.
+
+**Roles.** A caregiver records the morning of assigned residents only. Care Managers, nurses and
+doctors set a resident's schedule; only a nurse or doctor sets health checks; a facility
+administrator sets facility-wide defaults (through the API: the schedule screen is on Daily care).
+Doctors reach it from the Morning section of a report. Health values need permission to read vital
+signs. Caregivers see the morning medication list read
+only.
+
+## 8. Endpoints
 
 `/daily-reports` (list, start), `/statistics`, `/jobs`, `/jobs/recovery`,
 `/correction-requests`, `/:id`, `/:id/revisions/:number`, `/:id/entries`,
 `/:id/drafts/:category`, `/:id/marks`, `/:id/review`, `/:id/amendments`,
 `/:id/correction-requests`, `/:id/export`; `/residents/:id/daily-reports`,
 `/daily-reports-missing`, `/daily-schedule`; `/daily-schedule/:id/end`;
-`/report-access-grants`. See the [API reference](api-reference.md).
+`/report-access-grants`. The morning: `/daily-reports/morning/residents`, `…/:residentId`,
+`…/:residentId/bowel/:month`, `…/:residentId/schedules` (and `/:id/end`);
+`/daily-reports/:id/morning-draft`. See the [API reference](api-reference.md).
 
-## 8. Migrations
+## 9. Migrations
 
 Additive only: `20261129600000_daily_resident_reports` (tables, triggers,
 `care_records.assistance`), `20261129610000_daily_report_mark_deadline` (trigger correction) and
-`20261129620000_daily_entry_drafts`.
+`20261129620000_daily_entry_drafts`; later `20261201200000_daily_basic_report` and
+`20261202090000_morning_session`.
 
-## 9. Limits
+## 10. Limits
 
 - A recording tool, not an emergency or clinical decision system. Escalate and report incidents
   at once through their own modules.

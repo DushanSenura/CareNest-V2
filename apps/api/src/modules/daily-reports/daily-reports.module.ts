@@ -49,6 +49,19 @@ import {
   dailyStatisticsQuerySchema,
   type HistoryQuery,
   historyQuerySchema,
+  monthSchema,
+  type MorningDraftInput,
+  morningDraftSchema,
+  type MorningScheduleInput,
+  morningScheduleSchema,
+  type RoundRecordInput,
+  roundRecordSchema,
+  type RoundViewQuery,
+  roundViewQuerySchema,
+  type ChartsQuery,
+  chartsQuerySchema,
+  type TimelineQuery,
+  timelineQuerySchema,
 } from '@carenest/validation';
 import { CurrentPrincipal, Meta, RequirePermission } from '../../common/security/decorators.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
@@ -58,7 +71,13 @@ import { DailyAccess } from './access.js';
 import { DailyAmendmentsService } from './amendments.service.js';
 import { DailyGrantsService } from './grants.service.js';
 import { DailyJobsService } from './jobs.service.js';
+import { DailyMorningService } from './morning.service.js';
 import { DailyReportsService } from './reports.service.js';
+import { DailyRoundsService } from './rounds.service.js';
+import { DailyChartsService } from './charts.service.js';
+import { DailyInstructionsService } from './instructions.service.js';
+import { DailySummaryService } from './summary.service.js';
+import { DailyTimelineService } from './timeline.service.js';
 import { DailyStatisticsService } from './statistics.service.js';
 
 const CATEGORY = Object.fromEntries(DAILY_CATEGORIES.map((key) => [key, key]));
@@ -68,6 +87,175 @@ const CONTRIBUTE = [
   'daily_reports.add_nursing_entry',
   'daily_reports.add_medical_entry',
 ] as const;
+
+const CONFIGURE = [
+  'daily_reports.schedule',
+  'support_plans.write_clinical',
+  'facility_settings.manage',
+] as const;
+
+/**
+ * The working view holds plans, medicines and needs, so it is for those who give or oversee
+ * care, not everyone who reads reports.
+ */
+const MORNING_READERS = ['daily_care.read', ...CONTRIBUTE] as const;
+
+@ApiTags('daily resident reports')
+@Controller('daily-reports/morning')
+export class DailyMorningController {
+  constructor(private readonly morning: DailyMorningService) {}
+
+  @RequirePermission(...MORNING_READERS)
+  @Get('residents')
+  residents(@CurrentPrincipal() actor: Principal) {
+    return this.morning.residents(actor);
+  }
+
+  @RequirePermission(...MORNING_READERS)
+  @Get('residents/:residentId')
+  view(
+    @Param('residentId', ParseUUIDPipe) residentId: string,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.morning.view(actor, residentId, meta);
+  }
+
+  @RequirePermission(...MORNING_READERS)
+  @Get('residents/:residentId/bowel/:month')
+  bowel(
+    @Param('residentId', ParseUUIDPipe) residentId: string,
+    @Param('month', new ZodPipe(monthSchema)) month: string,
+    @CurrentPrincipal() actor: Principal,
+  ) {
+    return this.morning.bowel(actor, residentId, month);
+  }
+
+  @RequirePermission(...CONFIGURE)
+  @Post('residents/:residentId/schedules')
+  @ApiZodBody(morningScheduleSchema)
+  addSchedule(
+    @Param('residentId', ParseUUIDPipe) residentId: string,
+    @Body(new ZodPipe(morningScheduleSchema)) body: MorningScheduleInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.morning.addSchedule(actor, residentId, body, meta);
+  }
+
+  @RequirePermission(...CONFIGURE)
+  @Post('residents/:residentId/schedules/:id/end')
+  @HttpCode(200)
+  endSchedule(
+    @Param('residentId', ParseUUIDPipe) residentId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.morning.endSchedule(actor, residentId, id, meta);
+  }
+}
+
+/** The afternoon, evening and night rounds, and the morning's day at a glance. */
+@ApiTags('daily resident reports')
+@Controller('daily-reports/rounds')
+export class DailyRoundsController {
+  constructor(private readonly rounds: DailyRoundsService) {}
+
+  @RequirePermission(...MORNING_READERS)
+  @Get('residents/:residentId')
+  view(
+    @Param('residentId', ParseUUIDPipe) residentId: string,
+    @Query(new ZodPipe(roundViewQuerySchema)) query: RoundViewQuery,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.rounds.view(actor, residentId, query, meta);
+  }
+
+  @RequirePermission(...CONTRIBUTE)
+  @Post('residents/:residentId/records')
+  @ApiZodBody(roundRecordSchema)
+  record(
+    @Param('residentId', ParseUUIDPipe) residentId: string,
+    @Body(new ZodPipe(roundRecordSchema)) body: RoundRecordInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.rounds.record(actor, residentId, body, meta);
+  }
+}
+
+/** A resident's day in the order it happened, from every place care is recorded. */
+@ApiTags('daily resident reports')
+@Controller('daily-reports/timeline')
+export class DailyTimelineController {
+  constructor(private readonly timeline: DailyTimelineService) {}
+
+  @RequirePermission('daily_reports.read', ...MORNING_READERS)
+  @Get('residents/:residentId')
+  view(
+    @Param('residentId', ParseUUIDPipe) residentId: string,
+    @Query(new ZodPipe(timelineQuerySchema)) query: TimelineQuery,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.timeline.view(actor, residentId, query, meta);
+  }
+}
+
+/** The plans that tell staff how to help one resident, read together. */
+@ApiTags('daily resident reports')
+@Controller('daily-reports/instructions')
+export class DailyInstructionsController {
+  constructor(private readonly instructions: DailyInstructionsService) {}
+
+  @RequirePermission('daily_reports.read', ...MORNING_READERS)
+  @Get('residents/:residentId')
+  view(
+    @Param('residentId', ParseUUIDPipe) residentId: string,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.instructions.view(actor, residentId, meta);
+  }
+}
+
+/** Measures recorded for a resident over a period, as figures to chart. */
+@ApiTags('daily resident reports')
+@Controller('daily-reports/charts')
+export class DailyChartsController {
+  constructor(private readonly charts: DailyChartsService) {}
+
+  @RequirePermission('daily_reports.read', ...MORNING_READERS)
+  @Get('residents/:residentId')
+  view(
+    @Param('residentId', ParseUUIDPipe) residentId: string,
+    @Query(new ZodPipe(chartsQuerySchema)) query: ChartsQuery,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.charts.view(actor, residentId, query, meta);
+  }
+}
+
+/** A resident's day at a glance, for handover. */
+@ApiTags('daily resident reports')
+@Controller('daily-reports/summary')
+export class DailySummaryController {
+  constructor(private readonly summary: DailySummaryService) {}
+
+  @RequirePermission('daily_reports.read', ...MORNING_READERS)
+  @Get('residents/:residentId')
+  view(
+    @Param('residentId', ParseUUIDPipe) residentId: string,
+    @Query(new ZodPipe(timelineQuerySchema)) query: TimelineQuery,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.summary.view(actor, residentId, query, meta);
+  }
+}
 
 /** No route finalizes, unlocks or deletes a report. */
 @ApiTags('daily resident reports')
@@ -193,6 +381,17 @@ export class DailyReportsController {
     @Meta() meta: RequestMeta,
   ) {
     return this.reports.addEntry(actor, id, body, key, meta);
+  }
+
+  @RequirePermission(...CONTRIBUTE)
+  @Put(':id/morning-draft')
+  @ApiZodBody(morningDraftSchema)
+  saveMorningDraft(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(morningDraftSchema)) body: MorningDraftInput,
+    @CurrentPrincipal() actor: Principal,
+  ) {
+    return this.reports.saveMorningDraft(actor, id, body);
   }
 
   @RequirePermission(...CONTRIBUTE)
@@ -372,11 +571,27 @@ export class DailyGrantsController {
 }
 
 @Module({
-  controllers: [DailyReportsController, ResidentReportsController, DailyGrantsController],
+  controllers: [
+    DailyMorningController,
+    DailyRoundsController,
+    DailyTimelineController,
+    DailySummaryController,
+    DailyChartsController,
+    DailyInstructionsController,
+    DailyReportsController,
+    ResidentReportsController,
+    DailyGrantsController,
+  ],
   providers: [
     StaffDirectory,
     DailyAccess,
     DailyReportsService,
+    DailyMorningService,
+    DailyRoundsService,
+    DailyTimelineService,
+    DailySummaryService,
+    DailyChartsService,
+    DailyInstructionsService,
     DailyAmendmentsService,
     DailyJobsService,
     DailyGrantsService,

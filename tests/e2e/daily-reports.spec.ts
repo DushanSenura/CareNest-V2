@@ -26,6 +26,7 @@ test('a basic report is saved on Daily care, reviewed by the nurse and exported'
   const note = `Enjoyed the garden ${unique()}`;
   await signInAs(page, 'Caregiver');
   await openPage(page, 'Daily care');
+  await page.getByRole('tab', { name: 'Basic report' }).click();
   // Each project writes about its own resident.
   await page.getByLabel('Resident', { exact: true }).selectOption({ index: isPhone() ? 1 : 0 });
   const save = page.getByRole('button', { name: 'Save report' });
@@ -36,6 +37,7 @@ test('a basic report is saved on Daily care, reviewed by the nurse and exported'
   await expect(page.getByRole('status').filter({ hasText: 'Saved by' })).toBeVisible();
   // It is read back after a reload, and can be changed.
   await page.reload();
+  await page.getByRole('tab', { name: 'Basic report' }).click();
   await expect(page.getByLabel('Notes')).toHaveValue(note);
   await page.getByLabel('General wellbeing').selectOption('OKAY');
   await save.click();
@@ -48,6 +50,7 @@ test('a basic report is saved on Daily care, reviewed by the nurse and exported'
   await nurse.goto('/nurse/daily-reports');
   await expect(nurse.getByRole('list', { name: 'Reports for the day' })).toBeVisible();
   await nurse.goto(`/nurse/daily-care${new URL(page.url()).search}`);
+  await nurse.getByRole('tab', { name: 'Basic report' }).click();
   await expect(nurse.getByLabel('Notes')).toHaveValue(note);
   await nurse.context().close();
 });
@@ -59,6 +62,7 @@ test('the report pages are accessible and fit every supported screen', async ({ 
   // The caregiver's old address leads to the Daily care page.
   await page.goto('/caregiver/daily-reports');
   await expect(page).toHaveURL(/\/caregiver\/daily-care/);
+  await page.getByRole('tab', { name: 'Basic report' }).click();
   await expect(page.getByRole('button', { name: 'Save report' })).toBeVisible();
   for (const [width, height] of [
     [320, 568],

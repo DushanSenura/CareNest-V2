@@ -1,5 +1,7 @@
+import type { MorningSnapshot } from './morning.js';
 import type { AllergyWarning } from './clinical.js';
 import type { Named } from './residents.js';
+import type { ReportRoundRecord } from './rounds.js';
 
 export type DailyCheckState =
   | 'PENDING'
@@ -27,6 +29,10 @@ export interface DailyEntryView {
   /** True once a later entry has replaced it. */
   replaced: boolean;
   amendment: boolean;
+  /** What the plan asked for when a morning activity was recorded. */
+  scheduledTime?: string | null;
+  requiredAssistance?: string | null;
+  supportPlanNumber?: number | null;
 }
 
 /** A fact held by another module and shown in the report. */
@@ -95,6 +101,10 @@ export interface DailyContent {
   hydration: DailyHydration;
   contributors: { name: string; role: string; count: number }[];
   alerts: DailyAlert[];
+  /** The Morning Session. Absent from revisions saved before it existed. */
+  morning?: MorningSnapshot;
+  /** What was done in the care rounds on the day. Absent from revisions saved before they existed. */
+  rounds?: ReportRoundRecord[];
 }
 
 export interface DailyReportDetail {
@@ -158,6 +168,10 @@ export interface DailyBoardRow {
   facility: string;
   branch: string | null;
   room: string | null;
+  building: string | null;
+  floor: string | null;
+  /** The latest entry recorded for the day, and by whom. */
+  lastActivity: { at: string; by: string } | null;
   age: number;
   report: {
     id: string;
@@ -180,6 +194,8 @@ export interface DailyBoard {
   mayCreate: boolean;
   /** The whole day within the caller’s reach, whatever the list is filtered to. */
   counts: { residents: number; created: number; drafts: number; notStarted: number };
+  /** Buildings and floors of the caller's reach, to filter the directory by. */
+  buildings: { id: string; name: string; floors: { id: string; name: string }[] }[];
   rows: DailyBoardRow[];
   total: number;
   page: number;

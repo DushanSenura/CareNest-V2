@@ -39,6 +39,7 @@ import { CurrentPrincipal, Meta, RequirePermission } from '../../common/security
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import { ApiZodBody, ZodPipe } from '../../common/zod.js';
 import { AllocationsService } from '../accommodation/allocations.service.js';
+import { FamilyModule } from '../family/family.module.js';
 import { AdmissionsService } from './admissions.service.js';
 import { RegistrationController } from './registration.controller.js';
 import { RegistrationService } from './registration.service.js';
@@ -209,6 +210,7 @@ export class AdmissionsController {
 }
 
 @Module({
+  imports: [FamilyModule],
   controllers: [AdmissionsController, RegistrationController],
   providers: [AdmissionsService, RegistrationService, AllocationsService],
 })

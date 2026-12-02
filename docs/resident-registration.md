@@ -34,11 +34,14 @@ No new statuses were added. Missing documents are shown as pending items on the 
 
 - **Draft:** saved five seconds after typing stops, on every step change and on _Save draft_.
   Nothing is stored in the browser. A change made elsewhere is reported, not overwritten.
-- **Family logins:** a guardian or family member can be marked for a login in the family step. After
-  approval, an Admin or Care Manager creates it there or on the review step. It uses the existing
-  family access: consent to information sharing or legal authority is required, the account sees only
-  that resident and only the chosen areas, and a temporary password is shown once. Nothing is created
-  automatically.
+- **Family logins:** a guardian or family member with an email address can be marked “Create a
+  family login” in the family step. When the registration is completed (admission confirmed), an
+  account is created for each, by someone who holds `family_access.manage`, and the temporary
+  passwords are shown once on the review step. It uses the existing family access: the account is
+  based on the resident's consent to information sharing, sees only that resident, and starts with
+  Wellbeing and Visits. If consent was not recorded, the email is already in use, or the completer
+  may not manage family access, that login is reported and not created; the admission still
+  completes. Create it afterwards in the family step, or give legal authority from Family access.
 - **Delete:** a draft that was never submitted, or a withdrawn application, can be deleted from its
   admission record by anyone who may register residents. A draft goes with its files. If the
   application had been submitted, its resident record stays archived with its documents and history,

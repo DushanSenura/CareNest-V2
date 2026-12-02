@@ -26,6 +26,7 @@ import { downloadFile } from '@/lib/download';
 import { formatDateTime, humanise } from '@/lib/format';
 import { AmendmentPanel } from './amendment';
 import { CategoryPanel } from './category-panel';
+import { RoundsPanel } from './rounds-panel';
 import {
   categoryLines,
   categoryTitle,
@@ -38,6 +39,7 @@ import {
 } from './shared';
 
 const SUMMARY = 'SUMMARY';
+const ROUNDS = 'ROUNDS';
 
 /** Every section in turn, in the words that were recorded. Nothing is interpreted or added. */
 function Summary({ report, shift }: { report: DailyReportDetail; shift: string }) {
@@ -247,11 +249,19 @@ function Workspace({
   const { content, may } = report;
   const editable = !earlier && !report.locked;
   const sections = DAILY_CATEGORIES.filter((key) => report.visible.includes(key));
+  const rounds = content.rounds ?? [];
   const current = (
-    sections.includes(section as DailyCategoryKey) ? section : SUMMARY
+    sections.includes(section as DailyCategoryKey) || (section === ROUNDS && rounds.length > 0)
+      ? section
+      : SUMMARY
   ) as DailyCategoryKey;
 
   const note = (key: string) => {
+    if (key === ROUNDS) {
+      const count = (shift === 'ALL' ? rounds : rounds.filter((item) => item.round === shift))
+        .length;
+      return { text: String(count), alert: false };
+    }
     const { entries, sources, checks } = categoryLines(content, key, shift);
     const open = checks.filter((c) => ['OVERDUE', 'MISSED', 'REQUIRES_REVIEW'].includes(c.state));
     const count = entries.filter((e) => !e.replaced).length + sources.length;
@@ -387,7 +397,7 @@ function Workspace({
       <div className="grid min-w-0 items-start gap-4 @3xl:grid-cols-[15rem_minmax(0,1fr)] @5xl:grid-cols-[15rem_minmax(0,1fr)_19rem]">
         <nav aria-label="Report sections" className="min-w-0 print:hidden">
           <ul className="grid grid-cols-2 gap-1 @xl:grid-cols-3 @3xl:grid-cols-1">
-            {[SUMMARY, ...sections].map((key) => {
+            {[SUMMARY, ...(rounds.length > 0 ? [ROUNDS] : []), ...sections].map((key) => {
               const state = key === SUMMARY ? null : note(key);
               const selected = current === key;
               return (
@@ -410,7 +420,11 @@ function Workspace({
                     )}
                   >
                     <span className="min-w-0">
-                      {key === SUMMARY ? 'Summary' : categoryTitle(key)}
+                      {key === SUMMARY
+                        ? 'Summary'
+                        : key === ROUNDS
+                          ? 'Care rounds'
+                          : categoryTitle(key)}
                     </span>
                     {state && (
                       <span
@@ -431,6 +445,8 @@ function Workspace({
         <div ref={panel} className="grid min-w-0 scroll-mt-20">
           {(current as string) === SUMMARY ? (
             <Summary report={report} shift={shift} />
+          ) : (current as string) === ROUNDS ? (
+            <RoundsPanel records={rounds} shift={shift} />
           ) : (
             <CategoryPanel
               key={current}

@@ -31,6 +31,8 @@ import { lock } from '../residents/facility.js';
 import { fromDate, namesOf } from '../residents/records.js';
 import { zonedInstant } from '../scheduling/time.js';
 import { DailyAccess, mayAdd, maySee } from './access.js';
+import { loadMorning } from './morning-data.js';
+import { amendedItems, morningProgress } from './morning-rules.js';
 import { buildContent } from './content.js';
 import { DailyJobsService } from './jobs.service.js';
 import { dayOf, refused } from './reports.service.js';
@@ -211,7 +213,7 @@ export class DailyAmendmentsService {
         );
         if (refresh.has('HYDRATION')) targetMl = live.hydration.targetMl;
       }
-      const after = summarise({
+      const summary = summarise({
         resident: before.resident,
         careTeam: before.careTeam,
         entries,
@@ -224,6 +226,14 @@ export class DailyAmendmentsService {
           : before.alerts
         ).filter((alert) => alert.category === 'MEDICATION' && alert.text.startsWith('Allergies:')),
       });
+      let { morning } = before;
+      if (morning && added.length) {
+        const fresh = await loadMorning(tx, day, entries, report.editableUntil, true);
+        const items = amendedItems(morning.items, fresh.items, added);
+        morning = { ...morning, items, progress: morningProgress(items) };
+      }
+      // Care round records are never added by an amendment; they stay as they were finalized.
+      const after: DailyContent = { ...summary, morning, rounds: before.rounds };
       const touched = new Set<string>([...refresh, ...added.map((entry) => entry.category)]);
       const changes = [...touched]
         .map((category) => ({

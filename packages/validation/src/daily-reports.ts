@@ -3,10 +3,12 @@
  * with the description and the web app draws its forms from it.
  */
 import { z } from 'zod';
+import { morningActivity, morningProblems } from './morning.js';
 import { paginationQuerySchema } from './pagination.js';
 
 export const DAILY_CATEGORIES = [
   'BASIC',
+  'MORNING',
   'VITALS',
   'PERSONAL_CARE',
   'NUTRITION',
@@ -180,6 +182,14 @@ export const DAILY_CATEGORY_INFO: readonly DailyCategoryInfo[] = [
     ],
   },
   {
+    // Filled in on Daily care. Its fields depend on the activity: see `fieldsOf`.
+    key: 'MORNING',
+    title: 'Morning session',
+    contributors: ALL,
+    clinical: false,
+    fields: [],
+  },
+  {
     key: 'VITALS',
     title: 'Vital signs and physical health',
     contributors: ['nursing', 'medical'],
@@ -284,6 +294,65 @@ export const DAILY_CATEGORY_INFO: readonly DailyCategoryInfo[] = [
       { name: 'swallowingDifficulty', label: 'Difficulty swallowing', type: 'yesno' },
       { name: 'coughingOrChoking', label: 'Coughing or choking', type: 'yesno' },
       { name: 'supplement', label: 'Supplement', type: 'text', max: 120 },
+      {
+        name: 'mealSize',
+        label: 'Meal size',
+        type: 'choice',
+        options: options('SMALL', 'MEDIUM', 'LARGE'),
+      },
+      {
+        name: 'mealHelp',
+        label: 'Help at the meal',
+        type: 'multi',
+        options: [
+          ['INDEPENDENT', 'Independent'],
+          ['PROMPTED', 'Prompted to eat'],
+          ['TO_DINING_ROOM', 'Assisted to dining room'],
+          ['POSITIONED', 'Positioned at table'],
+          ['FOOD_CUT', 'Food cut into smaller pieces'],
+          ['SUPERVISED', 'Supervised'],
+          ['SOME_FEEDING', 'Some feeding assistance'],
+          ['FULL_FEEDING', 'Full feeding assistance'],
+          ['TO_ROOM', 'Meal delivered to room'],
+          ['DECLINED', 'Declined assistance'],
+        ],
+      },
+      {
+        name: 'location',
+        label: 'Where eaten',
+        type: 'choice',
+        options: [
+          ['DINING_ROOM', 'Dining room'],
+          ['ROOM', 'Resident’s room'],
+          ['COMMON_AREA', 'Common area'],
+          ['OTHER', 'Other'],
+        ],
+      },
+      {
+        name: 'equipment',
+        label: 'Eating equipment',
+        type: 'multi',
+        options: [
+          ['PLATE_GUARD', 'Plate guard'],
+          ['TWO_HANDLED_MUG', 'Double-handled mug'],
+          ['SPOUTED_LID', 'Spouted lid'],
+          ['NON_SLIP_MAT', 'Non-slip mat'],
+          ['ADAPTED_SPOON', 'Adapted spoons'],
+          ['OTHER', 'Other approved equipment'],
+          ['NONE', 'None required'],
+        ],
+      },
+      {
+        name: 'dietCheck',
+        label: 'Dietary requirements followed',
+        type: 'choice',
+        options: [
+          ['YES', 'Yes'],
+          ['CONCERN', 'Concern identified'],
+          ['NOT_ASSESSED', 'Not assessed'],
+        ],
+      },
+      { name: 'refusalReason', label: 'Why the meal was refused', type: 'text', max: 300 },
     ],
   },
   {
@@ -336,6 +405,17 @@ export const DAILY_CATEGORY_INFO: readonly DailyCategoryInfo[] = [
         type: 'choice',
         options: options('URINE', 'BOWEL', 'BOTH'),
         required: true,
+      },
+      {
+        name: 'bowelStatus',
+        label: 'Bowel chart',
+        type: 'choice',
+        options: [
+          ['BO', 'BO · bowels opened'],
+          ['BNO', 'BNO · not opened in the period watched'],
+          ['NOT_OBSERVED', 'Not observed'],
+          ['UNKNOWN', 'Unknown'],
+        ],
       },
       {
         name: 'urineColour',
@@ -744,7 +824,7 @@ const time = z
   .trim()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour time, for example 08:30');
 
-function fieldSchema(field: DailyField): z.ZodType {
+export function fieldSchema(field: DailyField): z.ZodType {
   const values = (field.options?.map(([value]) => value) ?? []) as [string, ...string[]];
   const base =
     field.type === 'choice'
@@ -770,14 +850,27 @@ function fieldSchema(field: DailyField): z.ZodType {
   return base.optional();
 }
 
+const objectOf = (fields: DailyField[]) =>
+  Object.fromEntries(fields.map((field) => [field.name, fieldSchema(field)]));
+
 const dataSchemas = new Map(
-  DAILY_CATEGORY_INFO.map((category) => [
-    category.key,
-    z.strictObject(
-      Object.fromEntries(category.fields.map((field) => [field.name, fieldSchema(field)])),
-    ),
-  ]),
+  DAILY_CATEGORY_INFO.map((category) => [category.key, z.strictObject(objectOf(category.fields))]),
 );
+
+/** The fields of an observation. A morning activity has its own. */
+export const fieldsOf = (category: string, data: Record<string, unknown>): DailyField[] =>
+  category === 'MORNING'
+    ? (morningActivity(data.activity)?.fields ?? [])
+    : (DAILY_CATEGORY_INFO.find((item) => item.key === category)?.fields ?? []);
+
+function schemaOf(category: DailyCategoryKey, data: Record<string, unknown>) {
+  if (category !== 'MORNING') return dataSchemas.get(category)!;
+  const activity = morningActivity(data.activity);
+  return z.strictObject({
+    activity: z.enum([activity?.key ?? ''], 'Unknown activity'),
+    ...objectOf(activity?.fields ?? []),
+  });
+}
 
 export const dailyEntrySchema = z
   .strictObject({
@@ -795,7 +888,7 @@ export const dailyEntrySchema = z
   .superRefine((entry, context) => {
     const fail = (path: string, message: string) =>
       context.addIssue({ code: 'custom', path: ['data', path], message });
-    const result = dataSchemas.get(entry.category)!.safeParse(entry.data);
+    const result = schemaOf(entry.category, entry.data).safeParse(entry.data);
     if (!result.success) {
       for (const issue of result.error.issues) {
         fail(String(issue.path[0] ?? ''), issue.message);
@@ -812,8 +905,18 @@ export const dailyEntrySchema = z
         fail('symptoms', 'Choose symptoms, or state that none were reported, not both');
       }
     }
-    if (entry.category === 'ELIMINATION' && data.kind !== 'URINE' && !data.bristol) {
-      fail('bristol', 'Choose the stool type');
+    if (entry.category === 'MORNING') {
+      for (const [field, message] of morningProblems(data)) fail(field, message);
+    }
+    if (entry.category === 'ELIMINATION' && data.kind !== 'URINE') {
+      const status = data.bowelStatus;
+      if (!data.bristol && (!status || status === 'BO')) fail('bristol', 'Choose the stool type');
+      if (data.bristol && status && status !== 'BO') {
+        fail('bristol', 'A stool type is given only when the bowels opened');
+      }
+    }
+    if (entry.category === 'NUTRITION' && data.dietCheck === 'CONCERN' && !entry.note) {
+      fail('dietCheck', 'Describe the concern in the note');
     }
     if (entry.category === 'SLEEP' && data.from === data.to) {
       fail('to', 'Waking differs from falling asleep');
@@ -839,6 +942,14 @@ export const dailyDraftSchema = z.strictObject({
 });
 export type DailyDraftInput = z.output<typeof dailyDraftSchema>;
 
+/** The Morning Session's unrecorded answers, by activity. */
+export const morningDraftSchema = z.strictObject({
+  forms: z
+    .record(z.string().max(40), dailyDraftSchema)
+    .refine((value) => Object.keys(value).length <= 100, 'Too many forms'),
+});
+export type MorningDraftInput = z.output<typeof morningDraftSchema>;
+
 export const dailyMarkSchema = z.strictObject({
   checkKey: z.string().min(1).max(80),
   status: z.enum(DAILY_MARKS),
@@ -850,6 +961,9 @@ export const createDailyReportSchema = z.strictObject({ residentId: z.uuid('Choo
 export const dailyBoardQuerySchema = paginationQuerySchema.extend({
   date: z.iso.date('Enter a date').optional(),
   facilityId: z.uuid().optional(),
+  branchId: z.uuid().optional(),
+  buildingId: z.uuid().optional(),
+  floorId: z.uuid().optional(),
   /** `MISSING` and `INCOMPLETE` are indicators, not report states. */
   show: z
     .enum(['ALL', 'MISSING', 'DRAFT', 'FINALIZED', 'AMENDED', 'INCOMPLETE', 'REVIEW'])
@@ -926,9 +1040,9 @@ export type AccessGrantDecisionInput = z.output<typeof accessDecisionGrantSchema
 
 /** An observation in words, for histories, summaries and exports. */
 export function describeDailyData(category: string, data: Record<string, unknown>): string {
-  const info = DAILY_CATEGORY_INFO.find((item) => item.key === category);
   const parts: string[] = [];
-  for (const field of info?.fields ?? []) {
+  if (category === 'MORNING') parts.push(morningActivity(data.activity)?.title ?? 'Activity');
+  for (const field of fieldsOf(category, data)) {
     const value = data[field.name];
     if (value === undefined || value === null || value === '') continue;
     if (Array.isArray(value) && value.length === 0) continue;

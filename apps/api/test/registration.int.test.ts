@@ -81,7 +81,6 @@ async function complete(browser: Browser, id: string, lastName: string, caregive
   });
   await step(browser, id, 'care', {
     careRequirements: 'Help with bathing.',
-    team: [{ careRole: 'PRIMARY_CAREGIVER', userId: caregiverId }],
   });
   await step(browser, id, 'consent', {
     consents: [{ type: 'CARE', decision: 'GRANTED', givenBy: 'Amara', effectiveOn: today }],
@@ -223,6 +222,15 @@ describe('resident registration', () => {
     expect(done.status).toBe('ADMITTED');
     expect(done.confirmation).toMatchObject({ admittedOn: today, role: 'FACILITY_MANAGER' });
     expect(done.confirmation.by).toContain('FACILITY_MANAGER');
+    // Opening the resident record, unlike daily care, still follows a caregiver's assignment.
+    await world.prisma.residentAssignment.create({
+      data: {
+        residentId: done.resident.id,
+        userId: caregiver.user.id,
+        careRole: 'CAREGIVER',
+        assignedById: manager.user.id,
+      },
+    });
     const resident = await ok(caregiver.browser.get(`/residents/${done.resident.id}`));
     expect(resident.careRequirements).toContain('not clinically verified: Peanut');
     expect(resident.contacts).toHaveLength(2);

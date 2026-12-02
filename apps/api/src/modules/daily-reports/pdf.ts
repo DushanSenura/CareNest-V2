@@ -209,6 +209,17 @@ export function renderDailyReport({ report, preparedBy, preparedAt }: PdfInput):
     const entries = content.entries.filter((e) => e.category === key);
     const sources = content.sources.filter((s) => s.category === key);
     const checks = content.checks.filter((c) => c.category === key);
+    const morning = key === 'MORNING' ? content.morning : undefined;
+    if (morning) {
+      const { completed, applicable, percent } = morning.progress;
+      write(
+        `Required activities completed: ${completed} of ${applicable}` +
+          (percent === null ? '.' : ` (${percent}%).`),
+      );
+      for (const item of morning.items.filter((i) => i.required && i.state !== 'COMPLETED')) {
+        write(`${item.title}: ${words(item.state).toLowerCase()}`, { indent: 12, gap: 0 });
+      }
+    }
     if (entries.length + sources.length + checks.length === 0) {
       write('Nothing recorded.', { color: MUTED });
       continue;
@@ -242,6 +253,38 @@ export function renderDailyReport({ report, preparedBy, preparedAt }: PdfInput):
           (check.reason ? ` (${check.reason})` : ''),
         { color: MUTED },
       );
+    }
+  }
+
+  // What was done in the care rounds. Clinical care appears only for those who may read it.
+  const rounds = content.rounds ?? [];
+  if (rounds.length) {
+    heading('Care rounds');
+    let current = '';
+    for (const record of rounds) {
+      if (record.roundTitle !== current) {
+        current = record.roundTitle;
+        write(`${current} round`, { gap: 2 });
+      }
+      write(
+        [
+          record.time,
+          record.title,
+          words(record.status).toLowerCase(),
+          record.assistance && `${words(record.assistance).toLowerCase()} assistance`,
+          record.detail,
+        ]
+          .filter(Boolean)
+          .join('  '),
+        { indent: 12 },
+      );
+      if (record.note) write(record.note, { indent: 30, gap: 0 });
+      write(`${record.by}, ${words(record.role)}`, {
+        indent: 30,
+        size: 8,
+        color: MUTED,
+        gap: 4,
+      });
     }
   }
 

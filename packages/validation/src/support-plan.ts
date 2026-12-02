@@ -46,8 +46,12 @@ export const SUPPORT_SECTIONS: readonly SupportSection[] = [
     options: [
       ['NATURAL_TEETH', 'Natural teeth'],
       ['DENTURES', 'Dentures'],
+      ['PARTIAL_DENTURES', 'Partial dentures'],
+      ['NO_NATURAL_TEETH', 'No natural teeth'],
+      ['OTHER', 'Other requirement'],
     ],
     level: true,
+    detail: 'Other requirement',
     daily: ['PERSONAL_CARE'],
   },
   {
@@ -100,6 +104,8 @@ export const SUPPORT_SECTIONS: readonly SupportSection[] = [
     options: [
       ['PADS', 'Pads'],
       ['KYLIE', 'Kylie'],
+      ['CATHETER', 'Catheter'],
+      ['STOMA', 'Stoma'],
       ['OTHER', 'Other equipment'],
     ],
     level: true,

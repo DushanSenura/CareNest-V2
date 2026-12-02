@@ -321,5 +321,6 @@ export class FamilyPortalController {
     FamilyRequestsService,
     FamilyPortalService,
   ],
+  exports: [FamilyStaffService],
 })
 export class FamilyModule {}

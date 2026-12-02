@@ -70,6 +70,16 @@ export interface FacilitySettingsDetail {
   emergencyPhone: string | null;
   operatingNotes: string | null;
   version: number;
+  /** The Morning Session's own times; null keeps 06:00 to 11:59. */
+  morningFrom: string | null;
+  morningTo: string | null;
+  /** The other care rounds; null keeps the default. The night round ends after midnight. */
+  afternoonFrom: string | null;
+  afternoonTo: string | null;
+  eveningFrom: string | null;
+  eveningTo: string | null;
+  nightFrom: string | null;
+  nightTo: string | null;
 }
 
 export interface FacilityCapacity {

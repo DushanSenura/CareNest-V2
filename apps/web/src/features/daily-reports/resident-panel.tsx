@@ -262,10 +262,12 @@ function Schedule({ residentId, closed }: { residentId: string; closed: boolean 
               label: 'Section',
               type: 'select',
               placeholder: 'Choose a section',
-              options: DAILY_CATEGORIES.filter((key) => key !== 'HANDOVER').map((key) => ({
-                value: key,
-                label: DAILY_CATEGORY_INFO.find((item) => item.key === key)!.title,
-              })),
+              options: DAILY_CATEGORIES.filter((key) => !['HANDOVER', 'MORNING'].includes(key)).map(
+                (key) => ({
+                  value: key,
+                  label: DAILY_CATEGORY_INFO.find((item) => item.key === key)!.title,
+                }),
+              ),
             },
             { name: 'title', label: 'What to check' },
             { name: 'time', label: 'Time', type: 'time' },

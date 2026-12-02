@@ -313,7 +313,7 @@ export function CategoryPanel({
                   Review asked: {entry.reviewReason}
                 </p>
               )}
-              {adds && !entry.replaced && entry.byId === user.id && (
+              {adds && category !== 'MORNING' && !entry.replaced && entry.byId === user.id && (
                 <Button
                   variant="secondary"
                   size="sm"
@@ -346,7 +346,19 @@ export function CategoryPanel({
         </ul>
       )}
 
-      {adds && (
+      {adds && category === 'MORNING' && href('daily-care') !== pathname && (
+        <p className="text-sm text-muted-foreground">
+          The Morning Session is recorded and changed on{' '}
+          <Link
+            className="font-medium text-primary underline"
+            href={`${href('daily-care')}?resident=${report.residentId}`}
+          >
+            Daily care
+          </Link>
+          .
+        </p>
+      )}
+      {adds && category !== 'MORNING' && (
         <EntryForm
           key={`${category}:${correcting?.id ?? 'new'}`}
           report={report}

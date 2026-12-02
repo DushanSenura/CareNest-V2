@@ -74,6 +74,24 @@ function Settings({ facilityId }: { facilityId: string }) {
                   'Visiting hours',
                   data.visitingFrom && `${data.visitingFrom} to ${data.visitingTo}`,
                 ],
+                [
+                  'Morning session',
+                  data.morningFrom ? `${data.morningFrom} to ${data.morningTo}` : '06:00 to 11:59',
+                ],
+                [
+                  'Afternoon round',
+                  data.afternoonFrom
+                    ? `${data.afternoonFrom} to ${data.afternoonTo}`
+                    : '12:00 to 16:59',
+                ],
+                [
+                  'Evening round',
+                  data.eveningFrom ? `${data.eveningFrom} to ${data.eveningTo}` : '17:00 to 20:59',
+                ],
+                [
+                  'Night round',
+                  data.nightFrom ? `${data.nightFrom} to ${data.nightTo}` : '21:00 to 05:59',
+                ],
                 ['Emergency phone', data.emergencyPhone],
                 ['Operating notes', data.operatingNotes],
               ]}
@@ -96,6 +114,34 @@ function Settings({ facilityId }: { facilityId: string }) {
                   },
                   { name: 'visitingFrom', label: 'Visiting from', hint: 'For example 09:00' },
                   { name: 'visitingTo', label: 'Visiting until', hint: 'For example 18:00' },
+                  {
+                    name: 'morningFrom',
+                    label: 'Morning session from',
+                    hint: 'Empty keeps 06:00',
+                  },
+                  {
+                    name: 'morningTo',
+                    label: 'Morning session until',
+                    hint: 'Empty keeps 11:59',
+                  },
+                  {
+                    name: 'afternoonFrom',
+                    label: 'Afternoon round from',
+                    hint: 'Empty keeps 12:00',
+                  },
+                  {
+                    name: 'afternoonTo',
+                    label: 'Afternoon round until',
+                    hint: 'Empty keeps 16:59',
+                  },
+                  { name: 'eveningFrom', label: 'Evening round from', hint: 'Empty keeps 17:00' },
+                  { name: 'eveningTo', label: 'Evening round until', hint: 'Empty keeps 20:59' },
+                  { name: 'nightFrom', label: 'Night round from', hint: 'Empty keeps 21:00' },
+                  {
+                    name: 'nightTo',
+                    label: 'Night round until',
+                    hint: 'Empty keeps 05:59. It may be after midnight.',
+                  },
                   { name: 'emergencyPhone', label: 'Emergency phone', type: 'tel' },
                   { name: 'operatingNotes', label: 'Operating notes', type: 'textarea' },
                 ]}
@@ -103,6 +149,14 @@ function Settings({ facilityId }: { facilityId: string }) {
                   admissionsOpen: data.admissionsOpen,
                   visitingFrom: data.visitingFrom ?? '',
                   visitingTo: data.visitingTo ?? '',
+                  morningFrom: data.morningFrom ?? '',
+                  morningTo: data.morningTo ?? '',
+                  afternoonFrom: data.afternoonFrom ?? '',
+                  afternoonTo: data.afternoonTo ?? '',
+                  eveningFrom: data.eveningFrom ?? '',
+                  eveningTo: data.eveningTo ?? '',
+                  nightFrom: data.nightFrom ?? '',
+                  nightTo: data.nightTo ?? '',
                   emergencyPhone: data.emergencyPhone ?? '',
                   operatingNotes: data.operatingNotes ?? '',
                   version: data.version,
