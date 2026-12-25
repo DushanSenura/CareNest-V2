@@ -17,7 +17,7 @@ import { StorageService } from '../../infrastructure/storage/storage.service.js'
 import { inspectFile } from '../documents/files.js';
 import { namesOf } from '../residents/records.js';
 import { CareAccess, rule } from './common.js';
-import { TeamworkService } from './teamwork.service.js';
+import { holdsBack, TeamworkService } from './teamwork.service.js';
 
 const LIMIT = 30;
 
@@ -52,8 +52,19 @@ export class TaskCollaborationService {
       ...attachments.map((item) => item.uploadedById),
       ...history.map((item) => item.userId),
     ]);
+    const waits = await this.prisma.taskDependency.findMany({
+      where: { taskId: id },
+      select: { dependsOn: true },
+      orderBy: { dependsOn: { dueOn: 'asc' } },
+    });
     return {
       task,
+      dependencies: waits.map(({ dependsOn }) => ({
+        id: dependsOn.id,
+        title: dependsOn.title,
+        status: dependsOn.status,
+        blocking: holdsBack(dependsOn),
+      })),
       checklist: checklist.map((item) => ({
         id: item.id,
         label: item.label,

@@ -1,6 +1,18 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  archiveSchema,
+  type ArchiveInput,
   createOrganizationSchema,
   type CreateOrganizationInput,
   organizationQuerySchema,
@@ -54,5 +66,31 @@ export class OrganizationsController {
     @Meta() meta: RequestMeta,
   ) {
     return this.service.updateOrganization(actor, id, body, meta);
+  }
+
+  @RequirePermission('organizations.manage')
+  @Post(':id/archive')
+  @HttpCode(200)
+  @ApiZodBody(archiveSchema)
+  archive(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(archiveSchema)) body: ArchiveInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.archiveOrganization(actor, id, body, meta);
+  }
+
+  @RequirePermission('organizations.manage')
+  @Post(':id/restore')
+  @HttpCode(200)
+  @ApiZodBody(archiveSchema)
+  restore(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(archiveSchema)) body: ArchiveInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.restoreOrganization(actor, id, body, meta);
   }
 }

@@ -49,9 +49,12 @@ const employeeShape = {
   jobTitle: required(120),
   category: z.enum(EMPLOYMENT_CATEGORIES),
   startedOn: date,
+  probationEndsOn: optionalDate,
   nationalId: optionalText(64),
   emergencyContactName: optionalText(160),
   emergencyContactPhone: optionalText(32),
+  phone: optionalText(32),
+  address: optionalText(500),
 };
 export const createEmployeeSchema = z.strictObject({ userId: id, ...employeeShape });
 export const updateEmployeeSchema = z.strictObject({ ...employeeShape, version });
@@ -65,7 +68,15 @@ export const employmentStatusSchema = z.strictObject({
   reason: required(1000),
   version,
 });
+export const SEPARATION_TYPES = [
+  'RESIGNATION',
+  'TERMINATION',
+  'END_OF_CONTRACT',
+  'RETIREMENT',
+  'OTHER',
+] as const;
 export const startOffboardingSchema = z.strictObject({
+  separationType: z.enum(SEPARATION_TYPES).default('OTHER'),
   endedOn: date,
   reason: required(1000),
   version,
@@ -94,7 +105,13 @@ export const contractSchema = z
 
 // Credentials, documents and reviews
 
-export const CREDENTIAL_KINDS = ['QUALIFICATION', 'CERTIFICATION', 'TRAINING'] as const;
+export const CREDENTIAL_KINDS = [
+  'QUALIFICATION',
+  'CERTIFICATION',
+  'TRAINING',
+  'COMPETENCY',
+  'REGISTRATION',
+] as const;
 export const CREDENTIAL_STATUSES = ['PLANNED', 'COMPLETED', 'REVOKED'] as const;
 export const EMPLOYEE_DOCUMENT_CATEGORIES = [
   'CONTRACT',
@@ -191,12 +208,35 @@ export const attendanceQuerySchema = paginationQuerySchema.extend({
 });
 
 export const LEAVE_TYPES = ['ANNUAL', 'CASUAL', 'SICK', 'MATERNITY', 'UNPAID', 'OTHER'] as const;
+const leaveCode = z.string().regex(/^[A-Z][A-Z0-9_]{0,39}$/, 'Choose a type of leave');
+/** Adds a kind of leave, or sets the rules of one. The code of a new kind comes from its name. */
+export const leaveTypeSchema = z.strictObject({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Required')
+    .max(40)
+    .regex(/^[A-Za-z][A-Za-z0-9 _-]*$/, 'Use letters, numbers and spaces'),
+  defaultDays: z
+    .union([
+      z.literal('').transform(() => null),
+      z.coerce
+        .number('Enter a number of days')
+        .min(0)
+        .max(366)
+        .refine((value) => Number.isInteger(value * 2), 'Use whole or half days'),
+    ])
+    .nullish(),
+  categories: z.array(z.enum(EMPLOYMENT_CATEGORIES)).default([]),
+  paid: z.boolean().default(true),
+  active: z.boolean().default(true),
+});
 export const LEAVE_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const;
 const calendarDays = (from: string, to: string) =>
   Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
 export const requestLeaveSchema = z
   .strictObject({
-    type: z.enum(LEAVE_TYPES),
+    type: leaveCode,
     startsOn: date,
     endsOn: date,
     /** Days of leave taken, which can be fewer than the calendar days. */
@@ -228,7 +268,7 @@ export const decideLeaveSchema = z
 export const cancelLeaveSchema = z.strictObject({ version });
 export const leaveBalanceSchema = z.strictObject({
   year: z.coerce.number().int().min(2000).max(2100),
-  type: z.enum(LEAVE_TYPES),
+  type: leaveCode,
   entitledDays: z.coerce
     .number('Enter a number of days')
     .min(0)
@@ -238,6 +278,31 @@ export const leaveBalanceSchema = z.strictObject({
 export const leaveQuerySchema = paginationQuerySchema.extend({
   employeeId: id.optional(),
   status: z.enum(LEAVE_STATUSES).optional(),
+});
+
+export const probationSchema = z
+  .strictObject({
+    outcome: z.enum(['CONFIRMED', 'EXTENDED']),
+    endsOn: optionalDate,
+    note: required(400),
+    version,
+  })
+  .refine((value) => value.outcome !== 'EXTENDED' || !!value.endsOn, {
+    path: ['endsOn'],
+    message: 'Enter the new end date',
+  });
+export type LeaveTypeInput = z.infer<typeof leaveTypeSchema>;
+export const verifyCredentialSchema = z.strictObject({ version });
+export const trainingRequirementSchema = z.strictObject({
+  kind: z.enum(CREDENTIAL_KINDS),
+  name: required(160),
+  /** Empty means every job title. */
+  jobTitle: optionalText(120),
+});
+export const attendanceApprovalSchema = z.strictObject({ ids: z.array(id).min(1).max(100) });
+export const attendanceMonthQuerySchema = paginationQuerySchema.extend({
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Choose a month'),
+  employeeId: id.optional(),
 });
 
 export const hrReportQuerySchema = z
@@ -398,3 +463,9 @@ export type PayrollLineInput = z.output<typeof payrollLineSchema>;
 export type PayrollActionInput = z.output<typeof payrollActionSchema>;
 export type PayrollReturnInput = z.output<typeof payrollReturnSchema>;
 export type PayrollPaymentInput = z.output<typeof payrollPaymentSchema>;
+
+export type ProbationInput = z.output<typeof probationSchema>;
+export type VerifyCredentialInput = z.output<typeof verifyCredentialSchema>;
+export type TrainingRequirementInput = z.output<typeof trainingRequirementSchema>;
+export type AttendanceApprovalInput = z.output<typeof attendanceApprovalSchema>;
+export type AttendanceMonthQuery = z.output<typeof attendanceMonthQuerySchema>;

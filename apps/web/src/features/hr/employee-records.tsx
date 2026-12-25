@@ -11,7 +11,6 @@ import {
   archiveEmployeeDocumentSchema,
   createPerformanceReviewSchema,
   EMPLOYEE_DOCUMENT_CATEGORIES,
-  LEAVE_TYPES,
   leaveBalanceSchema,
   PAY_TYPES,
   salarySchema,
@@ -26,6 +25,7 @@ import { ConfirmDialog } from '@/components/forms/confirm-dialog';
 import { EntityDialog } from '@/components/forms/entity-dialog';
 import { useUser } from '@/features/auth/session';
 import { State } from '@/features/clinical/shared';
+import { leaveChoices, useLeaveTypes } from '@/features/hr/leave-types';
 import { useSave } from '@/features/organizations/shared';
 import { Loaded, Panel } from '@/features/platform/section';
 import { choices, formatDay, today } from '@/features/residents/shared';
@@ -271,6 +271,7 @@ export function BalancesSection({ employeeId }: { employeeId: string }) {
   const save = useSave();
   const [setting, setSetting] = useState(false);
   const [year] = useState(() => new Date().getFullYear());
+  const types = useLeaveTypes();
   const balances = useQuery({
     queryKey: ['hr', 'balances', employeeId],
     queryFn: ({ signal }) =>
@@ -305,7 +306,12 @@ export function BalancesSection({ employeeId }: { employeeId: string }) {
           schema={leaveBalanceSchema}
           fields={[
             { name: 'year', label: 'Year', type: 'number' },
-            { name: 'type', label: 'Type of leave', type: 'select', options: choices(LEAVE_TYPES) },
+            {
+              name: 'type',
+              label: 'Type of leave',
+              type: 'select',
+              options: leaveChoices(types.data),
+            },
             { name: 'entitledDays', label: 'Days entitled', type: 'number' },
           ]}
           defaults={{ year, type: 'ANNUAL', entitledDays: 0 }}

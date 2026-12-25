@@ -763,8 +763,23 @@ export class DailyReportsService {
       }),
       this.prisma.resident.count({ where }),
     ]);
+    // Care round records are care recorded that day as much as report entries are.
+    const roundRows = await this.prisma.careRoundRecord.findMany({
+      where: {
+        residentId: { in: rows.map((row) => row.id) },
+        observedAt: {
+          gte: zonedInstant(date, '00:00', first?.facility.timezone ?? 'UTC'),
+          lt: deadlineOf(date, first?.facility.timezone ?? 'UTC'),
+        },
+      },
+      select: { residentId: true, recordedById: true, recordedAt: true },
+    });
+    const recordedFor = (row: (typeof rows)[number]) => [
+      ...(row.dailyResidentReports[0]?.entries ?? []),
+      ...roundRows.filter((item) => item.residentId === row.id),
+    ];
     const latest = rows.map((row) =>
-      (row.dailyResidentReports[0]?.entries ?? []).reduce<{ at: Date; by: string } | null>(
+      recordedFor(row).reduce<{ at: Date; by: string } | null>(
         (last, entry) =>
           !last || entry.recordedAt > last.at
             ? { at: entry.recordedAt, by: entry.recordedById }
@@ -826,7 +841,7 @@ export class DailyReportsService {
               reviewStatus: report.reviewStatus,
               percent: live ? live.percent : report.completionPercent,
               missed: live ? live.missed : report.missedCount,
-              contributors: new Set(report.entries.map((entry) => entry.recordedById)).size,
+              contributors: new Set(recordedFor(row).map((entry) => entry.recordedById)).size,
               lastSavedAt: report.updatedAt.toISOString(),
               amendments: report._count.amendments,
               outstanding: live

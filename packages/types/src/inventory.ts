@@ -188,4 +188,34 @@ export interface PurchaseOrderDetail extends PurchaseOrderEntry {
     at: string;
     lines: { description: string; quantity: number }[];
   }[];
+  /** What came in and may still be sent back, in stock units. */
+  returnable: {
+    movementId: string;
+    description: string;
+    batchNumber: string;
+    location: string;
+    unit: string;
+    quantity: number;
+  }[];
+  returns: {
+    id: string;
+    reference: string;
+    reason: string;
+    supplierReference: string | null;
+    by: string;
+    at: string;
+    lines: { description: string; quantity: number; unit: string }[];
+  }[];
+}
+
+export interface QuotationEntry {
+  id: string;
+  supplier: { id: string; name: string };
+  supplierReference: string;
+  currency: string;
+  amount: string;
+  validUntil: string | null;
+  note: string | null;
+  recordedBy: string;
+  chosen: { by: string; reason: string } | null;
 }

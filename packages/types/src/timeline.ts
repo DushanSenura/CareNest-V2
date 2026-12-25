@@ -18,6 +18,8 @@ export interface TimelineEvent {
   /** For ordering; the moment it happened. */
   at: string;
   by: string | null;
+  /** Who recorded it, so that two people of one name are not confused. */
+  byId: string | null;
   role: string | null;
   /** A state worth showing as a badge, such as declined or requires review. */
   status: string | null;

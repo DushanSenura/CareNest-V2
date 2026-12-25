@@ -59,7 +59,7 @@ async function step(browser: Browser, id: string, key: string, data: object) {
   );
 }
 
-async function complete(browser: Browser, id: string, lastName: string, caregiverId: string) {
+async function complete(browser: Browser, id: string, lastName: string) {
   await step(browser, id, 'personal', {
     firstName: 'Amara',
     lastName,
@@ -174,7 +174,7 @@ describe('resident registration', () => {
     const { care, manager, caregiver } = people;
     const lastName = `Fictional-${randomUUID().slice(0, 8)}`;
     const { id } = await ok(start(care.browser, people.tenant, lastName), 201);
-    await complete(care.browser, id, lastName, caregiver.user.id);
+    await complete(care.browser, id, lastName);
     const path = `/admissions/applications/${id}`;
 
     await ok(care.browser.post(`${path}/submit`, { version: await version(care.browser, id) }));
@@ -288,9 +288,9 @@ describe('resident registration', () => {
     const { browser } = people.care;
     const lastName = `Fictional-${randomUUID().slice(0, 8)}`;
     const first = await ok(start(browser, people.tenant, lastName), 201);
-    await complete(browser, first.id, lastName, people.caregiver.user.id);
+    await complete(browser, first.id, lastName);
     const second = await ok(start(browser, people.tenant, lastName), 201);
-    await complete(browser, second.id, lastName, people.caregiver.user.id);
+    await complete(browser, second.id, lastName);
 
     const submit = async () =>
       browser.post(`/admissions/applications/${second.id}/submit`, {
@@ -325,7 +325,7 @@ describe('resident registration', () => {
     expect(await world.prisma.residentDocument.count({ where: { applicationId: id } })).toBe(0);
 
     const kept = await ok(start(browser, people.tenant, `${lastName}b`), 201);
-    await complete(browser, kept.id, `${lastName}b`, people.caregiver.user.id);
+    await complete(browser, kept.id, `${lastName}b`);
     const at = await version(browser, kept.id);
     await ok(browser.post(`/admissions/applications/${kept.id}/submit`, { version: at }));
     await refused(
@@ -340,7 +340,7 @@ describe('resident registration', () => {
     const { browser } = people.care;
     const lastName = `Fictional-${randomUUID().slice(0, 8)}`;
     const { id } = await ok(start(browser, people.tenant, lastName), 201);
-    await complete(browser, id, lastName, people.caregiver.user.id);
+    await complete(browser, id, lastName);
     await ok(upload(browser, id, 'MEDICAL_REPORT'), 201);
     const path = `/admissions/applications/${id}`;
     await ok(browser.post(`${path}/submit`, { version: await version(browser, id) }));

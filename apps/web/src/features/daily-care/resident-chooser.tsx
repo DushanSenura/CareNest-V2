@@ -3,9 +3,12 @@
 import type { MorningResidentRow } from '@carenest/types';
 import { Card, EmptyState, SelectMenuField, TextField } from '@carenest/ui';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useState } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
 import { Loaded } from '@/features/platform/section';
 import { getData } from '@/lib/api';
+
+/** Told which resident was chosen, so that the next view of the day opens on the same one. */
+export const ResidentSelection = createContext<(residentId: string) => void>(() => undefined);
 
 /**
  * Choose one of the current residents of the place of work, then show something for them. The
@@ -20,11 +23,13 @@ export function ResidentChooser({
 }) {
   const [chosen, setChosen] = useState(initial);
   const [search, setSearch] = useState('');
+  const remember = useContext(ResidentSelection);
   // The address brings the same resident back after a reload.
   useEffect(() => {
-    if (chosen)
-      window.history.replaceState(null, '', `?${new URLSearchParams({ resident: chosen })}`);
-  }, [chosen]);
+    if (!chosen) return;
+    remember(chosen);
+    window.history.replaceState(null, '', `?${new URLSearchParams({ resident: chosen })}`);
+  }, [chosen, remember]);
   const residents = useQuery({
     queryKey: ['daily-reports', 'morning-residents'],
     queryFn: ({ signal }) =>

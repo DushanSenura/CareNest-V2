@@ -125,7 +125,14 @@
 
 - Directory roles see names, post and place. Contracts, identity numbers and checklists need staff
   management; documents, reviews, salaries and leave each need their own permission.
-- Nobody changes their own employment status, pay, attendance correction or leave decision.
+- Nobody changes their own employment status, pay, attendance correction or approval, probation,
+  credential verification or leave decision.
+- A changed training or credential record loses its verification.
+- A leave request's supporting file is readable only by its owner and by people who may decide
+  that request. Downloads are audited.
+- Mandatory requirements bind the whole organization, so only an organization-wide role changes
+  them.
+- Payroll still counts recorded hours whether or not they are approved.
 - A pay run needs three different people to prepare, approve and authorize payment; a database
   check enforces this. Lines change only while a run is a draft.
 - CareNest holds no tax or contribution rates. Rules need approval by someone other than the
@@ -242,6 +249,21 @@ plan limits and access reviews. Keep it off on any installation holding real dat
   need resident editing, admission approval or billing access.
 - **No malware scanning and no encryption at rest.** Treat uploaded files as untrusted.
 
+## Privileged roles and closing organizations
+
+- Granting a privileged role (Super Admin, Admin, HR Manager, Finance Officer, Facility Manager or
+  Branch Manager) waits for a second person: not the requester, not the recipient, and with
+  authority over that role and place. It is checked again when approved, against the account as it
+  then is and the requester's authority as it then stands.
+- Where nobody else could decide, for example an organization with one administrator, the grant
+  applies at once and the audit record says `no_other_approver`. Two administrators are needed for
+  the control to act. A platform administrator who suspends the other platform administrators
+  returns to that position.
+- Removing a role, suspending an account and withdrawing access stay immediate.
+- A role that would let one person both prepare and approve pay is refused.
+- Archiving an organization or facility needs a reason, is refused while residents are in care or
+  awaiting admission, ends access through roles inside it at once and can be undone.
+
 ## Known gaps
 
 | Item                                                                                  | Planned                    |
@@ -249,7 +271,6 @@ plan limits and access reviews. Keep it off on any installation holding real dat
 | Behind the Next.js server alone, all clients share one rate-limit address (see below) | Use the deployment proxy   |
 | Verification of email addresses is requested but not required to sign in              | decision                   |
 | Parallel password guesses can slightly exceed the lockout threshold before it applies | review                     |
-| Second-person approval of privileged role changes                                     | not yet                    |
 | File validation, malware quarantine, signed URLs                                      | Scanning: before real data |
 | Automatic alerting on security events                                                 | not yet                    |
 | Exceptional, audited platform support access                                          | not designed               |

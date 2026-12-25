@@ -31,6 +31,7 @@ import {
   ClipboardPen,
   FileSpreadsheet,
   FileCheck2,
+  KeyRound,
   FileText,
   PackageCheck,
   Pill,
@@ -110,6 +111,8 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   UserRound,
+  CircleHelp,
+  LifeBuoy,
   Users,
 } from 'lucide-react';
 
@@ -824,6 +827,22 @@ const GROUPS: NavGroup[] = [
         anyOf: ['staff.manage', 'admin_accounts.manage'],
       },
       {
+        label: 'Role approvals',
+        shortLabel: 'Approvals',
+        segment: 'role-approvals',
+        icon: UserCheck,
+        anyOf: ['roles.assign'],
+        // Privileged roles are granted and agreed by administrators only.
+        notFor: ['HR_MANAGER'],
+      },
+      {
+        label: 'Access control',
+        shortLabel: 'Access',
+        segment: 'access-control',
+        icon: KeyRound,
+        anyOf: ['access_overrides.manage'],
+      },
+      {
         label: 'Roles & permissions',
         shortLabel: 'Roles',
         segment: 'roles',
@@ -1041,7 +1060,16 @@ const GROUPS: NavGroup[] = [
   {
     label: 'Settings',
     icon: UserRound,
-    items: [{ label: 'My account', segment: 'account', icon: UserRound }],
+    items: [
+      {
+        label: 'Support',
+        segment: 'support',
+        icon: LifeBuoy,
+        anyOf: ['support.use', 'support.manage'],
+      },
+      { label: 'Help', segment: 'help', icon: CircleHelp },
+      { label: 'My account', segment: 'account', icon: UserRound },
+    ],
   },
 ];
 

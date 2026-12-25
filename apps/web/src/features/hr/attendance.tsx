@@ -1,9 +1,11 @@
 'use client';
 
-import type { AttendanceRecord } from '@carenest/types';
-import { Badge, Button } from '@carenest/ui';
+import type { AttendanceMonth, AttendanceRecord } from '@carenest/types';
+import { Badge, Button, TextField } from '@carenest/ui';
 import { correctAttendanceSchema, createAttendanceSchema } from '@carenest/validation';
+import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { z } from 'zod';
 import { EntityDialog } from '@/components/forms/entity-dialog';
 import { ResourceList } from '@/components/tables/resource-list';
@@ -12,6 +14,7 @@ import { localNow, toInstant } from '@/features/clinical/shared';
 import { useSave } from '@/features/organizations/shared';
 import { FilterSelect, formatDay, today } from '@/features/residents/shared';
 import { mirror } from '@/features/schedule/shared';
+import { errorMessage } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { toLocalInput, useEmployeeField } from './shared';
 
@@ -98,18 +101,26 @@ function AttendanceDialog({
 export function AttendanceList({
   employeeId,
   headingLevel,
+  title = 'Attendance',
 }: {
   employeeId?: string;
   headingLevel?: 'h1' | 'h2';
+  title?: string;
 }) {
   const { can } = useUser();
   const [open, setOpen] = useState('');
   const [dialog, setDialog] = useState<'new' | AttendanceRecord | null>(null);
   const manages = can('attendance.manage');
+  const save = useSave();
+  const approve = useMutation({
+    mutationFn: (id: string) =>
+      save('POST', '/hr/attendance/approvals', { ids: [id] }, 'Attendance approved.'),
+    onError: (error) => toast.error(errorMessage(error)),
+  });
   return (
     <>
       <ResourceList<AttendanceRecord>
-        title="Attendance"
+        title={title}
         headingLevel={headingLevel}
         path="hr/attendance"
         searchLabel="Search by name"
@@ -142,6 +153,17 @@ export function AttendanceList({
               {item.source === 'MANUAL' && <Badge>Entered by HR</Badge>}
               {item.corrected && <Badge tone="warning">Corrected</Badge>}
               {item.voided && <Badge tone="danger">Cancelled</Badge>}
+              {item.approved && <Badge tone="success">Approved by {item.approved.by}</Badge>}
+              {manages && !item.approved && !item.voided && item.clockOut && (
+                <Button
+                  size="sm"
+                  aria-label={`Approve: ${item.employee.name}, ${formatDateTime(item.clockIn)}`}
+                  disabled={approve.isPending}
+                  onClick={() => approve.mutate(item.id)}
+                >
+                  Approve
+                </Button>
+              )}
               {manages && (
                 <Button
                   size="sm"
@@ -164,5 +186,41 @@ export function AttendanceList({
         />
       )}
     </>
+  );
+}
+
+/** A month of each person's time, set against the shifts they were rostered for. */
+export function AttendanceMonths() {
+  const [month, setMonth] = useState(() => today().slice(0, 7));
+  return (
+    <ResourceList<AttendanceMonth>
+      title="Monthly summary"
+      headingLevel="h2"
+      path="hr/attendance/months"
+      searchLabel="Search by name"
+      filters={{ month }}
+      filterControls={
+        <TextField
+          label="Month"
+          type="month"
+          value={month}
+          onChange={(event) => setMonth(event.target.value || today().slice(0, 7))}
+        />
+      }
+      renderItem={(item) => (
+        <article className="grid w-full gap-1 text-sm">
+          <p className="font-medium">{item.employee.name}</p>
+          <p className="text-muted-foreground">
+            {item.daysWorked} days worked · {item.hours} hours · {item.unapproved} waiting for
+            approval
+          </p>
+          <p>
+            {item.rosteredShifts} rostered shifts · {item.lateArrivals} late ({item.lateMinutes}{' '}
+            min) · {item.earlyDepartures} left early ({item.earlyMinutes} min) · {item.absences}{' '}
+            absent · {item.overtimeMinutes} min beyond shifts
+          </p>
+        </article>
+      )}
+    />
   );
 }

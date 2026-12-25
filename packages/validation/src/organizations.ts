@@ -124,6 +124,26 @@ export const updateUserSchema = z.strictObject({
 });
 
 export const assignRoleSchema = z.strictObject({ ...assignment, version });
+export const roleApprovalQuerySchema = paginationQuerySchema.extend({
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']).optional(),
+});
+export const decideRoleApprovalSchema = z
+  .strictObject({
+    decision: z.enum(['APPROVE', 'REJECT']),
+    note: optionalText(500),
+  })
+  .refine((value) => value.decision === 'APPROVE' || value.note, {
+    path: ['note'],
+    message: 'Say why it is rejected',
+  });
+/** Closing an organization or facility, or opening it again. */
+export const archiveSchema = z.strictObject({
+  reason: z.string().trim().min(5, 'Give a reason').max(500),
+  version,
+});
+export type RoleApprovalQuery = z.infer<typeof roleApprovalQuerySchema>;
+export type DecideRoleApprovalInput = z.infer<typeof decideRoleApprovalSchema>;
+export type ArchiveInput = z.infer<typeof archiveSchema>;
 /** Query of the role removal request. */
 export const removeRoleSchema = z.strictObject({ version: z.coerce.number().int().min(1) });
 

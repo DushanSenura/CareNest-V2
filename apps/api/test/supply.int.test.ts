@@ -116,6 +116,10 @@ const ROUTES: [Method, string, Permission[]][] = [
   ['post', `/procurement/orders/${id}/approval`, ['procurement.approve']],
   ['post', `/procurement/orders/${id}/closure`, ['procurement.manage']],
   ['post', `/procurement/orders/${id}/receipts`, MANAGE_STOCK],
+  ['get', `/procurement/requests/${id}/quotations`, ['procurement.approve', 'procurement.manage']],
+  ['post', `/procurement/requests/${id}/quotations`, ['procurement.manage']],
+  ['post', `/procurement/quotations/${id}/selection`, ['procurement.manage']],
+  ['post', `/procurement/orders/${id}/returns`, ['procurement.manage']],
   ['get', '/assets', ASSETS],
   ['get', `/assets/${id}`, ASSETS],
   ['post', '/assets', ['assets.manage']],
@@ -378,6 +382,113 @@ describe('procurement', () => {
     // Others see only their own requests.
     expect((await ok(t.technician.browser.get('/procurement/requests'))).length).toBe(0);
     expect((await ok(t.cook.browser.get('/procurement/requests')))[0].status).toBe('ORDERED');
+  });
+});
+
+describe('quotations and supplier returns', () => {
+  it('records each quotation once and keeps one choice, with its reason', async () => {
+    const t = await team();
+    const supplier = await ok(
+      t.stores.browser.post('/procurement/suppliers', { name: 'Fictional Supplies' }),
+      201,
+    );
+    const requested = await ok(
+      t.cook.browser.post('/procurement/requests', {
+        facilityId: t.tenant.facilityId,
+        justification: 'Running low',
+        lines: [{ description: 'Gloves', quantity: 3 }],
+      }),
+      201,
+    );
+    const path = `/procurement/requests/${requested.id}/quotations`;
+    const quote = (supplierReference: string, amount: number, extra = {}) =>
+      t.stores.browser.post(path, {
+        supplierId: supplier.id,
+        supplierReference,
+        currency: 'LKR',
+        amount,
+        ...extra,
+      });
+    const first = await ok(quote('Q-1', 900), 201);
+    const second = await ok(quote('Q-2', 800), 201);
+    const old = await ok(quote('Q-3', 100, { validUntil: dayFromNow(-1) }), 201);
+    expect(await codeOf(quote('Q-1', 900))).toBe('DUPLICATE_QUOTATION');
+    expect(await statusOf(t.cook.browser.get(path))).toBe(403);
+    const choose = (quotation: string) =>
+      t.stores.browser.post(`/procurement/quotations/${quotation}/selection`, {
+        reason: 'Delivers sooner',
+      });
+    expect(await codeOf(choose(old.id))).toBe('QUOTATION_EXPIRED');
+    await ok(choose(second.id), 200);
+    await ok(choose(first.id), 200);
+    const listed = await ok(t.stores.browser.get(path));
+    expect(
+      listed.filter((q: { chosen: unknown }) => q.chosen).map((q: { id: string }) => q.id),
+    ).toEqual([first.id]);
+
+    const outside = await team();
+    expect(await statusOf(outside.stores.browser.get(path))).toBe(404);
+    expect(
+      await statusOf(
+        outside.stores.browser.post(`/procurement/quotations/${first.id}/selection`, {
+          reason: 'x',
+        }),
+      ),
+    ).toBe(404);
+  });
+
+  it('sends back no more than arrived and takes it out of stock', async () => {
+    const t = await team();
+    const c = await catalogue(t);
+    const supplier = await ok(
+      t.stores.browser.post('/procurement/suppliers', { name: 'Fictional Supplies' }),
+      201,
+    );
+    const made = await ok(
+      t.stores.browser.post('/procurement/orders', {
+        facilityId: t.tenant.facilityId,
+        supplierId: supplier.id,
+        currency: 'LKR',
+        lines: [{ itemId: c.itemId, description: 'Gloves', quantity: 1, unitPrice: 500 }],
+      }),
+      201,
+    );
+    const path = `/procurement/orders/${made.id}`;
+    await ok(t.admin.browser.post(`${path}/approval`, { version: 1 }), 200);
+    const { lines } = await ok(t.stores.browser.get(path));
+    await ok(
+      t.stores.browser.post(`${path}/receipts`, {
+        locationId: c.main,
+        deliveryNote: 'DN-1',
+        lines: [{ orderLineId: lines[0].id, quantity: 1, batchNumber: 'B1', expiresOn: '' }],
+        version: 2,
+      }),
+      201,
+    );
+    const { returnable } = await ok(t.stores.browser.get(path));
+    const movementId = returnable[0].movementId;
+    const send = (quantity: number) =>
+      t.stores.browser.post(`${path}/returns`, {
+        reason: 'Damaged',
+        lines: [{ movementId, quantity }],
+      });
+    expect(await codeOf(send(101))).toBe('OVER_RETURN');
+    await ok(send(40), 201);
+    expect(await codeOf(send(61))).toBe('OVER_RETURN');
+    const after = await ok(t.stores.browser.get(path));
+    expect(after.returnable[0].quantity).toBe(60);
+    expect(after.returns).toHaveLength(1);
+    const [lot] = await ok(t.stores.browser.get('/inventory/stock'));
+    expect(lot.quantity).toBe(60);
+    const outside = await team();
+    expect(
+      await statusOf(
+        outside.stores.browser.post(`${path}/returns`, {
+          reason: 'x',
+          lines: [{ movementId, quantity: 1 }],
+        }),
+      ),
+    ).toBe(404);
   });
 });
 

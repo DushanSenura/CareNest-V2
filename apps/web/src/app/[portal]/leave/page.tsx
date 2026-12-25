@@ -7,6 +7,8 @@ import { useState } from 'react';
 import { ConfirmDialog } from '@/components/forms/confirm-dialog';
 import { EntityDialog } from '@/components/forms/entity-dialog';
 import { ResourceList } from '@/components/tables/resource-list';
+import { useUser } from '@/features/auth/session';
+import { LeaveTypesPanel } from '@/features/hr/leave-types';
 import { RequireAccess } from '@/features/auth/require-access';
 import { State } from '@/features/clinical/shared';
 import { dayCount } from '@/features/hr/shared';
@@ -52,6 +54,16 @@ function Leave() {
                 {formatDay(item.startsOn)} to {formatDay(item.endsOn)}
                 {item.reason && ` · ${item.reason}`}
               </p>
+              {item.documentId && (
+                <a
+                  className="inline-flex min-h-11 items-center justify-self-start font-medium text-primary underline"
+                  href={`/api/v1/hr/leave/${item.id}/document`}
+                  aria-label={`Supporting document: ${label}`}
+                  download
+                >
+                  Supporting document
+                </a>
+              )}
               {item.rosteredShifts > 0 && item.status !== 'REJECTED' && (
                 <p>
                   <Badge tone="warning">
@@ -136,10 +148,20 @@ function Leave() {
   );
 }
 
+function LeaveAndTypes() {
+  const { can } = useUser();
+  return (
+    <div className="grid gap-6">
+      <Leave />
+      {can('staff.manage') && <LeaveTypesPanel />}
+    </div>
+  );
+}
+
 export default function LeavePage() {
   return (
     <RequireAccess anyOf={['leave.approve']}>
-      <Leave />
+      <LeaveAndTypes />
     </RequireAccess>
   );
 }

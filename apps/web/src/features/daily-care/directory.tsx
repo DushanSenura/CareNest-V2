@@ -86,7 +86,7 @@ function Card_({ row, onOpen }: { row: DailyBoardRow; onOpen: (id: string) => vo
               label={`${report.percent ?? 0}% of required care`}
             />
           ) : (
-            <p className="text-muted-foreground">No care recorded yet today.</p>
+            <p className="text-muted-foreground">No daily report started today.</p>
           )}
           {outstanding &&
             outstanding.pending + outstanding.overdue + outstanding.requiresReview > 0 && (

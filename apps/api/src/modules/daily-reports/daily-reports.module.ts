@@ -179,13 +179,15 @@ export class DailyRoundsController {
   @RequirePermission(...CONTRIBUTE)
   @Post('residents/:residentId/records')
   @ApiZodBody(roundRecordSchema)
+  @ApiHeader({ name: 'idempotency-key', required: false })
   record(
     @Param('residentId', ParseUUIDPipe) residentId: string,
     @Body(new ZodPipe(roundRecordSchema)) body: RoundRecordInput,
     @CurrentPrincipal() actor: Principal,
     @Meta() meta: RequestMeta,
+    @Headers('idempotency-key') key: string | undefined,
   ) {
-    return this.rounds.record(actor, residentId, body, meta);
+    return this.rounds.record(actor, residentId, body, meta, key);
   }
 }
 

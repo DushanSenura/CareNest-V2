@@ -55,6 +55,10 @@ export class CalendarService {
     const range = { gte: toDate(query.from), lte: toDate(query.to) };
     const mine = query.mine === 'true';
     const events: CalendarEvent[] = [];
+    // A branch's own items, and those that belong to the whole facility.
+    const inBranch = query.branchId
+      ? { OR: [{ branchId: query.branchId }, { branchId: null }] }
+      : {};
 
     if (wants('APPOINTMENT')) {
       // A day on either side covers every time zone; the local date decides membership.
@@ -62,6 +66,7 @@ export class CalendarService {
         where: {
           AND: [
             this.appointments.scope(actor),
+            inBranch,
             {
               facilityId: query.facilityId,
               status: { not: 'CANCELLED' },
@@ -108,6 +113,7 @@ export class CalendarService {
           ...(query.facilityId ? { facilityId: query.facilityId } : {}),
           status: 'SCHEDULED',
           shiftDate: range,
+          AND: [inBranch],
         },
         include: { facility: facilityRef, pattern: { select: { name: true } } },
         take: 2000,
@@ -135,7 +141,9 @@ export class CalendarService {
     if (wants('THERAPY') && may('rehabilitation.read') && may('residents.read')) {
       const rows = await this.prisma.therapySession.findMany({
         where: {
-          resident: { AND: [residentScope(actor), { facilityId: query.facilityId }] },
+          resident: {
+            AND: [residentScope(actor), inBranch, { facilityId: query.facilityId }],
+          },
           therapistId: mine ? actor.userId : undefined,
           status: { not: 'CANCELLED' },
           sessionDate: range,
@@ -163,6 +171,7 @@ export class CalendarService {
       const where: Prisma.CareTaskWhereInput = {
         AND: [
           placeFilter(actor),
+          inBranch,
           may('tasks.manage') && !mine ? {} : { assigneeId: actor.userId },
           { facilityId: query.facilityId, status: { not: 'CANCELLED' }, dueOn: range },
         ],
@@ -198,6 +207,7 @@ export class CalendarService {
           ...(mine ? { leaderId: actor.userId } : {}),
           status: { not: 'CANCELLED' },
           activityDate: range,
+          AND: [inBranch],
         },
         include: { facility: facilityRef },
         take: 1000,
@@ -263,6 +273,7 @@ export class CalendarService {
           employee: {
             ...(all ? this.access.place(actor) : { userId: actor.userId }),
             ...(query.facilityId ? { facilityId: query.facilityId } : {}),
+            AND: [inBranch],
           },
         },
         include: { employee: { include: { user: true, facility: facilityRef } } },
@@ -287,6 +298,34 @@ export class CalendarService {
             status: row.status,
           });
         }
+      }
+    }
+    // Work orders belong to a facility, so a chosen branch does not narrow them.
+    if (wants('MAINTENANCE') && (may('maintenance.read') || may('maintenance.manage'))) {
+      const rows = await this.prisma.workOrder.findMany({
+        where: {
+          ...this.access.place(actor),
+          ...(query.facilityId ? { facilityId: query.facilityId } : {}),
+          ...(mine ? { assigneeId: actor.userId } : {}),
+          status: { not: 'CANCELLED' },
+          dueOn: range,
+        },
+        include: { facility: facilityRef },
+        take: 1000,
+      });
+      for (const row of rows) {
+        events.push({
+          id: row.id,
+          source: 'MAINTENANCE',
+          date: fromDate(row.dueOn),
+          startTime: null,
+          endTime: null,
+          title: `${row.reference}: ${row.title}`,
+          detail: words(row.kind),
+          facility: row.facility.name,
+          path: `work-orders/${row.id}`,
+          status: row.status,
+        });
       }
     }
     return events.sort(
@@ -315,6 +354,7 @@ export class CalendarService {
       LEAVE: 'Leave',
       ACTIVITY: 'Activity',
       TRIP: 'Transport',
+      MAINTENANCE: 'Maintenance due',
     };
     for (const event of events) {
       const zone = facilities.find((f) => f.name === event.facility)?.timezone ?? 'UTC';

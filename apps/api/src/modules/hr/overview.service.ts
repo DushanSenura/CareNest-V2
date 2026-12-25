@@ -13,6 +13,9 @@ import { HrAccess } from './common.js';
 import { CREDENTIAL_WARNING_DAYS } from './records.service.js';
 import { hoursOf } from './time.service.js';
 
+/** A probation period ending within this many days, or already past, needs a decision. */
+const PROBATION_WARNING_DAYS = 30;
+
 @Injectable()
 export class HrOverviewService {
   constructor(
@@ -39,6 +42,18 @@ export class HrOverviewService {
         active: await count('ACTIVE'),
         onboarding: await count('ONBOARDING'),
         offboarding: await count('OFFBOARDING'),
+        probationDue: await this.prisma.employee.count({
+          where: {
+            AND: [
+              scope,
+              {
+                status: { not: 'OFFBOARDED' },
+                probationConfirmedOn: null,
+                probationEndsOn: { lte: toDate(addDays(today, PROBATION_WARNING_DAYS)) },
+              },
+            ],
+          },
+        }),
       };
     }
 

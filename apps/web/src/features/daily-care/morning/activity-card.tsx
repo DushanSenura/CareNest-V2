@@ -88,11 +88,13 @@ export function ItemFrame({
 }
 
 function Fields({
+  timezone,
   activity,
   form,
   errors,
   onChange,
 }: {
+  timezone: string;
   activity: string;
   form: DailyDraftInput;
   errors: Record<string, string>;
@@ -121,7 +123,7 @@ function Fields({
         hint="Empty uses the time you save."
         error={errors.time}
         value={form.time}
-        now={() => clockNow()}
+        now={() => clockNow(timezone)}
         onValueChange={(time) => onChange({ ...form, time })}
       />
       <TextareaField
@@ -189,6 +191,7 @@ export function ActivityCard({
       {open && (
         <Appear className={cn('grid gap-3 border-t pt-3')}>
           <Fields
+            timezone={view.timezone}
             activity={key}
             form={typed ?? base}
             errors={forms.errors[key] ?? {}}

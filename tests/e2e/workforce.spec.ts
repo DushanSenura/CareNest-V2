@@ -55,6 +55,20 @@ test('a person clocks in and asks for leave, and HR approves it', async ({ page,
   await dialogOf(page).getByLabel('Reason').fill(reason);
   await submitDialog(page, 'Send request');
   await expect(page.getByRole('list', { name: 'My leave' })).toContainText('Pending');
+  await page
+    .getByRole('list', { name: 'My leave' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Pending' })
+    .first()
+    .getByLabel('Add a supporting document')
+    .setInputFiles({
+      name: 'note.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4 fictional note'),
+    });
+  await expect(page.getByText('Document attached.')).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Supporting document/ }).first()).toBeVisible();
+  await expectAccessibleLayout(page);
 
   const hr = await as(browser, 'HR Manager');
   await openPage(hr, 'Leave requests');
@@ -63,12 +77,50 @@ test('a person clocks in and asks for leave, and HR approves it', async ({ page,
     .getByRole('list', { name: 'Leave requests' })
     .getByRole('listitem')
     .filter({ hasText: reason });
+  await expect(entry.getByRole('link', { name: /^Supporting document/ })).toBeVisible();
   await entry.getByRole('button', { name: /^Approve:/ }).click();
   await submitDialog(hr, 'Confirm');
   await page.reload();
   await expect(page.getByRole('list', { name: 'My leave' })).toContainText('Approved');
   expect(errors).toEqual([]);
   await hr.context().close();
+});
+
+test('HR sets a training requirement and reads the monthly summary', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = collectErrors(page);
+  await signInAs(page, 'HR Manager');
+  const name = `Fictional induction ${unique()}`;
+  await page.goto('/hr-manager/credentials');
+  await page.getByRole('tab', { name: 'Requirements', exact: true }).click();
+  await page.getByRole('button', { name: 'Add requirement' }).click();
+  await dialogOf(page).getByLabel('Name', { exact: true }).fill(name);
+  await submitDialog(page, 'Save requirement');
+  await expect(page.getByRole('list', { name: 'Mandatory requirements' })).toContainText(name);
+  await expectAccessibleLayout(page);
+
+  await page.getByRole('tab', { name: 'Outstanding', exact: true }).click();
+  await expect(page.getByText(`${name}: Missing`).first()).toBeVisible();
+  await expectAccessibleLayout(page);
+
+  await page.getByRole('tab', { name: 'Requirements', exact: true }).click();
+  await page.getByRole('button', { name: `Remove requirement: ${name}` }).click();
+  await submitDialog(page, 'Remove requirement');
+  await expect(page.getByText(name)).toHaveCount(0);
+
+  await page.goto('/hr-manager/attendance');
+  await page.getByRole('tab', { name: 'Monthly summary', exact: true }).click();
+  await page.getByLabel('Search by name').fill('Nurse');
+  await expect(page.getByRole('list', { name: 'Monthly summary' })).toContainText(
+    'rostered shifts',
+  );
+  await expectAccessibleLayout(page);
+
+  await page.goto('/hr-manager/staff');
+  await page.getByRole('link', { name: /^Demo Nurse/ }).click();
+  await expect(page.getByRole('heading', { name: 'Employment history' })).toBeVisible();
+  await expectAccessibleLayout(page);
+  expect(errors).toEqual([]);
 });
 
 test('pay is prepared, approved and authorized by three people', async ({ page, browser }) => {
@@ -246,6 +298,84 @@ test('a task moves across the board and keeps its discussion', async ({ page }) 
   await submitDialog(page, 'Save comment');
   await expect(page.getByRole('list', { name: 'Comments' })).toContainText('Under way');
   await expect(page.getByRole('list', { name: 'Task history' })).toContainText('Commented');
+});
+
+test('a task waits for another, is escalated, and its work is checked', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(210_000);
+  const errors = collectErrors(page);
+  const first = `Prepare room ${unique()}`;
+  const second = `Admit to room ${unique()}`;
+  await signInAs(page, 'Care Manager');
+  await openPage(page, 'Tasks');
+  for (const title of [first, second]) {
+    await page.getByRole('button', { name: 'New task' }).click();
+    await dialogOf(page).getByLabel('Task', { exact: true }).fill(title);
+    await dialogOf(page).getByLabel('Category').selectOption('HOUSEKEEPING');
+    await chooseByText(page, 'Assigned to', 'Demo Caregiver');
+    await dialogOf(page).getByLabel('Someone else checks it when done').selectOption('true');
+    await submitDialog(page, 'Create task');
+  }
+  await page.getByLabel('Search tasks').fill(second);
+  await page.getByRole('link', { name: second }).click();
+  const waits = page.getByLabel('Add a task to wait for');
+  const option = waits.locator('option', { hasText: first });
+  await expect(option).toHaveCount(1);
+  await waits.selectOption((await option.getAttribute('value'))!);
+  await expect(page.getByRole('list', { name: 'Waits for' })).toContainText('Not finished');
+  await page.getByRole('button', { name: 'Escalate' }).click();
+  await dialogOf(page).getByLabel('Reason').fill('Arrival brought forward');
+  await submitDialog(page, 'Escalate task');
+  await expect(page.getByRole('list', { name: 'Task history' })).toContainText(
+    'Arrival brought forward',
+  );
+  await expectAccessibleLayout(page);
+
+  const caregiver = await as(browser, 'Caregiver');
+  await openPage(caregiver, 'Tasks');
+  await caregiver.getByLabel('Search tasks').fill(first);
+  await caregiver.getByRole('button', { name: `Done: ${first}` }).click();
+  await submitDialog(caregiver, 'Mark as done');
+
+  await openPage(page, 'Tasks');
+  await page.getByLabel('Search tasks').fill(first);
+  await page.getByLabel('Show').selectOption('awaiting');
+  await page.getByRole('link', { name: first }).click();
+  await page.getByRole('button', { name: 'Accept work' }).click();
+  await submitDialog(page, 'Confirm');
+  await expect(page.getByText('Checked by')).toBeVisible();
+  expect(errors).toEqual([]);
+  await caregiver.context().close();
+});
+
+test('a manager reads the month’s roster, workload and who is free', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = collectErrors(page);
+  await signInAs(page, 'Admin');
+  await openPage(page, 'Shifts');
+  await page.getByLabel('Schedule length').selectOption('month');
+  await expect(page.getByRole('button', { name: 'Next month' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workload' })).toBeVisible();
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await expectAccessibleLayout(page);
+
+  await openPage(page, 'Appointments');
+  await expect(page.getByRole('list', { name: 'Colleague availability' })).toBeVisible();
+  // Other tests add facilities, which may sort ahead of the one the demonstration staff work at.
+  const facility = page.getByLabel('At facility');
+  if (await facility.count()) await facility.selectOption({ label: 'Lakeside House (fictional)' });
+  await expect(page.getByRole('list', { name: 'Colleague availability' })).toContainText(
+    'Demo Nurse',
+  );
+  await expectAccessibleLayout(page);
+
+  await openPage(page, 'Calendar');
+  await page.getByLabel('Kind of event').selectOption('MAINTENANCE');
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await expectAccessibleLayout(page);
+  expect(errors).toEqual([]);
 });
 
 const PAGES: [RoleName, string, [path: string, heading: string | RegExp][]][] = [

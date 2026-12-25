@@ -1,8 +1,9 @@
 /** Appointments: booking with conflict checks, rescheduling and outcomes. */
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import type { AppointmentDetail, AppointmentEntry } from '@carenest/types';
+import type { AppointmentDetail, AppointmentEntry, BookingAvailability } from '@carenest/types';
 import type {
   AppointmentQuery,
+  BookingAvailabilityQuery,
   CloseAppointmentInput,
   CreateAppointmentInput,
   UpdateAppointmentInput,
@@ -18,7 +19,7 @@ import { invalid } from '../hr/common.js';
 import { residentScope, resolvePlace } from '../residents/access.js';
 import { namesOf, toDate } from '../residents/records.js';
 import { ScheduleAccess } from './common.js';
-import { localParts, zonedInstant } from './time.js';
+import { localParts, shiftSpan, zonedInstant } from './time.js';
 
 const include = {
   facility: { select: { id: true, name: true, timezone: true } },
@@ -247,7 +248,14 @@ export class AppointmentsService {
       });
       const updated = await tx.appointment.updateMany({
         where: { id, version, status: 'SCHEDULED' },
-        data: { ...fields, startsAt, endsAt, version: { increment: 1 } },
+        data: {
+          ...fields,
+          startsAt,
+          endsAt,
+          // A new time is reminded of again.
+          ...(moved ? { remindedAt: null } : {}),
+          version: { increment: 1 },
+        },
       });
       if (!updated.count) throw new ConflictException(versionConflict());
       await tx.appointmentAttendee.deleteMany({ where: { appointmentId: id } });
@@ -282,6 +290,85 @@ export class AppointmentsService {
       await this.log(actor, input.status.toLowerCase(), row, meta, tx);
     });
     return this.detail(actor, id);
+  }
+
+  /** Where each colleague stands for a proposed time, to help choose attendees. */
+  async availability(
+    actor: Principal,
+    { facilityId, date, startTime, endTime }: BookingAvailabilityQuery,
+  ): Promise<BookingAvailability[]> {
+    // Someone limited to a branch checks that branch and those who work across the facility.
+    const { branchId } = actor.scope;
+    const place = await resolvePlace(this.prisma, actor, facilityId, branchId);
+    const { timezone } = await this.prisma.facility.findUniqueOrThrow({
+      where: { id: place.facilityId },
+      select: { timezone: true },
+    });
+    const span = shiftSpan(date, startTime, endTime, timezone);
+    const staff = await this.prisma.user.findMany({
+      where: {
+        AND: [
+          this.access.staff(place.organizationId, place.facilityId),
+          branchId
+            ? {
+                assignments: {
+                  some: {
+                    organizationId: place.organizationId,
+                    OR: [{ branchId: null }, { branchId }],
+                  },
+                },
+              }
+            : {},
+        ],
+      },
+      select: { id: true, firstName: true, lastName: true },
+      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+      take: 500,
+    });
+    const ids = staff.map((row) => row.id);
+    const booked = await this.prisma.appointmentAttendee.findMany({
+      where: {
+        userId: { in: ids },
+        appointment: {
+          status: 'SCHEDULED',
+          startsAt: { lt: span.endsAt },
+          endsAt: { gt: span.startsAt },
+        },
+      },
+      select: { userId: true },
+    });
+    const away = await this.prisma.leaveRequest.findMany({
+      where: {
+        status: 'APPROVED',
+        startsOn: { lte: toDate(date) },
+        endsOn: { gte: toDate(date) },
+        employee: { userId: { in: ids } },
+      },
+      select: { employee: { select: { userId: true } } },
+    });
+    const rostered = await this.prisma.shift.findMany({
+      where: {
+        userId: { in: ids },
+        status: 'SCHEDULED',
+        startsAt: { lte: span.startsAt },
+        endsAt: { gte: span.endsAt },
+      },
+      select: { userId: true },
+    });
+    const busy = new Set(booked.map((row) => row.userId));
+    const leave = new Set(away.map((row) => row.employee.userId));
+    const working = new Set(rostered.map((row) => row.userId));
+    return staff.map((row) => ({
+      id: row.id,
+      name: `${row.firstName} ${row.lastName}`,
+      state: busy.has(row.id)
+        ? 'BOOKED'
+        : leave.has(row.id)
+          ? 'ON_LEAVE'
+          : working.has(row.id)
+            ? 'ON_SHIFT'
+            : 'NOT_ROSTERED',
+    }));
   }
 
   /** Neither the resident nor any attendee may already be booked for that time. */

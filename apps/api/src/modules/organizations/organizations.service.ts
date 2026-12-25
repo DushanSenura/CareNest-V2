@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type { BranchSummary, FacilitySummary, OrganizationSummary } from '@carenest/types';
 import type {
+  ArchiveInput,
   BranchQuery,
   CreateBranchInput,
   CreateFacilityInput,
@@ -52,6 +53,7 @@ const toOrganization = (row: OrganizationRow): OrganizationSummary => ({
   name: row.name,
   slug: row.slug,
   facilityCount: row._count.facilities,
+  archivedAt: row.archivedAt?.toISOString() ?? null,
 });
 
 const toFacility = (row: FacilityRow): FacilitySummary => ({
@@ -65,6 +67,7 @@ const toFacility = (row: FacilityRow): FacilitySummary => ({
   capacity: row.capacity,
   branchCount: row._count.branches,
   userCount: row._count.userRoles,
+  archivedAt: row.archivedAt?.toISOString() ?? null,
 });
 
 const toBranch = (row: BranchRow): BranchSummary => ({
@@ -79,6 +82,15 @@ const toBranch = (row: BranchRow): BranchSummary => ({
 });
 
 const outOfScope = (message: string) => new ForbiddenException({ code: 'OUT_OF_SCOPE', message });
+
+const archived = (what: string) =>
+  new ConflictException({
+    code: 'ARCHIVED',
+    message: `This ${what} is archived. Restore it first.`,
+  });
+
+/** Residents who are being cared for, or about to be. */
+const IN_CARE = ['PENDING_ADMISSION', 'ACTIVE', 'TEMPORARILY_ABSENT', 'HOSPITALIZED'] as const;
 
 @Injectable()
 export class OrganizationsService {
@@ -124,7 +136,7 @@ export class OrganizationsService {
     { version, ...changes }: UpdateOrganizationInput,
     meta: RequestMeta,
   ) {
-    await this.findOrganization(actor, id);
+    if ((await this.findOrganization(actor, id)).archivedAt) throw archived('organization');
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.organization.updateMany({
         where: { id, version },
@@ -136,6 +148,165 @@ export class OrganizationsService {
         await tx.organization.findUniqueOrThrow({ where: { id }, include: organizationInclude }),
       );
     });
+  }
+
+  /**
+   * Closes an organization for good: nothing is deleted, and access through any role inside it
+   * ends at once. Refused while anyone is still in its care.
+   */
+  async archiveOrganization(actor: Principal, id: string, input: ArchiveInput, meta: RequestMeta) {
+    if ((await this.findOrganization(actor, id)).archivedAt) throw archived('organization');
+    return this.prisma.$transaction(async (tx) => {
+      await this.assertNobodyInCare(tx, id, { organizationId: id });
+      const updated = await tx.organization.updateMany({
+        where: { id, version: input.version, archivedAt: null },
+        data: { archivedAt: new Date(), status: 'INACTIVE', version: { increment: 1 } },
+      });
+      if (updated.count !== 1) throw new ConflictException(versionConflict());
+      await this.recordArchival(
+        actor,
+        'organization.archived',
+        'organization',
+        id,
+        id,
+        meta,
+        tx,
+        input,
+      );
+      return toOrganization(
+        await tx.organization.findUniqueOrThrow({ where: { id }, include: organizationInclude }),
+      );
+    });
+  }
+
+  async restoreOrganization(actor: Principal, id: string, input: ArchiveInput, meta: RequestMeta) {
+    await this.findOrganization(actor, id);
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.organization.updateMany({
+        where: { id, version: input.version, archivedAt: { not: null } },
+        data: { archivedAt: null, status: 'ACTIVE', version: { increment: 1 } },
+      });
+      if (updated.count !== 1) throw new ConflictException(versionConflict());
+      await this.recordArchival(
+        actor,
+        'organization.restored',
+        'organization',
+        id,
+        id,
+        meta,
+        tx,
+        input,
+      );
+      return toOrganization(
+        await tx.organization.findUniqueOrThrow({ where: { id }, include: organizationInclude }),
+      );
+    });
+  }
+
+  async archiveFacility(actor: Principal, id: string, input: ArchiveInput, meta: RequestMeta) {
+    const current = await this.findFacility(actor, id);
+    if (actor.scope.facilityId) {
+      throw outOfScope('Only organization-wide administrators can archive facilities.');
+    }
+    if (current.archivedAt) throw archived('facility');
+    const { organizationId } = current;
+    return this.prisma.$transaction(async (tx) => {
+      await this.assertNobodyInCare(tx, organizationId, { facilityId: id });
+      const updated = await tx.facility.updateMany({
+        where: { id, version: input.version, archivedAt: null },
+        data: { archivedAt: new Date(), status: 'INACTIVE', version: { increment: 1 } },
+      });
+      if (updated.count !== 1) throw new ConflictException(versionConflict());
+      await this.recordArchival(
+        actor,
+        'facility.archived',
+        'facility',
+        id,
+        organizationId,
+        meta,
+        tx,
+        input,
+      );
+      return toFacility(
+        await tx.facility.findUniqueOrThrow({ where: { id }, include: facilityInclude }),
+      );
+    });
+  }
+
+  async restoreFacility(actor: Principal, id: string, input: ArchiveInput, meta: RequestMeta) {
+    const current = await this.findFacility(actor, id);
+    if (actor.scope.facilityId) {
+      throw outOfScope('Only organization-wide administrators can restore facilities.');
+    }
+    const { organizationId } = current;
+    if ((await this.findOrganization(actor, organizationId)).archivedAt) {
+      throw archived('organization');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      // It takes a place under the plan again.
+      await this.limits.assertCanAdd(tx, organizationId, 'facilities');
+      const updated = await tx.facility.updateMany({
+        where: { id, version: input.version, archivedAt: { not: null } },
+        data: { archivedAt: null, status: 'ACTIVE', version: { increment: 1 } },
+      });
+      if (updated.count !== 1) throw new ConflictException(versionConflict());
+      await this.recordArchival(
+        actor,
+        'facility.restored',
+        'facility',
+        id,
+        organizationId,
+        meta,
+        tx,
+        input,
+      );
+      return toFacility(
+        await tx.facility.findUniqueOrThrow({ where: { id }, include: facilityInclude }),
+      );
+    });
+  }
+
+  private async assertNobodyInCare(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    where: Prisma.ResidentWhereInput,
+  ) {
+    // The lock admissions take, so nobody is admitted while this is being decided.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`carenest.limits.${organizationId}`}))`;
+    const count = await tx.resident.count({ where: { ...where, status: { in: [...IN_CARE] } } });
+    if (count > 0) {
+      throw new ConflictException({
+        code: 'HAS_RESIDENTS',
+        message: `${count} ${count === 1 ? 'resident is' : 'residents are'} still in care or awaiting admission. Transfer or discharge them first.`,
+      });
+    }
+  }
+
+  private recordArchival(
+    actor: Principal,
+    action: string,
+    resourceType: 'organization' | 'facility',
+    resourceId: string,
+    organizationId: string,
+    meta: RequestMeta,
+    tx: Prisma.TransactionClient,
+    input: ArchiveInput,
+  ) {
+    return this.audit.record(
+      {
+        category: 'ORGANIZATION',
+        action,
+        resourceType,
+        resourceId,
+        organizationId,
+        facilityId: resourceType === 'facility' ? resourceId : null,
+        ...this.audit.actor(actor),
+        severity: 'CRITICAL',
+        metadata: { reason: input.reason },
+      },
+      meta,
+      tx,
+    );
   }
 
   // Facilities
@@ -170,7 +341,9 @@ export class OrganizationsService {
     if (actor.scope.facilityId) {
       throw outOfScope('Only organization-wide administrators can add facilities.');
     }
-    await this.findOrganization(actor, input.organizationId);
+    if ((await this.findOrganization(actor, input.organizationId)).archivedAt) {
+      throw archived('organization');
+    }
     return this.prisma.$transaction(async (tx) => {
       await this.limits.assertCanAdd(tx, input.organizationId, 'facilities');
       const row = await tx.facility.create({ data: input, include: facilityInclude });
@@ -194,6 +367,7 @@ export class OrganizationsService {
     meta: RequestMeta,
   ) {
     const current = await this.findFacility(actor, id);
+    if (current.archivedAt) throw archived('facility');
     if (changes.status && changes.status !== current.status && actor.scope.facilityId) {
       throw outOfScope('Only organization-wide administrators can change facility status.');
     }
@@ -250,6 +424,7 @@ export class OrganizationsService {
   async createBranch(actor: Principal, input: CreateBranchInput, meta: RequestMeta) {
     if (actor.scope.branchId) throw outOfScope('A branch administrator cannot add branches.');
     const facility = await this.findFacility(actor, input.facilityId);
+    if (facility.archivedAt) throw archived('facility');
     return this.prisma.$transaction(async (tx) => {
       const row = await tx.branch.create({
         // The organization comes from the verified facility, never from the client.

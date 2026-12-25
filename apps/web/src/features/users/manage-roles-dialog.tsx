@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { EntityDialog, type FieldConfig } from '@/components/forms/entity-dialog';
 import { roleLabel } from '@/features/navigation/config';
 import { placeOf } from '@/features/navigation/context-dialog';
-import { useSave } from '@/features/organizations/shared';
+import { roleMessage, useSave } from '@/features/organizations/shared';
 import { errorMessage, getData } from '@/lib/api';
 
 /** Adds and removes the roles of one account. The person switches between them after sign-in. */
@@ -52,7 +52,9 @@ export function ManageRolesDialog({
           branchId: user.data.assignment.branch?.id ?? null,
           version: user.data.version,
         }}
-        onSubmit={(body) => save('POST', `/users/${userId}/roles`, body, 'Role added.')}
+        onSubmit={(body) =>
+          save('POST', `/users/${userId}/roles`, body, roleMessage('Role added.'))
+        }
         onClose={() => setAdding(false)}
       />
     );

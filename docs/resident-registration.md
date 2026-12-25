@@ -51,6 +51,9 @@ No new statuses were added. Missing documents are shown as pending items on the 
 - **Submission** needs: name, date of birth, admission type and expected date, a contact with a
   phone number or email, an explicit answer about medical conditions and allergies, and a review of
   any possible duplicate.
+  Submission is also held back for an expected discharge before the admission date, a document
+  expiry before its issue date, or a consent decision dated in the future. Dates written on the
+  resident record are the facility's local dates.
 - After submission, Admins, Facility Managers and Branch Managers can keep editing resident data:
   the resident record at any time, and the intake steps unless the application was rejected or
   withdrawn. Contacts are then edited on the resident record, as are consent, bed and care team

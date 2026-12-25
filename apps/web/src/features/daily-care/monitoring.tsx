@@ -36,7 +36,10 @@ const day = (date: string) =>
   new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
     new Date(`${date}T00:00:00Z`),
   );
-const when = (point: ChartPoint) => (point.at ? formatDateTime(point.at) : day(point.date));
+const when = (point: ChartPoint, timezone: string) =>
+  point.at ? formatDateTime(point.at, timezone) : day(point.date);
+/** The period shown, in the facility's time zone, whose days the readings are grouped by. */
+type Period = Pick<ChartsView, 'startsAt' | 'endsAt' | 'timezone'>;
 const shown = (point: ChartPoint) =>
   point.second === null ? `${point.value}` : `${point.value}/${point.second}`;
 const hasData = (series: ChartSeries) => series.points.some((point) => point.value !== null);
@@ -76,7 +79,13 @@ function Dot({
   return <circle cx={cx} cy={cy} r={4} fill={color} stroke="var(--surface)" strokeWidth={2} />;
 }
 
-function Readings({ series, from, to }: { series: ChartSeries; from: string; to: string }) {
+function Readings({ series, period }: { series: ChartSeries; period: Period }) {
+  const facilityDay = (value: number) =>
+    new Intl.DateTimeFormat(undefined, {
+      day: 'numeric',
+      month: 'short',
+      timeZone: period.timezone,
+    }).format(value);
   const still = useReducedMotion();
   const data = series.points.flatMap((point) =>
     point.value === null || !point.at
@@ -99,8 +108,8 @@ function Readings({ series, from, to }: { series: ChartSeries; from: string; to:
           dataKey="t"
           type="number"
           scale="time"
-          domain={[Date.parse(`${from}T00:00:00Z`), Date.parse(`${to}T23:59:59Z`)]}
-          tickFormatter={(value: number) => day(new Date(value).toISOString().slice(0, 10))}
+          domain={[Date.parse(period.startsAt), Date.parse(period.endsAt)]}
+          tickFormatter={facilityDay}
           axisLine={{ stroke: 'var(--border)' }}
           minTickGap={24}
           {...axis}
@@ -116,7 +125,9 @@ function Readings({ series, from, to }: { series: ChartSeries; from: string; to:
         />
         <Tooltip
           cursor={{ stroke: 'var(--border)' }}
-          labelFormatter={(value) => formatDateTime(new Date(Number(value)).toISOString())}
+          labelFormatter={(value) =>
+            formatDateTime(new Date(Number(value)).toISOString(), period.timezone)
+          }
           {...tooltipStyle}
         />
         <Line
@@ -194,7 +205,7 @@ function Daily({ series }: { series: ChartSeries }) {
   );
 }
 
-function Table({ series }: { series: ChartSeries }) {
+function Table({ series, timezone }: { series: ChartSeries; timezone: string }) {
   const rows = series.points.filter((point) => point.value !== null);
   return (
     <details className="text-sm">
@@ -220,7 +231,7 @@ function Table({ series }: { series: ChartSeries }) {
             {rows.map((point, index) => (
               <tr key={index}>
                 <th scope="row" className="py-1 font-normal">
-                  {when(point)}
+                  {when(point, timezone)}
                 </th>
                 <td className="py-1 text-right">
                   {shown(point)}
@@ -235,7 +246,7 @@ function Table({ series }: { series: ChartSeries }) {
   );
 }
 
-function SeriesCard({ series, from, to }: { series: ChartSeries; from: string; to: string }) {
+function SeriesCard({ series, period }: { series: ChartSeries; period: Period }) {
   const values = series.points.filter((point) => point.value !== null);
   const latest = values.at(-1);
   const numbers = values.map((point) => point.value as number);
@@ -250,7 +261,7 @@ function SeriesCard({ series, from, to }: { series: ChartSeries; from: string; t
         {latest && (
           <p className="text-sm text-muted-foreground">
             <span className="font-semibold text-foreground tabular-nums">{shown(latest)}</span>{' '}
-            {series.unit} · {when(latest)}
+            {series.unit} · {when(latest, period.timezone)}
           </p>
         )}
       </div>
@@ -270,7 +281,7 @@ function SeriesCard({ series, from, to }: { series: ChartSeries; from: string; t
       )}
       <div className="h-48" role="img" aria-label={summary}>
         {series.kind === 'line' ? (
-          <Readings series={series} from={from} to={to} />
+          <Readings series={series} period={period} />
         ) : (
           <Daily series={series} />
         )}
@@ -282,7 +293,7 @@ function SeriesCard({ series, from, to }: { series: ChartSeries; from: string; t
         </p>
       )}
       {series.note && <p className="text-xs text-muted-foreground">{series.note}</p>}
-      <Table series={series} />
+      <Table series={series} timezone={period.timezone} />
     </Card>
   );
 }
@@ -342,12 +353,7 @@ function Charts({ id }: { id: string }) {
                     <h3 className="font-medium">{group}</h3>
                     <div className="grid gap-3 lg:grid-cols-2">
                       {list.map((series) => (
-                        <SeriesCard
-                          key={series.key}
-                          series={series}
-                          from={data.from}
-                          to={data.to}
-                        />
+                        <SeriesCard key={series.key} series={series} period={data} />
                       ))}
                     </div>
                   </section>

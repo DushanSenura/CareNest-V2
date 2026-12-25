@@ -32,6 +32,7 @@ import { contains, Page, pageArgs, versionConflict } from '../../common/paginati
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { PayrollRunStatus } from '../../generated/prisma/enums.js';
+import { leaveTypesOf } from '../hr/leave-types.service.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { csvCell } from '../audit-logs/audit-query.service.js';
 import { rule } from '../care/common.js';
@@ -693,10 +694,11 @@ export class PayrollService {
         (sum, entry) => sum + (entry.clockOut ? hoursOf(entry.clockIn, entry.clockOut) : 0),
         0,
       );
+      const kinds = await leaveTypesOf(tx, employee.organizationId);
       const unpaid = await tx.leaveRequest.findMany({
         where: {
           employeeId: employee.id,
-          type: 'UNPAID',
+          type: { in: kinds.filter((kind) => !kind.paid).map((kind) => kind.code) },
           status: 'APPROVED',
           startsOn: { lte: end },
           endsOn: { gte: start },

@@ -1,8 +1,13 @@
 'use client';
 
-import type { TaskDetail } from '@carenest/types';
-import { Badge, Button, CheckboxField, EmptyState } from '@carenest/ui';
-import { taskChecklistSchema, taskCommentSchema } from '@carenest/validation';
+import type { CareTaskSummary, TaskDetail } from '@carenest/types';
+import { Badge, Button, CheckboxField, EmptyState, SelectField } from '@carenest/ui';
+import {
+  escalateTaskSchema,
+  taskChecklistSchema,
+  taskCommentSchema,
+  verifyTaskSchema,
+} from '@carenest/validation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Plus } from 'lucide-react';
 import Link from 'next/link';
@@ -20,7 +25,7 @@ import { errorMessage, getData } from '@/lib/api';
 import { formatDateTime, humanise } from '@/lib/format';
 
 function Task({ data }: { data: TaskDetail }) {
-  const { can } = useUser();
+  const { can, href } = useUser();
   const save = useSave();
   const [adding, setAdding] = useState<'item' | 'comment' | null>(null);
   const { task } = data;
@@ -39,6 +44,25 @@ function Task({ data }: { data: TaskDetail }) {
     },
     onError: (error) => toast.error(errorMessage(error)),
   });
+  const manages = can('tasks.manage');
+  const [deciding, setDeciding] = useState<'accept' | 'return' | 'escalate' | null>(null);
+  const remove = useMutation({
+    mutationFn: (dependsOnId: string) =>
+      save('POST', `/care/tasks/${task.id}/dependencies/removal`, { dependsOnId }, 'Removed.'),
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+  const others = useQuery({
+    queryKey: ['care', 'dependency-options', task.facility.id],
+    enabled: manages && open,
+    queryFn: ({ signal }) =>
+      getData<CareTaskSummary[]>(`/care/tasks?facilityId=${task.facility.id}&pageSize=100`, signal),
+  });
+  const choosable = (others.data ?? []).filter(
+    (item) =>
+      item.id !== task.id &&
+      (item.status === 'OPEN' || item.status === 'IN_PROGRESS') &&
+      !data.dependencies.some((waited) => waited.id === item.id),
+  );
   const add = (label: string, kind: 'item' | 'comment') => (
     <Button size="sm" onClick={() => setAdding(kind)}>
       <Plus aria-hidden />
@@ -52,12 +76,31 @@ function Task({ data }: { data: TaskDetail }) {
         <Badge tone={task.status === 'DONE' ? 'success' : 'neutral'}>{humanise(task.status)}</Badge>
         {task.overdue && <Badge tone="danger">Overdue</Badge>}
         <PriorityBadge priority={task.priority} />
+        {task.escalated && open && <Badge tone="danger">Escalated</Badge>}
+        {task.awaitingVerification && <Badge tone="warning">To be checked</Badge>}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {task.awaitingVerification && manages && (
+          <>
+            <Button onClick={() => setDeciding('accept')}>Accept work</Button>
+            <Button variant="secondary" onClick={() => setDeciding('return')}>
+              Send back
+            </Button>
+          </>
+        )}
+        {open && acts && (
+          <Button variant="secondary" onClick={() => setDeciding('escalate')}>
+            Escalate
+          </Button>
+        )}
       </div>
       <Panel title="Details">
         <Facts
           items={[
             ['Due', `${formatDay(task.dueOn)}${task.dueTime ? ` ${task.dueTime}` : ''}`],
+            ['Category', humanise(task.category)],
             ['Assigned to', task.assignee?.name],
+            ...(task.verifiedBy ? [['Checked by', task.verifiedBy] as [string, string]] : []),
             ['Team', task.department?.name],
             ['Resident', task.resident?.name],
             ['Facility', task.facility.name],
@@ -110,6 +153,64 @@ function Task({ data }: { data: TaskDetail }) {
               ))}
             </ul>
           )}
+        </Panel>
+        <Panel title="Waits for">
+          <div className="grid gap-3 text-sm">
+            {data.dependencies.length === 0 ? (
+              <p className="text-muted-foreground">This task does not wait for any other.</p>
+            ) : (
+              <ul aria-label="Waits for" className="divide-y">
+                {data.dependencies.map((item) => (
+                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <Link
+                      className="inline-flex min-h-11 items-center font-medium text-primary underline"
+                      href={`${href('tasks')}/${item.id}`}
+                    >
+                      {item.title}
+                    </Link>
+                    <span className="flex items-center gap-2">
+                      <Badge tone={item.blocking ? 'warning' : 'success'}>
+                        {item.blocking ? 'Not finished' : 'Finished'}
+                      </Badge>
+                      {manages && open && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          aria-label={`Remove: ${item.title}`}
+                          onClick={() => remove.mutate(item.id)}
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {manages && open && choosable.length > 0 && (
+              <SelectField
+                label="Add a task to wait for"
+                value=""
+                onChange={(event) => {
+                  const dependsOnId = event.target.value;
+                  if (!dependsOnId) return;
+                  save(
+                    'POST',
+                    `/care/tasks/${task.id}/dependencies`,
+                    { dependsOnId },
+                    'Added.',
+                  ).catch((error: unknown) => toast.error(errorMessage(error)));
+                }}
+              >
+                <option value="">Choose a task</option>
+                {choosable.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.title}
+                  </option>
+                ))}
+              </SelectField>
+            )}
+          </div>
         </Panel>
         <Panel title="Attachments">
           <div className="grid gap-3 text-sm">
@@ -169,6 +270,31 @@ function Task({ data }: { data: TaskDetail }) {
           )}
         </Panel>
       </div>
+      {(deciding === 'accept' || deciding === 'return') && (
+        <EntityDialog
+          title={deciding === 'accept' ? 'Accept work' : 'Send back'}
+          submitLabel="Confirm"
+          schema={verifyTaskSchema}
+          fields={[{ name: 'note', label: 'Note', type: 'textarea' }]}
+          defaults={{ accepted: deciding === 'accept', note: '', version: task.version }}
+          onSubmit={(body) => save('POST', `/care/tasks/${task.id}/verification`, body, 'Saved.')}
+          onClose={() => setDeciding(null)}
+        />
+      )}
+      {deciding === 'escalate' && (
+        <EntityDialog
+          title="Escalate task"
+          description="Tells the person who set the task and the person doing it."
+          submitLabel="Escalate task"
+          schema={escalateTaskSchema}
+          fields={[{ name: 'reason', label: 'Reason', type: 'textarea' }]}
+          defaults={{ reason: '' }}
+          onSubmit={(body) =>
+            save('POST', `/care/tasks/${task.id}/escalation`, body, 'Task escalated.')
+          }
+          onClose={() => setDeciding(null)}
+        />
+      )}
       {adding === 'item' && (
         <EntityDialog
           title="Add checklist item"

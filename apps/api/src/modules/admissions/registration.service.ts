@@ -373,14 +373,13 @@ export class RegistrationService {
     const visible = visibleSteps(actor);
     const all = dataOf(row);
     const data = Object.fromEntries(visible.map((key) => [key, all[key] ?? {}]));
-    const [documents, decisions, resident] = await Promise.all([
+    const [allDocuments, decisions, resident] = await Promise.all([
       this.prisma.residentDocument.findMany({
         where: {
           applicationId: row.id,
-          archivedAt: null,
-          replacedBy: null,
           category: { in: applicationCategories(actor, row.status) },
         },
+        include: { replacedBy: { select: { id: true } } },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.admissionEvent.findMany({
@@ -393,6 +392,8 @@ export class RegistrationService {
           })
         : null,
     ]);
+    // Only current files are offered; an answer that names an earlier one still reads by name.
+    const documents = allDocuments.filter((item) => !item.archivedAt && !item.replacedBy);
     const approval = decisions.find((item) => item.status === 'APPROVED');
     const team = (data.care?.team as RegistrationEntry[] | undefined) ?? [];
     const userIds = [
@@ -410,7 +411,16 @@ export class RegistrationService {
       : null;
     const names: Record<string, string> = {
       ...Object.fromEntries(userIds.map((userId) => [userId, name(userId)])),
-      ...Object.fromEntries(documents.map((item) => [item.id, item.title])),
+      ...Object.fromEntries(
+        allDocuments.map((item) => [
+          item.id,
+          item.archivedAt
+            ? `${item.title} (archived)`
+            : item.replacedBy
+              ? `${item.title} (replaced)`
+              : item.title,
+        ]),
+      ),
       ...(bed ? { [bed.id]: `Room ${bed.room.number}, bed ${bed.label}` } : {}),
     };
     const shown = (item: { step: RegistrationStepKey }) => visible.includes(item.step);

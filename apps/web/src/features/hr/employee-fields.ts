@@ -39,7 +39,10 @@ export function employeeFields(facilities: HrOptions['facilities']): FieldConfig
       options: choices(EMPLOYMENT_CATEGORIES),
     },
     { name: 'startedOn', label: 'Start date', type: 'date' },
+    { name: 'probationEndsOn', label: 'Probation ends, if any', type: 'date' },
     { name: 'nationalId', label: 'National identity number' },
+    { name: 'phone', label: 'Phone', type: 'tel' },
+    { name: 'address', label: 'Home address', type: 'textarea' },
     { name: 'emergencyContactName', label: 'Emergency contact' },
     { name: 'emergencyContactPhone', label: 'Emergency contact phone', type: 'tel' },
   ];
@@ -52,7 +55,10 @@ export const employeeDefaults = (employee?: EmployeeDetail) => ({
   jobTitle: employee?.jobTitle ?? '',
   category: employee?.category ?? 'FULL_TIME',
   startedOn: employee?.startedOn ?? '',
+  probationEndsOn: employee?.private?.probationEndsOn ?? '',
   nationalId: employee?.private?.nationalId ?? '',
+  phone: employee?.private?.phone ?? '',
+  address: employee?.private?.address ?? '',
   emergencyContactName: employee?.private?.emergencyContactName ?? '',
   emergencyContactPhone: employee?.private?.emergencyContactPhone ?? '',
 });

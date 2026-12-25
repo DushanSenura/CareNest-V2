@@ -18,16 +18,16 @@ PLAN". The documents are not stored in this repository.
 | Area                                       | Status                                             |
 | ------------------------------------------ | -------------------------------------------------- |
 | Interim Support Plan                       | **Built**                                          |
-| Plan instructions in the daily report      | Not shown; Daily care is a basic report            |
+| Plan instructions in daily care            | Shown in Care instructions and the care rounds     |
 | Support plan on the Register resident page | Not built                                          |
 | Dietary Needs Profile                      | Not built; the existing diet plan holds part of it |
-| BSL chart                                  | Not built; glucose is held in vital signs          |
-| Bowel chart                                | Not built; bowel events are held in daily reports  |
+| BSL chart                                  | Glucose trend in Monitoring charts; no paper form  |
+| Bowel chart                                | Daily count and morning month view; no paper form  |
 | Behaviour chart                            | Not built; observations are held in daily reports  |
-| Vital signs chart, pulse rhythm            | Not built; other measures are held in vital signs  |
-| Monthly charts and PDF export              | Not built                                          |
+| Vital signs chart, pulse rhythm            | Trend charts; no pulse rhythm or paper form        |
+| Monthly charts and PDF export              | 7 to 90 day charts; no paper layout or chart PDF   |
 | Sixteen report categories                  | Not built; thirteen are in use                     |
-| Configurable period hours                  | Not built                                          |
+| Configurable period hours                  | Care round hours per facility                      |
 | Paper record upload and transcription      | Not built; documents can be attached to a resident |
 
 ## Interim Support Plan

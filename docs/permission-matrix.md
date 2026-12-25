@@ -17,6 +17,7 @@ Generated from `packages/permissions`. Do not edit; run `pnpm docs:permissions`.
 | `branches.read`                   |  ✓  |  ✓  |     |     |     |     |     |     |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |
 | `branches.manage`                 |  ✓  |  ✓  |     |     |     |     |     |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |
 | `admin_accounts.manage`           |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
+| `access_overrides.manage`         |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | `facility_settings.manage`        |     |  ✓  |     |     |     |     |     |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |
 | `organization_profile.manage`     |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | `residents.read`                  |     |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |     |     |  ✓  |  ✓  |     |  ✓  |  ✓  |  ✓  |     |     |     |     |     |     |
@@ -34,6 +35,8 @@ Generated from `packages/permissions`. Do not edit; run `pnpm docs:permissions`.
 | `family_updates.write`            |     |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |  ✓  |     |     |     |     |
 | `family_updates.publish`          |     |  ✓  |  ✓  |     |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | `family_requests.handle`          |     |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |  ✓  |     |
+| `support.use`                     |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |
+| `support.manage`                  |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | `assessments.read`                |     |  ✓  |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | `assessments.create`              |     |     |  ✓  |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | `care_plans.read`                 |     |  ✓  |  ✓  |  ✓  |  ✓  |  ✓  |     |     |     |     |     |     |  ✓  |     |     |     |     |     |     |     |

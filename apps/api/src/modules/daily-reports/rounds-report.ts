@@ -14,6 +14,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { namesOf } from '../residents/records.js';
 import { addDays } from '../accommodation/state.js';
 import { localParts, zonedInstant } from '../scheduling/time.js';
+import { roundFluidOf, supersededRounds } from './intake.js';
 import { detailOf } from './rounds-rules.js';
 
 interface Day {
@@ -43,6 +44,7 @@ export async function loadRoundRecords(
     db,
     rows.map((row) => row.recordedById),
   );
+  const replaced = supersededRounds(rows);
   return rows.map((row) => {
     const definition = roundActivity(row.activityKey);
     const time = localParts(row.observedAt, day.timezone).time;
@@ -81,6 +83,8 @@ export async function loadRoundRecords(
       by: names(row.recordedById),
       byId: row.recordedById,
       role: row.recordedByRole,
+      // A replaced record no longer says what was taken.
+      fluidMl: replaced.has(row.id) ? null : roundFluidOf(row),
       clinical: !!definition?.clinical,
     };
   });

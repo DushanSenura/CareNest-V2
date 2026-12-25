@@ -1425,3 +1425,171 @@ describe('exceptional access', () => {
     await refused(view((await team()).carer.browser), 404);
   });
 });
+
+describe('care rounds around midnight, retries and shared totals', () => {
+  const records = (id: string) => `/daily-reports/rounds/residents/${id}/records`;
+  const lunch = (fluidMl: number) => ({
+    round: 'AFTERNOON',
+    activity: 'LUNCH',
+    status: 'COMPLETED',
+    data: { eaten: 'MOST', fluidMl },
+  });
+
+  /** Moves the facility to a time zone where it is shortly after one in the morning. */
+  async function justAfterMidnight(t: Team) {
+    let offset = (1 - new Date().getUTCHours() + 24) % 24;
+    if (offset > 14) offset -= 24;
+    // The `Etc` zones are named with the sign reversed.
+    const timezone = offset === 0 ? 'UTC' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`;
+    await world.prisma.facility.update({ where: { id: t.tenant.facilityId }, data: { timezone } });
+    const local = (at: Date) => new Date(at.getTime() + offset * 3_600_000).toISOString();
+    return { local, today: local(new Date()).slice(0, 10) };
+  }
+
+  it('keeps each night observation on the day it happened, and never reopens one', async () => {
+    const t = await team();
+    const clock = await justAfterMidnight(t);
+    const yesterday = new Date(date(clock.today).getTime() - 86_400_000).toISOString().slice(0, 10);
+    const view = await ok(
+      t.carer.browser.get(`/daily-reports/rounds/residents/${t.person.id}?round=NIGHT`),
+    );
+    // The night now running is the one that began yesterday.
+    expect(view).toMatchObject({ date: yesterday, today: clock.today, open: true });
+
+    const check = {
+      round: 'NIGHT',
+      activity: 'SLEEP_CHECK',
+      status: 'COMPLETED',
+      data: { sleep: 'ASLEEP' },
+    };
+    await refused(
+      t.carer.browser.post(records(t.person.id), { ...check, time: '23:45' }),
+      409,
+      'DAY_CLOSED',
+    );
+    const { id } = await ok(
+      t.carer.browser.post(records(t.person.id), { ...check, time: '00:15' }),
+      201,
+    );
+    const row = await world.prisma.careRoundRecord.findUniqueOrThrow({ where: { id } });
+    expect(row.roundDate).toEqual(date(yesterday));
+    expect(clock.local(row.observedAt).slice(0, 16)).toBe(`${clock.today}T00:15`);
+  });
+
+  it('takes no care round record into a report that has closed', async () => {
+    const t = await team();
+    await world.prisma.dailyResidentReport.create({
+      data: {
+        ...placeOf(t.tenant),
+        branchId: t.tenant.branchId,
+        reference: `DRR-${randomUUID().slice(0, 12)}`,
+        residentId: t.person.id,
+        reportDate: date(today),
+        timezone: 'UTC',
+        editableUntil: new Date(Date.now() + 300),
+        createdById: t.carer.user.id,
+      },
+    });
+    await sleep(600);
+    await refused(t.carer.browser.post(records(t.person.id), lunch(100)), 409, 'DAY_CLOSED');
+    expect(await world.prisma.careRoundRecord.count({ where: { residentId: t.person.id } })).toBe(
+      0,
+    );
+  });
+
+  it('records a repeated request once, and refuses its key for other content', async () => {
+    const t = await team();
+    const key = { 'idempotency-key': randomUUID() };
+    const send = (body: object) => t.carer.browser.send('post', records(t.person.id), body, key);
+    const [first, again] = await Promise.all([send(lunch(200)), send(lunch(200))]);
+    expect((await ok(first, 201)).id).toBe((await ok(again, 201)).id);
+    await refused(send(lunch(300)), 409, 'IDEMPOTENCY_MISMATCH');
+    expect(await world.prisma.careRoundRecord.count({ where: { residentId: t.person.id } })).toBe(
+      1,
+    );
+  });
+
+  it('totals fluid and food once across the report, the summary and the charts', async () => {
+    const t = await team();
+    const { id } = await ok(
+      t.carer.browser.post('/daily-reports', { residentId: t.person.id }),
+      201,
+    );
+    await ok(add(t.carer.browser, id, drink(150)), 201);
+    await ok(
+      add(t.carer.browser, id, {
+        category: 'ELIMINATION',
+        time: '00:00',
+        data: { kind: 'BOWEL', bowelStatus: 'BNO' },
+      }),
+      201,
+    );
+    await ok(t.carer.browser.post(records(t.person.id), lunch(200)), 201);
+    // Recorded again: the later record stands for the same lunch.
+    await ok(t.carer.browser.post(records(t.person.id), lunch(300)), 201);
+
+    const summary = await ok(
+      t.carer.browser.get(`/daily-reports/summary/residents/${t.person.id}`),
+    );
+    expect(summary.intake.fluidMl).toBe(450);
+    const charts = await ok(
+      t.nurse.browser.get(`/daily-reports/charts/residents/${t.person.id}?days=7`),
+    );
+    const by = (key: string) => charts.series.find((item: { key: string }) => item.key === key);
+    expect(by('fluids').points.at(-1).value).toBe(450);
+    expect(by('intake').points.at(-1).value).toBe(75);
+    // Seen not to open is zero; the days with nothing seen have no figure.
+    expect(by('bowel').points.at(-1).value).toBe(0);
+    expect(by('bowel').points[0].value).toBeNull();
+    const report = await ok(t.carer.browser.get(`/daily-reports/${id}`));
+    expect(report.content.hydration.totalMl).toBe(450);
+    const line = await ok(t.carer.browser.get(`/daily-reports/timeline/residents/${t.person.id}`));
+    const lunches = line.events.filter((event: { title: string }) => event.title === 'Lunch');
+    expect(lunches.map((event: { replaced: boolean }) => event.replaced)).toEqual([true, false]);
+    expect(lunches[0].byId).toBe(t.carer.user.id);
+  });
+
+  it('flags only the measure that was outside its limits', async () => {
+    const t = await team();
+    await world.prisma.vitalSet.create({
+      data: {
+        residentId: t.person.id,
+        takenAt: new Date(Date.now() - 60_000),
+        systolic: 120,
+        diastolic: 80,
+        heartRate: 130,
+        flagged: true,
+        flags: {
+          checked: true,
+          items: [{ measure: 'HEART_RATE', severity: 'ALERT', value: 130, low: null, high: 100 }],
+        },
+        recordedById: t.nurse.user.id,
+      },
+    });
+    const charts = await ok(
+      t.nurse.browser.get(`/daily-reports/charts/residents/${t.person.id}?days=7`),
+    );
+    const point = (key: string) =>
+      charts.series.find((item: { key: string }) => item.key === key).points.at(-1);
+    expect(point('heartRate').flagged).toBe(true);
+    expect(point('bloodPressure').flagged).toBe(false);
+  });
+
+  it('expects nothing of a day the resident spent away', async () => {
+    const t = await team();
+    await world.prisma.residentStatusHistory.create({
+      data: {
+        residentId: t.person.id,
+        fromStatus: 'ACTIVE',
+        toStatus: 'HOSPITALIZED',
+        reason: 'Fixture',
+        effectiveOn: date(today),
+        changedById: t.manager.user.id,
+      },
+    });
+    const view = await ok(
+      t.carer.browser.get(`/daily-reports/rounds/residents/${t.person.id}?round=AFTERNOON`),
+    );
+    expect(view.progress).toMatchObject({ applicable: 0, missed: 0, overdue: 0 });
+  });
+});

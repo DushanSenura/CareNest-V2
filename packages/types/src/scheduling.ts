@@ -8,11 +8,27 @@ export interface ScheduleOptions {
   patterns: ShiftPatternEntry[];
 }
 
+/** What one person is carrying over a span of days. */
+export interface WorkloadEntry {
+  id: string;
+  name: string;
+  shifts: number;
+  hours: number;
+  nights: number;
+  openTasks: number;
+}
+
+export interface BookingAvailability {
+  id: string;
+  name: string;
+  state: 'BOOKED' | 'ON_LEAVE' | 'ON_SHIFT' | 'NOT_ROSTERED';
+}
+
 export interface ShiftPatternEntry {
   id: string;
   facility: Named;
   name: string;
-  kind: 'MORNING' | 'AFTERNOON' | 'NIGHT' | 'CUSTOM';
+  kind: 'MORNING' | 'AFTERNOON' | 'EVENING' | 'NIGHT' | 'CUSTOM';
   startTime: string;
   endTime: string;
   requiredStaff: number;
@@ -112,7 +128,8 @@ export interface AppointmentDetail extends AppointmentEntry {
 
 export interface CalendarEvent {
   id: string;
-  source: 'APPOINTMENT' | 'SHIFT' | 'THERAPY' | 'TASK' | 'LEAVE' | 'ACTIVITY' | 'TRIP';
+  source:
+    'APPOINTMENT' | 'SHIFT' | 'THERAPY' | 'TASK' | 'LEAVE' | 'ACTIVITY' | 'TRIP' | 'MAINTENANCE';
   /** Day at the facility on which it starts. */
   date: string;
   startTime: string | null;
@@ -138,6 +155,7 @@ export interface Reminder {
 
 export interface TaskDetail {
   task: CareTaskSummary;
+  dependencies: { id: string; title: string; status: string; blocking: boolean }[];
   checklist: { id: string; label: string; done: { by: string; at: string } | null }[];
   comments: { id: string; body: string; by: string; at: string }[];
   attachments: { id: string; fileName: string; sizeBytes: number; by: string; at: string }[];

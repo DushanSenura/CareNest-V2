@@ -1,20 +1,23 @@
 'use client';
 
 import type { CredentialEntry } from '@carenest/types';
-import { Button } from '@carenest/ui';
+import { Badge, Button } from '@carenest/ui';
 import {
   createCredentialSchema,
   CREDENTIAL_KINDS,
   CREDENTIAL_STATUSES,
   updateCredentialSchema,
 } from '@carenest/validation';
+import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { EntityDialog, type FieldConfig } from '@/components/forms/entity-dialog';
 import { ResourceList } from '@/components/tables/resource-list';
 import { useUser } from '@/features/auth/session';
 import { State } from '@/features/clinical/shared';
 import { useSave } from '@/features/organizations/shared';
 import { choices, FilterSelect, formatDay } from '@/features/residents/shared';
+import { errorMessage } from '@/lib/api';
 import { humanise } from '@/lib/format';
 import { useEmployeeField } from './shared';
 
@@ -25,6 +28,7 @@ export const credentialText = (item: CredentialEntry) =>
     item.completedOn && `completed ${formatDay(item.completedOn)}`,
     item.expiresOn && `expires ${formatDay(item.expiresOn)}`,
     item.reference,
+    item.verified && `verified by ${item.verified.by}`,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -43,7 +47,7 @@ function CredentialDialog({
   const employee = useEmployeeField(editing?.employee.id ?? employeeId);
   if (!employee.ready) return null;
   const kinds = CREDENTIAL_KINDS.filter((kind) =>
-    can(kind === 'TRAINING' ? 'training.manage' : 'certifications.manage'),
+    can(kind === 'TRAINING' || kind === 'COMPETENCY' ? 'training.manage' : 'certifications.manage'),
   );
   const fields: FieldConfig[] = [
     { name: 'name', label: 'Name' },
@@ -94,17 +98,31 @@ function CredentialDialog({
 export function CredentialsList({
   employeeId,
   headingLevel,
+  title = 'Training and certifications',
 }: {
   employeeId?: string;
   headingLevel?: 'h1' | 'h2';
+  title?: string;
 }) {
+  const { user } = useUser();
+  const save = useSave();
+  const verify = useMutation({
+    mutationFn: (item: CredentialEntry) =>
+      save(
+        'POST',
+        `/hr/credentials/${item.id}/verification`,
+        { version: item.version },
+        'Record verified.',
+      ),
+    onError: (error) => toast.error(errorMessage(error)),
+  });
   const [kind, setKind] = useState('');
   const [expiry, setExpiry] = useState('');
   const [dialog, setDialog] = useState<'new' | CredentialEntry | null>(null);
   return (
     <>
       <ResourceList<CredentialEntry>
-        title="Training and certifications"
+        title={title}
         headingLevel={headingLevel}
         path="hr/credentials"
         searchLabel="Search by name or employee"
@@ -148,6 +166,19 @@ export function CredentialsList({
                 value={item.status === 'COMPLETED' ? 'OK' : 'UPCOMING'}
                 label={humanise(item.status)}
               />
+              {item.verified && <Badge tone="success">Verified</Badge>}
+              {item.status === 'COMPLETED' &&
+                !item.verified &&
+                item.employee.name !== `${user.firstName} ${user.lastName}` && (
+                  <Button
+                    size="sm"
+                    aria-label={`Verify: ${item.name}, ${item.employee.name}`}
+                    disabled={verify.isPending}
+                    onClick={() => verify.mutate(item)}
+                  >
+                    Verify
+                  </Button>
+                )}
               <Button
                 size="sm"
                 variant="secondary"

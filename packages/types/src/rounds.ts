@@ -6,6 +6,10 @@ export interface RoundItem {
   key: string;
   kind: 'ACTIVITY' | 'CARE_PLAN';
   title: string;
+  /** The calendar day a care plan activity belongs to; a night round spans two. */
+  date?: string;
+  /** A care plan activity's care category, which decides what its record asks for. */
+  category?: string;
   icon: string;
   time: string;
   /** Counted towards the round's progress. */
@@ -68,6 +72,8 @@ export interface RoundView {
   residentId: string;
   /** The day the round began. */
   date: string;
+  /** Today in the facility. */
+  today: string;
   timezone: string;
   round: string;
   periods: { round: string; title: string; from: string; to: string }[];
@@ -115,6 +121,8 @@ export interface ReportRoundRecord {
   by: string;
   byId: string;
   role: string;
+  /** Fluid it adds to the day's total. Absent in reports finalized before it was counted. */
+  fluidMl?: number | null;
   /** Recorded by a nurse or doctor; shown only to those who may read clinical detail. */
   clinical: boolean;
 }

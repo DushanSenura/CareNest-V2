@@ -18,15 +18,19 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { addDays } from '../accommodation/state.js';
 import { residentName } from '../care/common.js';
-import { planCovers, weekdayOf } from '../care/schedule.js';
+import { planCovers, presentOn, weekdayOf } from '../care/schedule.js';
 import { allergyWarnings } from '../clinical/allergy-warnings.js';
 import { fromDate, namesOf, toDate } from '../residents/records.js';
 import { localParts, zonedInstant } from '../scheduling/time.js';
+import { lock } from '../residents/facility.js';
+import { isOccupying } from '../residents/access.js';
+import { runOnce } from '../../common/idempotency.js';
 import { contributesAs, DailyAccess } from './access.js';
 import { entriesOf } from './content.js';
 import { loadMorning } from './morning-data.js';
 import { morningProgress } from './morning-rules.js';
 import { databaseNow } from './reports.service.js';
+import { deadlineOf } from './rules.js';
 import {
   detailOf,
   minutesOf,
@@ -39,6 +43,7 @@ import {
 } from './rounds-rules.js';
 
 const forbidden = (message: string) => new ForbiddenException({ code: 'FORBIDDEN', message });
+const refused = (code: string, message: string) => new ConflictException({ code, message });
 const KINDS = ['care', 'nursing', 'medical'] as const;
 
 interface Settings {
@@ -120,7 +125,9 @@ export class DailyRoundsService {
               return {
                 activityId: activity.id,
                 title: activity.title,
+                category: activity.category,
                 time,
+                date: day,
                 instruction: activity.instructions,
                 outcome: record?.outcome ?? null,
                 by: record ? names(record.recordedById) : null,
@@ -167,7 +174,9 @@ export class DailyRoundsService {
     const periods = await this.periods(resident.facilityId);
     const current = roundAt(periods, today.date, today.time, addDays(today.date, -1));
     const round = (query.round ?? current.round) as CareRoundKey;
-    const date = query.date ?? (query.round ? today.date : current.date);
+    // Asking for the round now running means the day it began, which at night may be yesterday.
+    const date =
+      query.date ?? (query.round && query.round !== current.round ? today.date : current.date);
     const day = toDate(date);
     const next = toDate(addDays(date, 1));
 
@@ -290,7 +299,7 @@ export class DailyRoundsService {
       reportDay,
       await entriesOf(this.prisma, reportDay),
       now,
-      false,
+      now >= deadlineOf(date, timezone),
     );
     const itemsByRound: Record<string, RoundItem[]> = Object.fromEntries(
       periods.map((item) => [
@@ -298,6 +307,18 @@ export class DailyRoundsService {
         item.round === 'MORNING' ? [] : roundItems(item.round, inputOf(item.round)),
       ]),
     );
+    // As in the morning, nothing is expected of a day the resident spent away.
+    const history = await this.prisma.residentStatusHistory.findMany({ where: { residentId } });
+    const present = presentOn(
+      history.map((item) => ({ ...item, effectiveOn: fromDate(item.effectiveOn) })),
+      date,
+    );
+    if (!present) {
+      for (const item of Object.values(itemsByRound).flat()) {
+        item.required = false;
+        if (item.state === 'MISSED' || item.state === 'OVERDUE') item.state = 'PENDING';
+      }
+    }
     const items = itemsByRound[round]!;
     const summaries: RoundSummary[] = periods.map((item) => ({
       round: item.round,
@@ -331,6 +352,7 @@ export class DailyRoundsService {
     const view: RoundView = {
       residentId,
       date,
+      today: today.date,
       timezone,
       round,
       periods: periods.map((item) => ({ ...item, title: roundTitle(item.round) })),
@@ -384,8 +406,17 @@ export class DailyRoundsService {
     return { view, itemsByRound };
   }
 
-  /** Records one activity. Nothing is ever changed: a later record replaces it in the round. */
-  async record(actor: Principal, residentId: string, input: RoundRecordInput, meta: RequestMeta) {
+  /**
+   * Records one activity. Nothing is ever changed: a later record replaces it in the round. A key
+   * makes a repeated request return the first record instead of writing another.
+   */
+  async record(
+    actor: Principal,
+    residentId: string,
+    input: RoundRecordInput,
+    meta: RequestMeta,
+    key?: string,
+  ) {
     if (!KINDS.some((kind) => contributesAs(actor, kind))) {
       throw forbidden('Your role does not record care.');
     }
@@ -397,38 +428,60 @@ export class DailyRoundsService {
       throw forbidden('A nurse or doctor records clinical care.');
     }
     const resident = await this.access.resident(actor, residentId);
+    if (!isOccupying(resident.status)) {
+      throw refused('NOT_RESIDENT', 'Care is recorded only for current residents.');
+    }
     const timezone = resident.facility.timezone;
-    const now = await databaseNow(this.prisma);
-    const today = localParts(now, timezone);
     const periods = await this.periods(resident.facilityId);
-    const current = roundAt(periods, today.date, today.time, addDays(today.date, -1));
-    const date = input.date ?? (input.round === current.round ? current.date : today.date);
-    // Today, and last night while it lasts. An earlier day is closed.
-    if (date !== today.date && !(date === addDays(today.date, -1) && current.date === date)) {
-      throw new ConflictException({
-        code: 'DAY_CLOSED',
-        message: 'That day is closed to new records.',
+
+    // The time checks run here so that a retry of a saved request is answered, not refused.
+    const write = async (tx: Prisma.TransactionClient) => {
+      const now = await databaseNow(tx);
+      const today = localParts(now, timezone);
+      const current = roundAt(periods, today.date, today.time, addDays(today.date, -1));
+      const date = input.date ?? (input.round === current.round ? current.date : today.date);
+      // Today's rounds, and last night's round while it lasts. An earlier day is closed.
+      const lastNight =
+        input.round === current.round && current.date === date && date === addDays(today.date, -1);
+      if (date !== today.date && !lastNight) {
+        throw refused('DAY_CLOSED', 'That day is closed to new records.');
+      }
+      const period = periods.find((item) => item.round === input.round)!;
+      const clock = input.time ?? today.time;
+      // A time after midnight in the night round belongs to the next calendar day.
+      const calendar = period.to < period.from && clock < period.from ? addDays(date, 1) : date;
+      const observed = input.time ? zonedInstant(calendar, clock, timezone) : now;
+      if (observed.getTime() > now.getTime() + 5 * 60_000) {
+        throw refused('FUTURE', 'That time has not come yet.');
+      }
+      // What happened belongs to the day it happened, and that day ends at its midnight.
+      const day = localParts(observed, timezone).date;
+      const report = await tx.dailyResidentReport.findUnique({
+        where: { residentId_reportDate: { residentId, reportDate: toDate(day) } },
       });
-    }
-    const period = periods.find((item) => item.round === input.round)!;
-    const clock = input.time ?? today.time;
-    // A time after midnight in the night round belongs to the next calendar day.
-    const calendar = period.to < period.from && clock < period.from ? addDays(date, 1) : date;
-    const observed = input.time ? zonedInstant(calendar, clock, timezone) : now;
-    if (observed.getTime() > now.getTime() + 5 * 60_000) {
-      throw new ConflictException({ code: 'FUTURE', message: 'That time has not come yet.' });
-    }
-    const support = await this.prisma.supportPlan.findFirst({
-      where: {
-        residentId,
-        effectiveFrom: { lte: toDate(date) },
-        OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: toDate(date) } }],
-      },
-      orderBy: { number: 'desc' },
-    });
-    const answers = support ? (support.sections as unknown as SupportAnswers) : null;
-    const planned = definition.support ? answers?.[definition.support]?.level : undefined;
-    const created = await this.prisma.$transaction(async (tx) => {
+      let ended = now >= deadlineOf(day, timezone);
+      if (report) {
+        // Holds finalization off until this record is in, or finds that it has happened.
+        await lock(tx, `drr-report.${report.id}`);
+        const held = await tx.dailyResidentReport.findUniqueOrThrow({ where: { id: report.id } });
+        ended = held.status !== 'DRAFT' || (await databaseNow(tx)) >= held.editableUntil;
+      }
+      if (ended) {
+        throw refused(
+          'DAY_CLOSED',
+          'That time is on a day that has ended. Ask a nurse to add it as an amendment.',
+        );
+      }
+      const support = await tx.supportPlan.findFirst({
+        where: {
+          residentId,
+          effectiveFrom: { lte: toDate(date) },
+          OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: toDate(date) } }],
+        },
+        orderBy: { number: 'desc' },
+      });
+      const answers = support ? (support.sections as unknown as SupportAnswers) : null;
+      const planned = definition.support ? answers?.[definition.support]?.level : undefined;
       const row = await tx.careRoundRecord.create({
         data: {
           organizationId: resident.organizationId,
@@ -459,8 +512,18 @@ export class DailyRoundsService {
         tx,
         { round: input.round, activity: definition.key, status: input.status },
       );
-      return row;
-    });
-    return { id: created.id };
+      return { id: row.id };
+    };
+
+    return key
+      ? runOnce(
+          this.prisma,
+          actor.userId,
+          key,
+          'daily_report.round_record',
+          { residentId, ...input },
+          write,
+        )
+      : this.prisma.$transaction(write);
   }
 }

@@ -11,12 +11,16 @@ async function submitDialog(page: Page, button: string) {
 
 /** Other tests add facilities, so the demonstration facility is chosen by name. */
 async function chooseLakeside(page: Page) {
-  // The picker exists only when there is more than one facility; selecting waits for it.
-  const places = await (await page.request.get('/api/v1/operations/places')).json();
-  if (places.data.length < 2) return;
-  await page
-    .getByRole('combobox', { name: 'Facility', exact: true })
-    .selectOption({ label: 'Lakeside House (fictional)' });
+  // The picker exists only when there is more than one active facility, and other tests add and
+  // archive facilities while this one runs: look again until the page and the list agree.
+  await expect(async () => {
+    const places = await (await page.request.get('/api/v1/operations/places')).json();
+    if (places.data.length < 2) return;
+    await page.reload();
+    await page
+      .getByRole('combobox', { name: 'Facility', exact: true })
+      .selectOption({ label: 'Lakeside House (fictional)' }, { timeout: 5_000 });
+  }).toPass({ timeout: 45_000 });
 }
 
 const localDate = (offset = 0) => {

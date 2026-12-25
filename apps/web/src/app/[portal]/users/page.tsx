@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { EntityDialog, type FieldConfig } from '@/components/forms/entity-dialog';
 import { ResourceList } from '@/components/tables/resource-list';
 import { RequireAccess } from '@/features/auth/require-access';
-import { StatusBadge, useSave } from '@/features/organizations/shared';
+import { roleMessage, StatusBadge, useSave } from '@/features/organizations/shared';
 import { ManageUserDialog } from '@/features/users/manage-user-dialog';
 import { ManageRolesDialog } from '@/features/users/manage-roles-dialog';
 import { usePageParams } from '@/hooks/use-new-param';
@@ -153,7 +153,11 @@ function Users() {
               input.role === 'SUPER_ADMIN'
                 ? { ...input, organizationId: null, facilityId: null, branchId: null }
                 : input;
-            setCreated((await save('POST', '/users', payload, 'Account created.')) as CreatedUser);
+            const result = await save('POST', '/users', payload, roleMessage('Account created.'));
+            // A privileged account waiting for approval has no password yet.
+            if (!(result as { pendingApproval?: unknown }).pendingApproval) {
+              setCreated(result as CreatedUser);
+            }
           }}
           onClose={close}
         />
@@ -190,7 +194,9 @@ function Users() {
             branchId: editing.user.assignment.branch?.id ?? null,
             version: editing.user.version,
           }}
-          onSubmit={(body) => save('PUT', `/users/${editing.user.id}/role`, body, 'Role updated.')}
+          onSubmit={(body) =>
+            save('PUT', `/users/${editing.user.id}/role`, body, roleMessage('Role updated.'))
+          }
           onClose={close}
         />
       )}

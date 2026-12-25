@@ -40,6 +40,7 @@ import { MessagingModule } from './modules/messaging/messaging.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { ReportingModule } from './modules/reporting/reporting.module.js';
 import { SecurityAdminModule } from './modules/security-admin/security-admin.module.js';
+import { SupportModule } from './modules/support/support.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { AuthGuard, OriginGuard, PermissionsGuard } from './modules/auth/guards.js';
 import { HealthModule } from './modules/health/health.module.js';
@@ -47,6 +48,7 @@ import { OperationsModule } from './modules/operations/operations.module.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 import { PlatformModule } from './modules/platform/platform.module.js';
 import { ResidentsModule } from './modules/residents/residents.module.js';
+import { AccessControlModule } from './modules/access-control/access-control.module.js';
 import { RolesModule } from './modules/roles/roles.module.js';
 import { SecurityModule } from './modules/security.module.js';
 import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module.js';
@@ -102,6 +104,7 @@ export class AppModule {
         OrganizationsModule,
         UsersModule,
         RolesModule,
+        AccessControlModule,
         AuditLogsModule,
         OperationsModule,
         ResidentsModule,
@@ -130,6 +133,7 @@ export class AppModule {
         FamilyModule,
         ReportingModule,
         SecurityAdminModule,
+        SupportModule,
         TelemedicineModule,
         DevicesModule,
         AiModule,

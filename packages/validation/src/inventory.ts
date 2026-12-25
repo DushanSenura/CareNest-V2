@@ -235,3 +235,29 @@ export type CreatePurchaseOrderInput = z.output<typeof createPurchaseOrderSchema
 export type UpdatePurchaseOrderInput = z.output<typeof updatePurchaseOrderSchema>;
 export type ApproveOrderInput = z.output<typeof approveOrderSchema>;
 export type GoodsReceiptInput = z.output<typeof goodsReceiptSchema>;
+
+export const quotationSchema = z.strictObject({
+  supplierId: id,
+  supplierReference: required(60),
+  currency,
+  amount: z.coerce
+    .number('Enter an amount')
+    .positive('Enter an amount above zero')
+    .max(999_999_999)
+    .refine(twoDecimals, 'Use at most two decimals'),
+  validUntil: optionalDate,
+  note: optionalText(1000),
+});
+export const chooseQuotationSchema = z.strictObject({ reason: required(500) });
+export const supplierReturnSchema = z.strictObject({
+  reason: required(500),
+  supplierReference: optionalText(60),
+  lines: z
+    .array(z.strictObject({ movementId: id, quantity }))
+    .min(1, 'Return at least one item')
+    .max(100),
+});
+
+export type QuotationInput = z.infer<typeof quotationSchema>;
+export type ChooseQuotationInput = z.infer<typeof chooseQuotationSchema>;
+export type SupplierReturnInput = z.infer<typeof supplierReturnSchema>;

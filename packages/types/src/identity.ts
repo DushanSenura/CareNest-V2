@@ -82,6 +82,8 @@ export interface OrganizationSummary extends ContactFields {
   name: string;
   slug: string;
   facilityCount: number;
+  /** When it was closed for good. Restoring clears it. */
+  archivedAt: string | null;
 }
 
 export interface FacilitySummary extends ContactFields {
@@ -94,6 +96,7 @@ export interface FacilitySummary extends ContactFields {
   capacity: number | null;
   branchCount: number;
   userCount: number;
+  archivedAt: string | null;
 }
 
 export interface BranchSummary extends ContactFields {
@@ -123,6 +126,33 @@ export interface UserSummary {
   assignments: RoleAssignment[];
   /** Whether the signed-in user may modify this account. */
   manageable: boolean;
+  /** Set when a role change was asked for and waits for a second person. */
+  pendingApproval?: RoleApprovalSummary;
+}
+
+export interface RoleApprovalSummary {
+  id: string;
+  kind: 'CREATE_ACCOUNT' | 'ADD_ROLE' | 'REPLACE_ROLE';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  role: string;
+  roleLabel: string;
+  name: string;
+  email: string;
+  /** The organization, facility and branch the role would cover. */
+  place: string;
+  requestedBy: string;
+  requestedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  note: string | null;
+  /** The signed-in person asked for it. */
+  mine: boolean;
+  canDecide: boolean;
+}
+
+/** The answer to creating an account whose role needs a second person. */
+export interface PendingAccount {
+  pendingApproval: RoleApprovalSummary;
 }
 
 export interface CreatedUser {

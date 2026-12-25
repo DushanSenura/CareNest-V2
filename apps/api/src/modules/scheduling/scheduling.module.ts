@@ -20,6 +20,8 @@ import {
   type AppointmentQuery,
   availabilitySchema,
   type AvailabilityInput,
+  bookingAvailabilitySchema,
+  type BookingAvailabilityQuery,
   cancelShiftSchema,
   type CancelShiftInput,
   closeAppointmentSchema,
@@ -52,6 +54,8 @@ import { TransportModule } from '../transport/transport.module.js';
 import { AppointmentsService } from './appointments.service.js';
 import { CalendarService } from './calendar.service.js';
 import { ScheduleAccess } from './common.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
+import { AppointmentRemindersService } from './reminders.service.js';
 import { ShiftsService } from './shifts.service.js';
 
 type Id = string;
@@ -65,6 +69,15 @@ export class ShiftsController {
   @Get('options')
   options(@CurrentPrincipal() actor: Principal) {
     return this.service.options(actor);
+  }
+
+  @RequirePermission('shifts.manage')
+  @Get('workload')
+  workload(
+    @Query(new ZodPipe(rosterQuerySchema)) query: RosterQuery,
+    @CurrentPrincipal() actor: Principal,
+  ) {
+    return this.service.workload(actor, query);
   }
 
   @RequirePermission('shifts.manage')
@@ -226,6 +239,15 @@ export class AppointmentsController {
     return this.service.list(actor, query);
   }
 
+  @RequirePermission('schedule.manage', 'appointments.manage')
+  @Get('availability')
+  availability(
+    @Query(new ZodPipe(bookingAvailabilitySchema)) query: BookingAvailabilityQuery,
+    @CurrentPrincipal() actor: Principal,
+  ) {
+    return this.service.availability(actor, query);
+  }
+
   @RequirePermission('schedule.read', 'schedule.manage', 'appointments.manage')
   @Get(':id')
   detail(@Param('id', ParseUUIDPipe) id: Id, @CurrentPrincipal() actor: Principal) {
@@ -303,8 +325,15 @@ export class CalendarController {
 }
 
 @Module({
-  imports: [TransportModule],
+  imports: [TransportModule, NotificationsModule],
   controllers: [ShiftsController, AppointmentsController, CalendarController],
-  providers: [ScheduleAccess, ShiftsService, AppointmentsService, CalendarService],
+  providers: [
+    ScheduleAccess,
+    ShiftsService,
+    AppointmentsService,
+    CalendarService,
+    AppointmentRemindersService,
+  ],
+  exports: [AppointmentRemindersService],
 })
 export class SchedulingModule {}

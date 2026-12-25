@@ -41,11 +41,23 @@ export const CREDENTIAL_WARNING_DAYS = 60;
 
 const employee = { include: { user: person } } as const;
 type CredentialRow = Prisma.StaffCredentialGetPayload<{ include: { employee: typeof employee } }>;
+type Names = (id: string) => string;
 type ReviewRow = Prisma.PerformanceReviewGetPayload<{ include: { employee: typeof employee } }>;
 
 export const today = () => new Date().toISOString().slice(0, 10);
 
-export function credentialEntry(row: CredentialRow): CredentialEntry {
+export async function credentialEntries(
+  db: Prisma.TransactionClient,
+  rows: CredentialRow[],
+): Promise<CredentialEntry[]> {
+  const names = await namesOf(
+    db,
+    rows.flatMap((row) => (row.verifiedById ? [row.verifiedById] : [])),
+  );
+  return rows.map((row) => credentialEntry(row, names));
+}
+
+function credentialEntry(row: CredentialRow, names: Names): CredentialEntry {
   const expiresOn = row.expiresOn ? fromDate(row.expiresOn) : null;
   const now = today();
   return {
@@ -68,6 +80,9 @@ export function credentialEntry(row: CredentialRow): CredentialEntry {
             : 'OK',
     documentId: row.documentId,
     note: row.note,
+    verified: row.verifiedAt
+      ? { by: names(row.verifiedById!), at: row.verifiedAt.toISOString() }
+      : null,
     version: row.version,
   };
 }
@@ -110,7 +125,8 @@ export class StaffRecordsService {
   // Credentials
 
   private assertKind(actor: Principal, kind: CredentialKind) {
-    const needed = kind === 'TRAINING' ? 'training.manage' : 'certifications.manage';
+    const needed =
+      kind === 'TRAINING' || kind === 'COMPETENCY' ? 'training.manage' : 'certifications.manage';
     if (!actor.permissions.has(needed)) {
       throw new ForbiddenException({
         code: 'FORBIDDEN',
@@ -155,7 +171,7 @@ export class StaffRecordsService {
       }),
       this.prisma.staffCredential.count({ where }),
     ]);
-    return new Page(rows.map(credentialEntry), total, query);
+    return new Page(await credentialEntries(this.prisma, rows), total, query);
   }
 
   async addCredential(
@@ -211,6 +227,10 @@ export class StaffRecordsService {
           ...fields,
           completedOn: completedOn ? toDate(completedOn) : null,
           expiresOn: expiresOn ? toDate(expiresOn) : null,
+          // A changed record has to be checked again, and reminded about again.
+          verifiedAt: null,
+          verifiedById: null,
+          remindedStage: null,
           version: { increment: 1 },
         },
       });
@@ -218,6 +238,38 @@ export class StaffRecordsService {
       await this.access.record(
         actor,
         'credential.updated',
+        'staff_credential',
+        id,
+        row.employee,
+        meta,
+        tx,
+      );
+    });
+    return { id };
+  }
+
+  /** Records that someone checked a completed record against its evidence. */
+  async verifyCredential(actor: Principal, id: string, version: number, meta: RequestMeta) {
+    const row = await this.prisma.staffCredential.findFirst({
+      where: { id, employee: this.access.scope(actor) },
+      include: { employee: true },
+    });
+    if (!row) throw new NotFoundException('Record not found.');
+    this.assertKind(actor, row.kind);
+    this.access.assertNotSelf(actor, row.employee);
+    if (row.status !== 'COMPLETED') {
+      throw rule('NOT_COMPLETED', 'Only a completed record can be verified.');
+    }
+    if (row.verifiedAt) throw rule('ALREADY_VERIFIED', 'This record is already verified.');
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.staffCredential.updateMany({
+        where: { id, version },
+        data: { verifiedAt: new Date(), verifiedById: actor.userId, version: { increment: 1 } },
+      });
+      if (!updated.count) throw new ConflictException(versionConflict());
+      await this.access.record(
+        actor,
+        'credential.verified',
         'staff_credential',
         id,
         row.employee,
@@ -275,6 +327,19 @@ export class StaffRecordsService {
     meta: RequestMeta,
   ) {
     const owner = await this.access.employee(actor, employeeId);
+    return this.store(actor, owner, input, file, meta);
+  }
+
+  /** Stores a file on an employee record. The caller has already established the right to. */
+  async store(
+    actor: Principal,
+    owner: { id: string; organizationId: string; facilityId: string },
+    input: UploadEmployeeDocumentInput,
+    file: { originalname: string; buffer: Buffer },
+    meta: RequestMeta,
+    attach?: (tx: Prisma.TransactionClient, documentId: string) => Promise<void>,
+  ) {
+    const employeeId = owner.id;
     const { mimeType, fileName } = inspectFile(file.buffer, file.originalname);
     const storageKey = `staff/${owner.organizationId}/${randomUUID()}`;
     await this.storage.put(storageKey, file.buffer, mimeType).catch((error: unknown) => {
@@ -304,6 +369,7 @@ export class StaffRecordsService {
           meta,
           tx,
         );
+        await attach?.(tx, row.id);
         return { id: row.id };
       });
     } catch (error) {
@@ -324,6 +390,35 @@ export class StaffRecordsService {
       meta,
     );
     return { stream, fileName: row.fileName, mimeType: row.mimeType, size: row.sizeBytes };
+  }
+
+  /** A leave request's supporting file, for its owner or whoever may decide the request. */
+  async leaveDocument(actor: Principal, leaveId: string, meta: RequestMeta) {
+    const own = actor.scope.organizationId ? await this.access.own(actor) : null;
+    const approves = actor.permissions.has('leave.approve');
+    const row = await this.prisma.leaveRequest.findFirst({
+      where: {
+        id: leaveId,
+        OR: [
+          ...(own ? [{ employeeId: own.id }] : []),
+          ...(approves ? [{ employee: this.access.scope(actor) }] : []),
+          { id: { in: [] } },
+        ],
+      },
+      include: { employee: true, document: true },
+    });
+    if (!row?.document) throw new NotFoundException('Document not found.');
+    const file = row.document;
+    const stream = await this.storage.get(file.storageKey);
+    await this.access.record(
+      actor,
+      'staff_document.downloaded',
+      'employee_document',
+      file.id,
+      row.employee,
+      meta,
+    );
+    return { stream, fileName: file.fileName, mimeType: file.mimeType, size: file.sizeBytes };
   }
 
   async archive(

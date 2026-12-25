@@ -84,8 +84,9 @@ export function useMorningForms(view: MorningView) {
   const report = useRef(view.report?.id ?? null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
-  // One key for the same content, so that a repeated press records it once.
-  const keys = useRef(new Map<string, string>());
+  // One key for the same content, so that a repeated press records it once. The body is kept with
+  // it: a time left empty must not move on between the attempt and the retry.
+  const keys = useRef(new Map<string, { once: string; body: ReturnType<typeof toEntry> }>());
 
   const put = (next: Forms) => {
     latest.current = next;
@@ -114,8 +115,14 @@ export function useMorningForms(view: MorningView) {
       return;
     }
     const id = await ensureReport();
-    await send('PUT', `/daily-reports/${id}/morning-draft`, { forms: latest.current });
+    // Cleared before sending, so that anything typed while it is on its way is saved next.
     dirty.current = false;
+    try {
+      await send('PUT', `/daily-reports/${id}/morning-draft`, { forms: latest.current });
+    } catch (error) {
+      dirty.current = true;
+      throw error;
+    }
   }, [ensureReport]);
 
   const fail = useCallback((error: unknown) => {
@@ -132,7 +139,7 @@ export function useMorningForms(view: MorningView) {
         await writeDraft();
         setProblem('');
         setSavedAt(new Date().toISOString());
-        setState('kept');
+        setState(dirty.current ? 'unsaved' : 'kept');
       } catch (error) {
         fail(error);
       }
@@ -168,7 +175,7 @@ export function useMorningForms(view: MorningView) {
       try {
         const id = await ensureReport();
         for (const [key, form] of Object.entries(latest.current)) {
-          const body = toEntry(form, view.timezone);
+          const body = keys.current.get(key)?.body ?? toEntry(form, view.timezone);
           const checked = dailyEntrySchema.safeParse(body);
           if (!checked.success) {
             found[key] = Object.fromEntries(
@@ -176,8 +183,8 @@ export function useMorningForms(view: MorningView) {
             );
             continue;
           }
-          const once = keys.current.get(key) ?? crypto.randomUUID();
-          keys.current.set(key, once);
+          const once = keys.current.get(key)?.once ?? crypto.randomUUID();
+          keys.current.set(key, { once, body });
           try {
             await send('POST', `/daily-reports/${id}/entries`, body, { 'idempotency-key': once });
           } catch (error) {
@@ -186,6 +193,7 @@ export function useMorningForms(view: MorningView) {
               throw error;
             }
             if (error.code === 'REPORT_LOCKED') throw error;
+            keys.current.delete(key);
             found[key] = { form: error.message };
             continue;
           }
@@ -198,7 +206,7 @@ export function useMorningForms(view: MorningView) {
         await writeDraft();
         setSavedAt(new Date().toISOString());
         const left = Object.keys(found).length;
-        setState(left ? 'kept' : 'saved');
+        setState(dirty.current ? 'unsaved' : left ? 'kept' : 'saved');
         if (left) {
           const refusals = Object.values(found).flatMap((item) => item.form ?? []);
           setProblem(

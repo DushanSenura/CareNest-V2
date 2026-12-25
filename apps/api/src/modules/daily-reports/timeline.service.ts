@@ -19,6 +19,8 @@ import { contributesAs, DailyAccess, filterContent } from './access.js';
 import { buildContent } from './content.js';
 import { databaseNow } from './reports.service.js';
 import { detailOf } from './rounds-rules.js';
+import { supersededRounds } from './intake.js';
+import { deadlineOf } from './rules.js';
 
 const NO_REPORT = '00000000-0000-0000-0000-000000000000';
 const words = (value: string) =>
@@ -50,7 +52,8 @@ export class DailyTimelineService {
       where: { residentId_reportDate: { residentId, reportDate: toDate(date) } },
     });
     const day = { id: report?.id ?? NO_REPORT, residentId, date, timezone };
-    const content = filterContent(actor, await buildContent(this.prisma, day, now, false));
+    const ended = now >= deadlineOf(date, timezone);
+    const content = filterContent(actor, await buildContent(this.prisma, day, now, ended));
 
     const events: TimelineEvent[] = [];
     const at = (time: string) => zonedInstant(date, time, timezone).toISOString();
@@ -66,6 +69,7 @@ export class DailyTimelineService {
         time: entry.time,
         at: at(entry.time),
         by: entry.by,
+        byId: entry.byId,
         role: entry.role,
         status: entry.reviewReason ? 'REQUIRES_REVIEW' : null,
         alert: entry.reviewReason,
@@ -86,6 +90,7 @@ export class DailyTimelineService {
         time: item.time,
         at: at(item.time),
         by: item.by,
+        byId: item.byId ?? null,
         role: null,
         status: null,
         alert: item.alert,
@@ -112,6 +117,13 @@ export class DailyTimelineService {
     const names = await namesOf(
       this.prisma,
       rounds.map((row) => row.recordedById),
+    );
+    // A later record of the same activity in the same round replaces an earlier one, even one
+    // made on the other side of midnight.
+    const replaced = supersededRounds(
+      await this.prisma.careRoundRecord.findMany({
+        where: { residentId, roundDate: { in: rounds.map((row) => row.roundDate) } },
+      }),
     );
     for (const row of rounds) {
       const definition = roundActivity(row.activityKey);
@@ -149,10 +161,11 @@ export class DailyTimelineService {
         time: local.time,
         at: row.observedAt.toISOString(),
         by: names(row.recordedById),
+        byId: row.recordedById,
         role: row.recordedByRole,
         status: NOTABLE.includes(row.status) ? row.status : null,
         alert: row.status === 'REQUIRES_REVIEW' ? (row.note ?? 'Requires review') : null,
-        replaced: false,
+        replaced: replaced.has(row.id),
         amendment: false,
       });
     }

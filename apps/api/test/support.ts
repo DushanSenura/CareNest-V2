@@ -30,7 +30,18 @@ export async function createTestApp(env: Env): Promise<NestExpressApplication> {
   const app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true });
   configureApp(app, env);
   await app.init();
+  await resetRateLimits(app, env);
   return app;
+}
+
+/**
+ * Every test signs in from one address, and files run back to back, so one file's requests would
+ * count against the next. The limits themselves stay as they are in the product.
+ */
+async function resetRateLimits(app: NestExpressApplication, env: Env): Promise<void> {
+  const redis = app.get(RedisService).client;
+  const keys = await redis.keys(`${env.QUEUE_PREFIX}:throttle:*`);
+  if (keys.length) await redis.del(...keys);
 }
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';

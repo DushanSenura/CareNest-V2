@@ -24,6 +24,7 @@ describe('navigation', () => {
       'Residents',
       'Daily care',
       'Daily reports',
+      'Saved reports',
       'Care plans',
       'Tasks',
       'Shift handover',
@@ -67,6 +68,8 @@ describe('navigation', () => {
       'Notifications',
       'Family updates',
       'Report centre',
+      'Support',
+      'Help',
       'My account',
     ]);
     expect(labels('KITCHEN_MANAGER')).not.toContain('Care reports');
@@ -97,6 +100,8 @@ describe('navigation', () => {
       'Announcements',
       'Notifications',
       'Family requests',
+      'Support',
+      'Help',
       'My account',
     ]);
     expect(labels('CAREGIVER')).not.toContain('Rooms & beds');

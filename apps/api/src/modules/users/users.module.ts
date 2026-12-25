@@ -25,10 +25,15 @@ import {
   type UserQuery,
   addTestRoleSchema,
   type AddTestRoleInput,
+  decideRoleApprovalSchema,
+  type DecideRoleApprovalInput,
+  roleApprovalQuerySchema,
+  type RoleApprovalQuery,
 } from '@carenest/validation';
 import { CurrentPrincipal, Meta, RequirePermission } from '../../common/security/decorators.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import { ApiZodBody, ZodPipe } from '../../common/zod.js';
+import { RoleApprovalsService } from './role-approvals.service.js';
 import { TestRolesService } from './test-roles.service.js';
 import { UsersService } from './users.service.js';
 
@@ -199,9 +204,47 @@ export class TestRolesController {
   }
 }
 
+/** Privileged roles waiting for a second person. */
+@ApiTags('role approvals')
+@RequirePermission('roles.assign')
+@Controller('role-approvals')
+export class RoleApprovalsController {
+  constructor(private readonly approvals: RoleApprovalsService) {}
+
+  @Get()
+  list(
+    @Query(new ZodPipe(roleApprovalQuerySchema)) query: RoleApprovalQuery,
+    @CurrentPrincipal() actor: Principal,
+  ) {
+    return this.approvals.list(actor, query);
+  }
+
+  @Post(':id/decision')
+  @HttpCode(200)
+  @ApiZodBody(decideRoleApprovalSchema)
+  decide(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(decideRoleApprovalSchema)) body: DecideRoleApprovalInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.approvals.decide(actor, id, body, meta);
+  }
+
+  @Post(':id/cancellation')
+  @HttpCode(200)
+  cancel(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.approvals.cancel(actor, id, meta);
+  }
+}
+
 @Module({
-  controllers: [UsersController, TestRolesController],
-  providers: [UsersService, TestRolesService],
+  controllers: [UsersController, TestRolesController, RoleApprovalsController],
+  providers: [UsersService, TestRolesService, RoleApprovalsService],
   exports: [UsersService],
 })
 export class UsersModule {}

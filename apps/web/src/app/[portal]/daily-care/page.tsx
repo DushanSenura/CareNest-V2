@@ -12,6 +12,7 @@ import { MonitoringCharts } from '@/features/daily-care/monitoring';
 import { DailySummary } from '@/features/daily-care/summary';
 import { CareRounds } from '@/features/daily-care/rounds/rounds';
 import { CareTimeline } from '@/features/daily-care/timeline';
+import { ResidentSelection } from '@/features/daily-care/resident-chooser';
 import { Loaded, PageTitle } from '@/features/platform/section';
 import { formatDay } from '@/features/residents/shared';
 import { getData } from '@/lib/api';
@@ -37,50 +38,52 @@ function DailyCare() {
         }
       />
       {today ? (
-        <Tabs
-          label="Parts of the day"
-          selected={tab}
-          onSelect={setTab}
-          tabs={[
-            {
-              key: 'directory',
-              label: 'Residents',
-              content: (
-                <ResidentDirectory
-                  onOpen={(id) => {
-                    setResident(id);
-                    setTab('rounds');
-                  }}
-                />
-              ),
-            },
-            {
-              key: 'rounds',
-              label: 'Care rounds',
-              content: <CareRounds key={`${today}-${resident}`} initial={resident} />,
-            },
-            {
-              key: 'timeline',
-              label: 'Care timeline',
-              content: <CareTimeline key={`${today}-${resident}`} initial={resident} />,
-            },
-            {
-              key: 'summary',
-              label: 'Daily summary',
-              content: <DailySummary key={`${today}-${resident}`} initial={resident} />,
-            },
-            {
-              key: 'charts',
-              label: 'Monitoring charts',
-              content: <MonitoringCharts key={`${today}-${resident}`} initial={resident} />,
-            },
-            {
-              key: 'instructions',
-              label: 'Care instructions',
-              content: <CareInstructions key={`${today}-${resident}`} initial={resident} />,
-            },
-          ]}
-        />
+        <ResidentSelection.Provider value={setResident}>
+          <Tabs
+            label="Parts of the day"
+            selected={tab}
+            onSelect={setTab}
+            tabs={[
+              {
+                key: 'directory',
+                label: 'Residents',
+                content: (
+                  <ResidentDirectory
+                    onOpen={(id) => {
+                      setResident(id);
+                      setTab('rounds');
+                    }}
+                  />
+                ),
+              },
+              {
+                key: 'rounds',
+                label: 'Care rounds',
+                content: <CareRounds key={today} initial={resident} />,
+              },
+              {
+                key: 'timeline',
+                label: 'Care timeline',
+                content: <CareTimeline key={today} initial={resident} />,
+              },
+              {
+                key: 'summary',
+                label: 'Daily summary',
+                content: <DailySummary key={today} initial={resident} />,
+              },
+              {
+                key: 'charts',
+                label: 'Monitoring charts',
+                content: <MonitoringCharts key={today} initial={resident} />,
+              },
+              {
+                key: 'instructions',
+                label: 'Care instructions',
+                content: <CareInstructions key={today} initial={resident} />,
+              },
+            ]}
+          />
+        </ResidentSelection.Provider>
       ) : (
         <Loaded query={first}>{() => null}</Loaded>
       )}

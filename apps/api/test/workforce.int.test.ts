@@ -2,9 +2,11 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { hasPermission, type Permission, ROLES } from '@carenest/permissions';
 import { randomUUID } from 'node:crypto';
-import type { Response } from 'supertest';
+import request, { type Response } from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { type Browser, createTestApp, type Tenant, testEnv, World } from './support.js';
+import { TeamworkService } from '../src/modules/care/teamwork.service.js';
+import { TrainingService } from '../src/modules/hr/training.service.js';
+import { type Browser, createTestApp, ORIGIN, type Tenant, testEnv, World } from './support.js';
 
 let app: NestExpressApplication;
 let world: World;
@@ -125,10 +127,24 @@ const ROUTES: [Method, string, Permission[]][] = [
   ['post', '/hr/attendance', ['attendance.manage']],
   ['post', `/hr/attendance/${id}/corrections`, ['attendance.manage']],
   ['get', '/hr/leave', ['leave.approve']],
+  ['post', `/hr/employees/${id}/probation`, ['staff.manage']],
+  ['post', `/hr/credentials/${id}/verification`, CREDENTIALS],
+  ['get', '/hr/training-requirements', CREDENTIALS],
+  ['get', '/hr/training-requirements/compliance', CREDENTIALS],
+  ['post', '/hr/training-requirements', ['training.manage']],
+  ['get', '/hr/attendance/months?month=2026-01', ['attendance.read', 'attendance.manage']],
+  ['post', '/hr/attendance/approvals', ['attendance.manage']],
+  ['get', `/hr/leave/${id}/document`, ['leave.approve']],
+  ['post', `/me/leave/${id}/document`, ['leave.request']],
+  ['get', `/me/leave/${id}/document`, ['leave.request']],
   ['post', `/hr/leave/${id}/decision`, ['leave.approve']],
   ['post', `/hr/leave/${id}/cancellation`, ['leave.approve']],
   ['get', `/hr/employees/${id}/leave-balances`, ['leave.approve']],
   ['put', `/hr/employees/${id}/leave-balances`, ['leave.approve']],
+  ['get', '/hr/leave-types', ['leave.request', 'leave.approve', 'staff.manage']],
+  ['put', '/hr/leave-types', ['staff.manage']],
+  ['post', `/hr/employees/${id}/photo/removal`, ['staff.manage']],
+  ['get', `/hr/employees/${id}/photo`, ['staff.read']],
   ['get', '/hr/summary', ['staff.read', 'attendance.read', 'leave.approve', 'payroll.read']],
   ['get', `/payroll/salaries/${id}`, ['payroll.read']],
   ['post', `/payroll/salaries/${id}`, ['payroll.prepare']],
@@ -160,6 +176,8 @@ const ROUTES: [Method, string, Permission[]][] = [
   ['post', `/schedule/swaps/${id}/answer`, ['shifts.read_own']],
   ['post', `/schedule/swaps/${id}/decision`, ['shifts.manage']],
   ['post', `/schedule/swaps/${id}/withdrawal`, ['shifts.read_own']],
+  ['get', '/schedule/workload', ['shifts.manage']],
+  ['get', '/appointments/availability', BOOKING],
   ['get', '/appointments', SCHEDULES],
   ['get', `/appointments/${id}`, SCHEDULES],
   ['post', '/appointments', BOOKING],
@@ -170,6 +188,10 @@ const ROUTES: [Method, string, Permission[]][] = [
   ['post', `/care/tasks/${id}/checklist`, ['tasks.update_assigned', 'tasks.manage']],
   ['post', `/care/task-items/${id}`, ['tasks.update_assigned', 'tasks.manage']],
   ['post', `/care/tasks/${id}/comments`, ['tasks.update_assigned', 'tasks.manage']],
+  ['post', `/care/tasks/${id}/verification`, ['tasks.manage']],
+  ['post', `/care/tasks/${id}/escalation`, ['tasks.update_assigned', 'tasks.manage']],
+  ['post', `/care/tasks/${id}/dependencies`, ['tasks.manage']],
+  ['post', `/care/tasks/${id}/dependencies/removal`, ['tasks.manage']],
   ['get', `/care/task-attachments/${id}/download`, ['tasks.read']],
 ];
 
@@ -411,6 +433,281 @@ describe('attendance and leave', () => {
       201,
     );
     expect(await codeOf(decide(mine.id))).toBe('OWN_RECORD');
+  });
+});
+
+describe('configurable leave, contact details and how employment ends', () => {
+  it('applies an organization’s own leave types and entitlements', async () => {
+    const t = await team();
+    const employeeId = await employ(t, t.nurse.user.id, { phone: '0110000000' });
+    const year = new Date().getUTCFullYear() + 1;
+    const ask = (type: string, day: string, days = 1) =>
+      t.nurse.browser.post('/me/leave', { type, startsOn: day, endsOn: day, days });
+    expect(await statusOf(ask('STUDY_LEAVE', `${year}-02-01`))).toBe(400);
+    await ok(t.hr.browser.put('/hr/leave-types', { name: 'Study leave', defaultDays: 1 }));
+    const types = await ok(t.nurse.browser.get('/hr/leave-types'));
+    expect(types.map((type: { code: string }) => type.code)).toContain('STUDY_LEAVE');
+    const decide = (leaveId: string) =>
+      t.hr.browser.post(`/hr/leave/${leaveId}/decision`, { decision: 'APPROVED', version: 1 });
+    const first = await ok(ask('STUDY_LEAVE', `${year}-02-01`), 201);
+    const second = await ok(ask('STUDY_LEAVE', `${year}-02-03`), 201);
+    await ok(decide(first.id));
+    expect(await codeOf(decide(second.id))).toBe('LEAVE_BALANCE');
+
+    // Another organization neither sees nor inherits it.
+    const other = await team();
+    const theirs = await ok(other.hr.browser.get('/hr/leave-types'));
+    expect(theirs.map((type: { code: string }) => type.code)).not.toContain('STUDY_LEAVE');
+
+    const detail = await ok(t.hr.browser.get(`/hr/employees/${employeeId}`));
+    expect(detail.private.phone).toBe('0110000000');
+    await ok(
+      t.hr.browser.post(`/hr/employees/${employeeId}/offboarding`, {
+        endedOn: today,
+        separationType: 'RESIGNATION',
+        reason: 'Moving away',
+        version: detail.version,
+      }),
+    );
+    const after = await ok(t.hr.browser.get(`/hr/employees/${employeeId}`));
+    expect(after.private.separationType).toBe('RESIGNATION');
+  });
+
+  it('keeps a staff photograph private and accepts only pictures', async () => {
+    const t = await team();
+    const employeeId = await employ(t, t.nurse.user.id);
+    const path = `/hr/employees/${employeeId}/photo`;
+    const put = (bytes: Buffer, name: string) =>
+      request(app.getHttpServer())
+        .post(`/api/v1${path}`)
+        .set({
+          origin: ORIGIN,
+          cookie: [...t.hr.browser.cookies].map(([k, v]) => `${k}=${v}`).join('; '),
+          'x-csrf-token': t.hr.browser.cookies.get('cn_csrf') ?? '',
+        })
+        .attach('file', bytes, name);
+    expect(await codeOf(put(Buffer.from('%PDF-1.4 fictional'), 'me.pdf'))).toBeDefined();
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    await ok(put(png, 'me.png'));
+    expect(await statusOf(t.hr.browser.get(path))).toBe(200);
+    const other = await team();
+    expect(await statusOf(other.hr.browser.get(path))).toBe(404);
+    expect(await statusOf(t.caregiver.browser.get(path))).toBe(403);
+    await ok(t.hr.browser.post(`${path}/removal`));
+    expect(await statusOf(t.hr.browser.get(path))).toBe(404);
+  });
+});
+
+describe('staff records', () => {
+  it('tracks probation and keeps a history of changes', async () => {
+    const t = await team();
+    const employeeId = await employ(t, t.nurse.user.id, { probationEndsOn: dayFromNow(10) });
+    const url = `/hr/employees/${employeeId}`;
+    const read = () => ok(t.hr.browser.get(url));
+    expect((await ok(t.hr.browser.get('/hr/summary'))).employees.probationDue).toBe(1);
+
+    let detail = await read();
+    const decide = (body: object) =>
+      t.hr.browser.post(`${url}/probation`, { note: 'Fixture', ...body });
+    expect(
+      await statusOf(
+        decide({ outcome: 'EXTENDED', endsOn: dayFromNow(5), version: detail.version }),
+      ),
+    ).toBe(400);
+    detail = await ok(
+      decide({ outcome: 'EXTENDED', endsOn: dayFromNow(60), version: detail.version }),
+    );
+    expect((await ok(t.hr.browser.get('/hr/summary'))).employees.probationDue).toBe(0);
+    detail = await ok(decide({ outcome: 'CONFIRMED', version: detail.version }));
+    expect(detail.private.probationConfirmedOn).toBe(today);
+    expect(await codeOf(decide({ outcome: 'CONFIRMED', version: detail.version }))).toBe(
+      'NO_PROBATION',
+    );
+
+    await ok(
+      t.hr.browser.patch(url, {
+        facilityId: t.tenant.facilityId,
+        branchId: t.tenant.branchId,
+        jobTitle: 'Fictional senior role',
+        category: 'FULL_TIME',
+        startedOn: '2020-01-01',
+        version: detail.version,
+      }),
+    );
+    const kinds = (await read()).private.history.map((event: { kind: string }) => event.kind);
+    expect(kinds.sort()).toEqual(
+      [
+        'HIRED',
+        'PROBATION_CONFIRMED',
+        'PROBATION_EXTENDED',
+        'ROLE_CHANGE',
+        'STATUS_CHANGE',
+        'TRANSFER',
+      ].sort(),
+    );
+  });
+
+  it('approves time once and compares a month with the roster', async () => {
+    const t = await team();
+    const employeeId = await employ(t, t.nurse.user.id);
+    const offset = -3;
+    const day = dayFromNow(offset);
+    const at = (value: string, time: string) => new Date(`${value}T${time}:00Z`);
+    const rostered = (value: string) =>
+      world.prisma.shift.create({
+        data: {
+          ...facilityOf(t.tenant),
+          shiftDate: date(value),
+          startTime: '08:00',
+          endTime: '16:00',
+          startsAt: at(value, '08:00'),
+          endsAt: at(value, '16:00'),
+          userId: t.nurse.user.id,
+          createdById: t.hr.user.id,
+        },
+      });
+    await rostered(day);
+    await rostered(dayFromNow(offset - 1));
+    const { id: entryId } = await ok(
+      t.hr.browser.post('/hr/attendance', {
+        employeeId,
+        workDate: day,
+        clockIn: at(day, '08:12').toISOString(),
+        clockOut: at(day, '15:30').toISOString(),
+        note: 'Fixture',
+      }),
+      201,
+    );
+    // Both shifts may fall in two months, so each month is read and added up.
+    const months = [...new Set([day, dayFromNow(offset - 1)].map((value) => value.slice(0, 7)))];
+    const totals = async () => {
+      const sum: Record<string, number> = {};
+      for (const month of months) {
+        const [row] = await ok(
+          t.hr.browser.get(`/hr/attendance/months?month=${month}&employeeId=${employeeId}`),
+        );
+        for (const [key, value] of Object.entries(row)) {
+          if (typeof value === 'number') sum[key] = (sum[key] ?? 0) + value;
+        }
+      }
+      return sum;
+    };
+    expect(await totals()).toMatchObject({
+      daysWorked: 1,
+      hours: 7.3,
+      unapproved: 1,
+      rosteredShifts: 2,
+      lateArrivals: 1,
+      lateMinutes: 12,
+      earlyDepartures: 1,
+      earlyMinutes: 30,
+      absences: 1,
+    });
+
+    const approve = (browser: Browser) =>
+      browser.post('/hr/attendance/approvals', { ids: [entryId] });
+    expect(await ok(approve(t.hr.browser))).toEqual({ approved: 1 });
+    expect(await ok(approve(t.hr.browser))).toEqual({ approved: 0 });
+    expect((await totals()).unapproved).toBe(0);
+    const [entry] = await ok(t.hr.browser.get(`/hr/attendance?employeeId=${employeeId}`));
+    expect(entry.approved.by).toBeDefined();
+    const other = await team();
+    expect(await codeOf(approve(other.hr.browser))).toBe('ENTRY_UNAVAILABLE');
+  });
+
+  it('lets only an organization-wide training role set or remove requirements', async () => {
+    const t = await team();
+    const requirement = { kind: 'COMPETENCY', name: 'Fictional medicines round' };
+    const local = await world.signedIn('HR_MANAGER', facilityOf(t.tenant));
+    expect(await statusOf(local.browser.post('/hr/training-requirements', requirement))).toBe(403);
+    const added = await ok(t.hr.browser.post('/hr/training-requirements', requirement), 201);
+    const remove = (browser: Browser) =>
+      browser.post(`/hr/training-requirements/${added.id}/removal`);
+    expect(await statusOf(remove(t.nurse.browser))).toBe(403);
+    expect(await statusOf(remove(local.browser))).toBe(403);
+    expect(await statusOf(remove((await team()).hr.browser))).toBe(404);
+    await ok(remove(t.hr.browser));
+    expect(await ok(t.hr.browser.get('/hr/training-requirements'))).toEqual([]);
+  });
+
+  it('verifies records, finds unmet requirements and reminds once', async () => {
+    const t = await team();
+    const employeeId = await employ(t, t.nurse.user.id);
+    const gaps = async () => {
+      const rows = await ok(t.hr.browser.get('/hr/training-requirements/compliance'));
+      return rows.flatMap((row: { gaps: { state: string }[] }) => row.gaps.map((g) => g.state));
+    };
+    const requirement = { kind: 'TRAINING', name: 'Fictional moving and handling' };
+    await ok(t.hr.browser.post('/hr/training-requirements', requirement), 201);
+    expect(await codeOf(t.hr.browser.post('/hr/training-requirements', requirement))).toBe(
+      'ALREADY_REQUIRED',
+    );
+    expect(await gaps()).toEqual(['MISSING']);
+    const { id: credentialId } = await ok(
+      t.hr.browser.post('/hr/credentials', {
+        employeeId,
+        ...requirement,
+        status: 'COMPLETED',
+        completedOn: dayFromNow(-300),
+        expiresOn: dayFromNow(20),
+      }),
+      201,
+    );
+    expect(await gaps()).toEqual(['UNVERIFIED']);
+    await ok(t.hr.browser.post(`/hr/credentials/${credentialId}/verification`, { version: 1 }));
+    expect(await gaps()).toEqual([]);
+
+    const training = app.get(TrainingService);
+    const told = () =>
+      world.prisma.notification.count({ where: { userId: t.nurse.user.id, category: 'STAFF' } });
+    await training.remindDue();
+    await training.remindDue();
+    expect(await told()).toBe(1);
+    await world.prisma.staffCredential.update({
+      where: { id: credentialId },
+      data: { expiresOn: date(dayFromNow(-1)) },
+    });
+    await training.remindDue();
+    expect(await told()).toBe(2);
+    expect(await gaps()).toEqual(['EXPIRED']);
+  });
+
+  it('keeps a leave document between its owner and whoever decides', async () => {
+    const t = await team();
+    await employ(t, t.nurse.user.id);
+    await employ(t, t.caregiver.user.id);
+    const { id: leaveId } = await ok(
+      t.nurse.browser.post('/me/leave', {
+        type: 'SICK',
+        startsOn: dayFromNow(5),
+        endsOn: dayFromNow(5),
+        days: 1,
+      }),
+      201,
+    );
+    const pdf = Buffer.from('%PDF-1.4 fictional note');
+    const attach = (browser: Browser) =>
+      request(app.getHttpServer())
+        .post(`/api/v1/me/leave/${leaveId}/document`)
+        .set({
+          origin: ORIGIN,
+          cookie: [...browser.cookies].map(([k, v]) => `${k}=${v}`).join('; '),
+          'x-csrf-token': browser.cookies.get('cn_csrf') ?? '',
+        })
+        .attach('file', pdf, 'note.pdf');
+    expect(await statusOf(attach(t.caregiver.browser))).toBe(404);
+    await ok(attach(t.nurse.browser), 201);
+    const [seen] = await ok(t.hr.browser.get('/hr/leave?status=PENDING'));
+    expect(seen.documentId).not.toBeNull();
+    expect(await statusOf(t.hr.browser.get(`/hr/leave/${leaveId}/document`))).toBe(200);
+    expect(await statusOf(t.nurse.browser.get(`/me/leave/${leaveId}/document`))).toBe(200);
+    expect(await statusOf(t.caregiver.browser.get(`/me/leave/${leaveId}/document`))).toBe(404);
+    const other = await team();
+    expect(await statusOf(other.hr.browser.get(`/hr/leave/${leaveId}/document`))).toBe(404);
+    await ok(
+      t.hr.browser.post(`/hr/leave/${leaveId}/decision`, { decision: 'APPROVED', version: 1 }),
+    );
+    expect(await codeOf(attach(t.nurse.browser))).toBe('LEAVE_DECIDED');
   });
 });
 
@@ -743,5 +1040,184 @@ describe('team tasks', () => {
       'STATUS_CHANGED',
     ]);
     await expect(world.prisma.taskComment.deleteMany()).rejects.toThrow();
+  });
+});
+
+/** A task created through the interface an administrator uses. */
+async function newTask(t: Team, title: string, extra: object = {}) {
+  const { id: taskId } = await ok(
+    t.admin.browser.post('/care/tasks', {
+      facilityId: t.tenant.facilityId,
+      title,
+      priority: 'ROUTINE',
+      dueOn: today,
+      recurrence: 'NONE',
+      assigneeId: t.caregiver.user.id,
+      ...extra,
+    }),
+    201,
+  );
+  return taskId as string;
+}
+
+describe('task control', () => {
+  it('waits for other tasks and refuses circles', async () => {
+    const t = await team();
+    const first = await newTask(t, 'Strip the bed');
+    const second = await newTask(t, 'Make the bed', { category: 'HOUSEKEEPING' });
+    const link = (from: string, to: string) =>
+      t.admin.browser.post(`/care/tasks/${from}/dependencies`, { dependsOnId: to });
+    await ok(link(second, first));
+    expect(await codeOf(link(first, second))).toBe('TASK_CIRCLE');
+    expect(await statusOf(link(first, first))).toBe(400);
+    const elsewhere = await team();
+    expect(await statusOf(link(first, await newTask(elsewhere, 'Not ours')))).toBe(404);
+
+    const finish = (taskId: string) =>
+      t.caregiver.browser.post(`/care/tasks/${taskId}/status`, { status: 'DONE', version: 1 });
+    expect(await codeOf(finish(second))).toBe('TASK_BLOCKED');
+    const detail = await ok(t.caregiver.browser.get(`/care/tasks/${second}`));
+    expect(detail.task).toMatchObject({ category: 'HOUSEKEEPING', blockedBy: 1 });
+    expect(detail.dependencies).toMatchObject([{ title: 'Strip the bed', blocking: true }]);
+    await ok(finish(first));
+    await ok(finish(second));
+    const listed = await ok(t.admin.browser.get('/care/tasks?category=HOUSEKEEPING'));
+    expect(listed).toHaveLength(1);
+  });
+
+  it('has finished work checked by someone else, and can send it back', async () => {
+    const t = await team();
+    const taskId = await newTask(t, 'Clean the sluice', {
+      requiresVerification: true,
+      recurrence: 'DAILY',
+    });
+    const path = `/care/tasks/${taskId}`;
+    const read = async () => (await ok(t.admin.browser.get(path))).task;
+    const complete = async () =>
+      ok(
+        t.caregiver.browser.post(`${path}/status`, {
+          status: 'DONE',
+          version: (await read()).version,
+        }),
+      );
+    const decide = async (browser: Browser, accepted: boolean) =>
+      browser.post(`${path}/verification`, {
+        accepted,
+        note: accepted ? '' : 'Floor still wet',
+        version: (await read()).version,
+      });
+    expect(await codeOf(decide(t.admin.browser, true))).toBe('NOT_AWAITING');
+    await complete();
+    expect((await read()).awaitingVerification).toBe(true);
+    expect(await statusOf(decide(t.caregiver.browser, true))).toBe(403);
+    await ok(decide(t.admin.browser, false));
+    expect((await read()).status).toBe('IN_PROGRESS');
+    await complete();
+    await ok(decide(t.admin.browser, true));
+    expect(await read()).toMatchObject({ awaitingVerification: false, status: 'DONE' });
+    // Finishing twice still leaves one successor.
+    expect(await world.prisma.careTask.count({ where: { previousId: taskId } })).toBe(1);
+
+    const own = await newTask(t, 'Own work', { requiresVerification: true });
+    await ok(t.admin.browser.post(`/care/tasks/${own}/status`, { status: 'DONE', version: 1 }));
+    expect(
+      await codeOf(
+        t.admin.browser.post(`/care/tasks/${own}/verification`, { accepted: true, version: 2 }),
+      ),
+    ).toBe('OWN_WORK');
+  });
+
+  it('escalates an overdue task once, and on request with a reason', async () => {
+    const t = await team();
+    const taskId = await newTask(t, 'Check the extinguisher', { dueOn: dayFromNow(-2) });
+    const told = (userId: string) =>
+      world.prisma.notification.count({ where: { userId, category: 'STAFF' } });
+    const service = app.get(TeamworkService);
+    await service.escalateOverdue();
+    await service.escalateOverdue();
+    expect(await told(t.admin.user.id)).toBe(1);
+    expect(await told(t.caregiver.user.id)).toBe(1);
+    await ok(t.caregiver.browser.post(`/care/tasks/${taskId}/escalation`, { reason: 'No key' }));
+    expect(await told(t.admin.user.id)).toBe(2);
+    expect(await told(t.caregiver.user.id)).toBe(1);
+    const detail = await ok(t.admin.browser.get(`/care/tasks/${taskId}`));
+    expect(detail.task.escalated).toBe(true);
+    expect(detail.history.at(-1)).toMatchObject({ kind: 'ESCALATED', detail: 'No key' });
+  });
+});
+
+describe('planning views', () => {
+  it('shows workload, who is free, and maintenance on the calendar', async () => {
+    const t = await team();
+    await employ(t, t.nurse.user.id);
+    const day = dayFromNow(3);
+    await ok(
+      t.admin.browser.post('/schedule/shifts', {
+        facilityId: t.tenant.facilityId,
+        startTime: '08:00',
+        endTime: '16:00',
+        from: day,
+        until: day,
+        weekdays: [1, 2, 3, 4, 5, 6, 7],
+        userIds: [t.nurse.user.id],
+        overrideAvailability: false,
+      }),
+      201,
+    );
+    await newTask(t, 'Order gloves', { assigneeId: t.nurse.user.id, dueOn: day });
+    const load = await ok(t.admin.browser.get(`/schedule/workload?from=${day}&to=${day}`));
+    expect(load).toMatchObject([{ shifts: 1, hours: 8, nights: 0, openTasks: 1 }]);
+
+    const free = await ok(
+      t.admin.browser.get(
+        `/appointments/availability?facilityId=${t.tenant.facilityId}&date=${day}` +
+          '&startTime=09:00&endTime=10:00',
+      ),
+    );
+    const stateOf = (userId: string) =>
+      free.find((person: { id: string }) => person.id === userId)?.state;
+    expect(stateOf(t.nurse.user.id)).toBe('ON_SHIFT');
+    expect(stateOf(t.caregiver.user.id)).toBe('NOT_ROSTERED');
+
+    await world.prisma.workOrder.create({
+      data: {
+        ...facilityOf(t.tenant),
+        reference: 'WO-FICTIONAL',
+        title: 'Service the lift',
+        kind: 'SERVICE',
+        priority: 'NORMAL',
+        dueOn: date(day),
+        createdById: t.admin.user.id,
+      },
+    });
+    const events = await ok(
+      t.admin.browser.get(`/calendar?from=${day}&to=${day}&source=MAINTENANCE`),
+    );
+    expect(events).toMatchObject([{ source: 'MAINTENANCE', date: day }]);
+    const narrowed = await ok(
+      t.admin.browser.get(`/calendar?from=${day}&to=${day}&branchId=${t.tenant.branchId}`),
+    );
+    expect(narrowed.map((event: { source: string }) => event.source)).toContain('SHIFT');
+  });
+});
+
+describe('checking who is free', () => {
+  it('works for someone limited to a branch and leaves out other branches', async () => {
+    const t = await team();
+    const place = facilityOf(t.tenant);
+    const elsewhere = await world.prisma.branch.create({
+      data: { ...place, code: `E${Date.now() % 100000}`, name: 'Other wing' },
+    });
+    const desk = await world.signedIn('RECEPTIONIST', { ...place, branchId: t.tenant.branchId });
+    const other = await world.signedIn('CAREGIVER', { ...place, branchId: elsewhere.id });
+    const people = await ok(
+      desk.browser.get(
+        `/appointments/availability?facilityId=${t.tenant.facilityId}&date=2027-01-15` +
+          '&startTime=09:00&endTime=10:00',
+      ),
+    );
+    const ids = people.map((person: { id: string }) => person.id);
+    expect(ids).toContain(t.nurse.user.id);
+    expect(ids).not.toContain(other.user.id);
   });
 });

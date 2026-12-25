@@ -4,10 +4,12 @@ import type {
   PurchaseOrderDetail,
   PurchaseOrderEntry,
   PurchaseRequestEntry,
+  QuotationEntry,
   SupplierEntry,
 } from '@carenest/types';
 import { Badge, Button, EmptyState } from '@carenest/ui';
 import {
+  chooseQuotationSchema,
   closeProcurementSchema,
   createPurchaseOrderSchema,
   createPurchaseRequestSchema,
@@ -16,6 +18,8 @@ import {
   goodsReceiptSchema,
   PURCHASE_ORDER_STATUSES,
   PURCHASE_REQUEST_STATUSES,
+  quotationSchema,
+  supplierReturnSchema,
   updatePurchaseOrderSchema,
   updateSupplierSchema,
 } from '@carenest/validation';
@@ -26,7 +30,7 @@ import { ActionButton, formSchema } from '@/components/forms/actions';
 import { EntityDialog } from '@/components/forms/entity-dialog';
 import { RecordList, useRecords } from '@/components/forms/record-list';
 import { RowsDialog, type Values } from '@/components/forms/rows-dialog';
-import { ResourceList } from '@/components/tables/resource-list';
+import { ResourceList, useOptions } from '@/components/tables/resource-list';
 import { useUser } from '@/features/auth/session';
 import { State } from '@/features/clinical/shared';
 import { useSave } from '@/features/organizations/shared';
@@ -111,7 +115,13 @@ function OrderDialog({
   const save = useSave();
   const options = useInventoryOptions();
   const own = useOwnFacility();
-  if (!options.data) return null;
+  // An order from a request starts with the supplier whose quotation was chosen.
+  const quotations = useOptions<QuotationEntry>(
+    `procurement/requests/${request?.id}/quotations`,
+    !!request,
+  );
+  if (!options.data || (request && quotations.isPending)) return null;
+  const quoted = quotations.data?.find((quotation) => quotation.chosen);
   const { facilities, items, suppliers } = options.data;
   const source = order?.lines ?? request?.lines;
   return (
@@ -136,8 +146,8 @@ function OrderDialog({
       initial={{
         facilityId:
           request?.facility.id ?? own ?? (facilities.length === 1 ? facilities[0]!.id : ''),
-        supplierId: order?.supplier.id ?? '',
-        currency: order?.currency ?? '',
+        supplierId: order?.supplier.id ?? quoted?.supplier.id ?? '',
+        currency: order?.currency ?? quoted?.currency ?? '',
         expectedOn: order?.expectedOn ?? '',
         note: order?.note ?? '',
       }}
@@ -195,6 +205,127 @@ function OrderDialog({
   );
 }
 
+/** The prices suppliers gave for one request, and the one to buy from. */
+function Quotations({ request }: { request: PurchaseRequestEntry }) {
+  const { can } = useUser();
+  const save = useSave();
+  const options = useInventoryOptions();
+  const path = `procurement/requests/${request.id}/quotations`;
+  const quotations = useRecords<QuotationEntry[]>(path);
+  const [adding, setAdding] = useState(false);
+  const [choosing, setChoosing] = useState<QuotationEntry | null>(null);
+  const open = request.status === 'SUBMITTED' || request.status === 'APPROVED';
+  const manages = open && can('procurement.manage');
+  return (
+    <div className="grid gap-2">
+      <RecordList
+        title={`Quotations for ${request.reference}`}
+        query={quotations}
+        empty="No quotation recorded"
+      >
+        {(row) => (
+          <>
+            <div className="min-w-0">
+              <p className="font-medium">
+                {row.supplier.name}: {row.currency} {row.amount}
+              </p>
+              <p className="text-muted-foreground">
+                Ref. {row.supplierReference}
+                {row.validUntil && ` · valid until ${formatDay(row.validUntil)}`}
+                {` · recorded by ${row.recordedBy}`}
+              </p>
+              {row.note && <p>{row.note}</p>}
+              {row.chosen && (
+                <p>
+                  Chosen by {row.chosen.by}: {row.chosen.reason}
+                </p>
+              )}
+            </div>
+            <span className="flex items-center gap-2">
+              {row.chosen && <Badge tone="success">Chosen</Badge>}
+              {manages && !row.chosen && (
+                <Button
+                  variant="secondary"
+                  aria-label={`Choose quotation: ${row.supplier.name}`}
+                  onClick={() => setChoosing(row)}
+                >
+                  Choose
+                </Button>
+              )}
+            </span>
+          </>
+        )}
+      </RecordList>
+      {manages && (
+        <Button variant="secondary" className="justify-self-start" onClick={() => setAdding(true)}>
+          Add quotation
+        </Button>
+      )}
+      {adding && options.data && (
+        <EntityDialog
+          title="Add quotation"
+          description={request.reference}
+          submitLabel="Save quotation"
+          schema={formSchema(
+            {
+              supplierId: z.string().nullable(),
+              supplierReference: z.string(),
+              currency: z.string(),
+              amount: z.string(),
+              validUntil: z.string(),
+              note: z.string(),
+            },
+            quotationSchema,
+          )}
+          fields={[
+            {
+              name: 'supplierId',
+              label: 'Supplier',
+              type: 'select',
+              placeholder: 'Choose a supplier',
+              options: options.data.suppliers.map((s) => ({ value: s.id, label: s.name })),
+            },
+            { name: 'supplierReference', label: 'Quotation number' },
+            { name: 'currency', label: 'Currency', hint: 'Three letters, for example LKR.' },
+            { name: 'amount', label: 'Total amount' },
+            { name: 'validUntil', label: 'Valid until', type: 'date' },
+            { name: 'note', label: 'Note', type: 'textarea' },
+          ]}
+          defaults={{
+            supplierId: null,
+            supplierReference: '',
+            currency: '',
+            amount: '',
+            validUntil: '',
+            note: '',
+          }}
+          onSubmit={(values) => save('POST', `/${path}`, values, 'Quotation saved.')}
+          onClose={() => setAdding(false)}
+        />
+      )}
+      {choosing && (
+        <EntityDialog
+          title="Choose quotation"
+          description={`${choosing.supplier.name}, ${choosing.currency} ${choosing.amount}`}
+          submitLabel="Choose"
+          schema={chooseQuotationSchema}
+          fields={[{ name: 'reason', label: 'Why this one', type: 'textarea' }]}
+          defaults={{ reason: '' }}
+          onSubmit={(body) =>
+            save(
+              'POST',
+              `/procurement/quotations/${choosing.id}/selection`,
+              body,
+              'Quotation chosen.',
+            )
+          }
+          onClose={() => setChoosing(null)}
+        />
+      )}
+    </div>
+  );
+}
+
 export function RequestsPage() {
   const { can } = useUser();
   const save = useSave();
@@ -203,6 +334,8 @@ export function RequestsPage() {
     { kind: 'new' } | { kind: 'refuse' | 'cancel' | 'order'; request: PurchaseRequestEntry } | null
   >(null);
   const close = () => setOpen(null);
+  const [quoting, setQuoting] = useState<string | null>(null);
+  const quotes = can('procurement.approve') || can('procurement.manage');
   return (
     <>
       <ResourceList<PurchaseRequestEntry>
@@ -277,7 +410,18 @@ export function RequestsPage() {
                   can('procurement.manage') &&
                   button('order', 'Create order')}
                 {cancels && button('cancel', 'Cancel request')}
+                {quotes && (
+                  <Button
+                    variant="secondary"
+                    aria-label={`Quotations: ${request.reference}`}
+                    aria-expanded={quoting === request.id}
+                    onClick={() => setQuoting(quoting === request.id ? null : request.id)}
+                  >
+                    Quotations
+                  </Button>
+                )}
               </div>
+              {quoting === request.id && <Quotations request={request} />}
             </div>
           );
         }}
@@ -436,10 +580,46 @@ function ReceiveDialog({ order, onClose }: { order: PurchaseOrderDetail; onClose
   );
 }
 
+function ReturnDialog({ order, onClose }: { order: PurchaseOrderDetail; onClose: () => void }) {
+  const save = useSave();
+  return (
+    <RowsDialog
+      title="Return goods"
+      description={`${order.reference}. Enter a quantity only for what is going back.`}
+      submitLabel="Record return"
+      rowName="Item"
+      rowLabels={order.returnable.map(
+        (line) =>
+          `${line.description}${line.batchNumber ? `, batch ${line.batchNumber}` : ''} at ` +
+          `${line.location}: up to ${line.quantity} ${line.unit}`,
+      )}
+      fields={[
+        { name: 'reason', label: 'Why it is going back' },
+        { name: 'supplierReference', label: 'Supplier’s return number' },
+      ]}
+      columns={[{ name: 'quantity', label: 'Quantity returned', type: 'number' }]}
+      rows={order.returnable.map(() => ({}))}
+      schema={supplierReturnSchema}
+      toBody={(head, rows) => ({
+        reason: head.reason ?? '',
+        supplierReference: head.supplierReference ?? '',
+        lines: order.returnable.flatMap((line, index) => {
+          const quantity = rows[index]?.quantity?.trim();
+          return quantity ? [{ movementId: line.movementId, quantity: Number(quantity) }] : [];
+        }),
+      })}
+      onSubmit={(body) =>
+        save('POST', `/procurement/orders/${order.id}/returns`, body, 'Return recorded.')
+      }
+      onClose={onClose}
+    />
+  );
+}
+
 export function OrderView({ order }: { order: PurchaseOrderDetail }) {
   const { can } = useUser();
   const save = useSave();
-  const [open, setOpen] = useState<'edit' | 'receive' | 'close' | null>(null);
+  const [open, setOpen] = useState<'edit' | 'receive' | 'close' | 'return' | null>(null);
   const close = () => setOpen(null);
   const receiving = order.status === 'APPROVED' || order.status === 'PARTIALLY_RECEIVED';
   const closes = receiving || order.status === 'DRAFT';
@@ -520,6 +700,41 @@ export function OrderView({ order }: { order: PurchaseOrderDetail }) {
           </ul>
         )}
       </Panel>
+      {(order.returnable.length > 0 || order.returns.length > 0) && (
+        <Panel
+          title="Returned to the supplier"
+          action={
+            can('procurement.manage') && order.returnable.length > 0 ? (
+              <Button variant="secondary" onClick={() => setOpen('return')}>
+                Return goods
+              </Button>
+            ) : undefined
+          }
+        >
+          {order.returns.length === 0 ? (
+            <EmptyState title="Nothing returned" />
+          ) : (
+            <ul aria-label="Returned to the supplier" className="divide-y text-sm">
+              {order.returns.map((sent) => (
+                <li key={sent.id} className="py-2">
+                  <p className="font-medium">
+                    {sent.reference}
+                    {sent.supplierReference && ` · supplier reference ${sent.supplierReference}`}
+                  </p>
+                  <p>
+                    {sent.lines.map((l) => `${l.quantity} ${l.unit} ${l.description}`).join(', ')}
+                  </p>
+                  <p>{sent.reason}</p>
+                  <p className="text-muted-foreground">
+                    {sent.by} · {formatDateTime(sent.at)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      )}
+      {open === 'return' && <ReturnDialog order={order} onClose={close} />}
       {open === 'edit' && <OrderDialog order={order} onClose={close} />}
       {open === 'receive' && <ReceiveDialog order={order} onClose={close} />}
       {open === 'close' && (

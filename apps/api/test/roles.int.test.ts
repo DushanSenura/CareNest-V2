@@ -22,6 +22,15 @@ const inFacility = (tenant: Tenant) => ({
 });
 
 const admin = () => world.signedIn('ADMIN', orgWide(a));
+/**
+ * An organization whose one administrator has nobody to ask, so a privileged grant applies at
+ * once. The shared organization has several by now, and there such a grant waits for approval.
+ */
+async function alone() {
+  const tenant = await world.tenant();
+  return { tenant, manager: await world.signedIn('ADMIN', orgWide(tenant)) };
+}
+
 const version = async (id: string) =>
   (await world.prisma.user.findUniqueOrThrow({ where: { id } })).version;
 
@@ -125,8 +134,8 @@ describe('role administration safety', () => {
   });
 
   it('keeps payroll preparation and approval with different people', async () => {
-    const manager = await admin();
-    const hr = await world.user('HR_MANAGER', orgWide(a));
+    const { tenant, manager } = await alone();
+    const hr = await world.user('HR_MANAGER', orgWide(tenant));
     const response = await manager.browser.post(`/users/${hr.id}/roles`, {
       role: 'FINANCE_OFFICER',
       version: 1,
@@ -135,7 +144,7 @@ describe('role administration safety', () => {
 
     const results = await Promise.all(
       ['HR_MANAGER', 'FINANCE_OFFICER'].map(async (role) => {
-        const person = await world.user('RECEPTIONIST', inFacility(a));
+        const person = await world.user('RECEPTIONIST', inFacility(tenant));
         return manager.browser.post(`/users/${person.id}/roles`, { role, version: 1 });
       }),
     );
@@ -143,8 +152,8 @@ describe('role administration safety', () => {
   });
 
   it('applies one of two concurrent conflicting grants', async () => {
-    const manager = await admin();
-    const person = await world.user('NURSE', inFacility(a));
+    const { tenant, manager } = await alone();
+    const person = await world.user('NURSE', inFacility(tenant));
     const results = await Promise.all(
       ['HR_MANAGER', 'FINANCE_OFFICER'].map((role) =>
         manager.browser.post(`/users/${person.id}/roles`, { role, version: 1 }),
@@ -202,17 +211,17 @@ describe('role administration safety', () => {
   });
 
   it('requires a branch for branch roles and records privileged grants as critical', async () => {
-    const manager = await admin();
-    const person = await world.user('NURSE', inFacility(a));
+    const { tenant, manager } = await alone();
+    const person = await world.user('NURSE', inFacility(tenant));
     const grant = (extra: object) =>
       manager.browser.post(`/users/${person.id}/roles`, {
         role: 'BRANCH_MANAGER',
-        facilityId: a.facilityId,
+        facilityId: tenant.facilityId,
         version: 1,
         ...extra,
       });
     expect((await grant({})).body.error.code).toBe('INVALID_ASSIGNMENT');
-    expect((await grant({ branchId: a.branchId })).status).toBe(201);
+    expect((await grant({ branchId: tenant.branchId })).status).toBe(201);
     const audited = await world.prisma.auditLog.findFirstOrThrow({
       where: { resourceId: person.id, action: 'account.role_granted' },
     });

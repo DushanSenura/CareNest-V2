@@ -74,6 +74,7 @@ export function WorkforcePanels() {
                   ['Active', employees.active],
                   ['Onboarding', employees.onboarding],
                   ['Offboarding', employees.offboarding],
+                  ['Probation due', employees.probationDue],
                 ]}
               />
             </Panel>

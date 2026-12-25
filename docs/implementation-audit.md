@@ -303,7 +303,12 @@ today and yesterday.
 | PDF with Latin, Sinhala and Tamil text                   | Rendered and inspected                                     |
 | Nine screen sizes, accessibility                         | Verified in Edge                                           |
 | Evening reminders                                        | Verified in tests; push not tried with a real service      |
+| Care rounds: morning, afternoon, evening and night       | Verified locally                                           |
+| Daily care views: timeline, summary, charts, plans       | Verified locally                                           |
 | Clinical review                                          | **Not done**                                               |
+
+A stabilization pass corrected defects in these; see the
+[stabilization report](stabilization-v2.1-report.md).
 
 Departures: report observations use one table with strictly validated JSON fields, not one table
 per section; the finalization queue is processed by the API, which owns the database; CSS

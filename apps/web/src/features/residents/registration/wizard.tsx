@@ -138,6 +138,9 @@ function useDraft(registration: RegistrationDetail) {
       setProblem('');
       setState(dirty.current.size ? 'unsaved' : 'saved');
       await queryClient.invalidateQueries({ queryKey: ['registration', registration.id] });
+    } else {
+      // Another step may have saved since: that must not leave "Saving" showing.
+      setState('failed');
     }
     return ok;
   }, [queryClient, registration.id]);

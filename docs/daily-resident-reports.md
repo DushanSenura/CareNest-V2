@@ -53,6 +53,11 @@ stateDiagram-v2
 - No request finalizes, unlocks or deletes a report.
 - An observation belongs to the local date on which it was made. A sleep that began the evening
   before is recorded once, on the day it ends.
+- The night round runs past midnight. A check at 23:45 on 2 December belongs to 2 December and one
+  at 00:15 to 3 December, both in the night round that began on the 2nd. After midnight nothing
+  can be entered with a time before it: a missed entry for the ended day is added by amendment.
+  The timeline, the summary's handover notes and the charts go by the calendar day of the
+  observation; the round's own progress goes by the day the round began.
 
 ## 3. Filling in
 
@@ -65,9 +70,29 @@ stateDiagram-v2
   profile. A check counts as done when a record shows it; otherwise staff say why (declined, not
   applicable, needs review). It is overdue two hours after its time. Completion leaves out what
   does not apply.
-- Fluid is totalled from report entries, care records and delivered meals. A percentage appears
-  only when the resident has an individual target. Record each drink in one place.
+- Fluid is totalled from report entries, care records, care round records and delivered meals. A
+  percentage appears only when the resident has an individual target. Record each drink in one
+  place: separate records cannot be recognised as the same drink.
 - Review is a separate note on a report. Neither review nor finalization is a clinical sign-off.
+
+### Care rounds
+
+- A care round record is never edited. For an activity done once in a round the latest record
+  stands and the earlier one is shown as replaced; a repeating activity keeps them all.
+- Records are taken for current residents, for today's rounds and for the night round still
+  running, while the day of the observation is open. A repeat of the same request with the same
+  `Idempotency-Key` records once; the key is optional.
+- Where a carer records fluid or food with lunch or dinner, it stands for the kitchen's note of
+  the same meal of that day, so the meal counts once.
+- Nothing is expected of a day the resident was away.
+- Totals in a revision finalized before care round fluid was counted are left as they were.
+
+### Charts
+
+- Meals eaten is the average of the day's meals, each counted once.
+- Bowel movements counts "opened"; "not opened" is zero; "not observed", "unknown" and a missing
+  record leave the day empty. Toileting notes in care rounds are not counted.
+- A vital sign is marked only if that measure was outside its limits.
 
 ## 4. After midnight
 
@@ -130,7 +155,8 @@ that checks are open. They name no resident.
 ## 7. The Morning Session
 
 Part of the day's one report, in twelve sections. The period is 06:00 to 11:59 unless the
-facility's operating settings give another. The afternoon, evening and night are not built.
+facility's operating settings give another. The afternoon, evening and night rounds are described
+above under Care rounds.
 
 **What appears** follows, in this order: general daily activities; the Interim Support Plan in
 effect (dentures, sensory aids, continence equipment, transfers, creams); a facility or resident
@@ -181,7 +207,10 @@ only.
 `/daily-reports-missing`, `/daily-schedule`; `/daily-schedule/:id/end`;
 `/report-access-grants`. The morning: `/daily-reports/morning/residents`, `…/:residentId`,
 `…/:residentId/bowel/:month`, `…/:residentId/schedules` (and `/:id/end`);
-`/daily-reports/:id/morning-draft`. See the [API reference](api-reference.md).
+`/daily-reports/:id/morning-draft`. Care rounds and the day's views:
+`/daily-reports/rounds/residents/:residentId` (and `…/records`), `/daily-reports/timeline/…`,
+`/daily-reports/summary/…`, `/daily-reports/charts/…`, `/daily-reports/instructions/…`. See the
+[API reference](api-reference.md).
 
 ## 9. Migrations
 
@@ -196,7 +225,12 @@ Additive only: `20261129600000_daily_resident_reports` (tables, triggers,
   at once through their own modules.
 - Assessment lists, shift hours, the overdue period and alert rules need review by qualified
   clinical staff.
-- The shift hours are fixed: morning 06:00, afternoon 12:00, evening 17:00, night 21:00.
+- The report groups entries by fixed shift hours: morning 06:00, afternoon 12:00, evening 17:00,
+  night 21:00. Care round hours can be set for each facility.
+- The resident directory, the daily summary and the report measure completion differently: the
+  report counts its checks, the summary the required items of the four rounds.
+- A care round record on a day with no report is kept and shown in the day's views, but no report
+  is made up for it.
 - Wound photographs are kept under the resident's documents and are not shown in the report.
 - Other modules still accept late entries for a short time without marking them “late”; they
   enter a finalized report only through an amendment.

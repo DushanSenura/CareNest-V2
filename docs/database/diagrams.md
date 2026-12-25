@@ -203,6 +203,7 @@ erDiagram
   AttendanceEntry |o--o{ AttendanceEntry : "correctsId"
   Employee ||--o{ LeaveBalance : "employeeId"
   Employee ||--o{ LeaveRequest : "employeeId"
+  EmployeeDocument |o--o{ LeaveRequest : "documentId"
   Employee ||--o{ SalaryStructure : "employeeId"
   Organization ||--o{ PayrollRule : "organizationId"
   Organization ||--o{ PayrollRun : "organizationId"
@@ -435,4 +436,70 @@ erDiagram
 ```mermaid
 erDiagram
   Resident ||--o{ SupportPlan : "residentId"
+```
+
+## Care rounds
+
+```mermaid
+erDiagram
+  Resident ||--o{ CareRoundRecord : "residentId"
+```
+
+## Access overrides
+
+```mermaid
+erDiagram
+  Organization ||--o{ AccessOverride : "organizationId"
+  Role |o--o{ AccessOverride : "roleKey"
+  User |o--o{ AccessOverride : "userId"
+  Permission ||--o{ AccessOverride : "permissionKey"
+```
+
+## Role approvals
+
+```mermaid
+erDiagram
+  RoleApproval
+```
+
+## Staff records
+
+```mermaid
+erDiagram
+  Employee ||--o{ EmploymentEvent : "employeeId"
+  Organization ||--o{ TrainingRequirement : "organizationId"
+```
+
+## Tasks scheduling
+
+```mermaid
+erDiagram
+  CareTask ||--o{ TaskDependency : "taskId"
+  CareTask ||--o{ TaskDependency : "dependsOnId"
+```
+
+## Support centre
+
+```mermaid
+erDiagram
+  Organization |o--o{ SupportTicket : "organizationId"
+  SupportTicket ||--o{ SupportTicketEntry : "ticketId"
+```
+
+## Quotations returns
+
+```mermaid
+erDiagram
+  PurchaseRequest ||--o{ PurchaseQuotation : "requestId"
+  Supplier ||--o{ PurchaseQuotation : "supplierId"
+  PurchaseOrder ||--o{ SupplierReturn : "orderId"
+  SupplierReturn ||--o{ SupplierReturnLine : "returnId"
+  InventoryMovement ||--o{ SupplierReturnLine : "movementId"
+```
+
+## Workforce completion
+
+```mermaid
+erDiagram
+  LeaveTypeSetting
 ```

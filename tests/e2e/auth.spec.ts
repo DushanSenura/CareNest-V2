@@ -21,7 +21,14 @@ const FACILITY_PAGES = [
   'Facility services',
   'Capacity overview',
 ];
-const CARE_PAGES = ['Daily care', 'Daily reports', 'Care plans', 'Tasks', 'Shift handover'];
+const CARE_PAGES = [
+  'Daily care',
+  'Daily reports',
+  'Saved reports',
+  'Care plans',
+  'Tasks',
+  'Shift handover',
+];
 const ROOM_PAGES = ['Rooms & beds', 'Reservations', 'Occupancy', 'Buildings & categories'];
 const ADMISSION_PAGES = ['Residents', 'Admissions', 'Enquiries'];
 const REGISTRAR_PAGES = ['Residents', 'Register resident', 'Admissions', 'Enquiries'];
@@ -57,8 +64,11 @@ const OWN_SCHEDULE = ['Calendar', 'Shifts', 'My work'];
 const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
   'Super Admin': [
     'Daily reports',
+    'Saved reports',
     'Organizations',
     'Accounts',
+    'Role approvals',
+    'Access control',
     'Roles & permissions',
     'Active sessions',
     ...FACILITY_PAGES,
@@ -74,6 +84,7 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
   Admin: [
     ...REGISTRAR_PAGES,
     'Daily reports',
+    'Saved reports',
     'Care plans',
     'Tasks',
     'Care reports',
@@ -122,6 +133,8 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
     'Payment settings',
     'Organization profile',
     'Accounts',
+    'Role approvals',
+    'Access control',
     'Roles & permissions',
     'Active sessions',
     ...FACILITY_PAGES,
@@ -146,6 +159,7 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
     ...REGISTRAR_PAGES,
     'Daily care',
     'Daily reports',
+    'Saved reports',
     'Care plans',
     'Plan templates',
     'Tasks',
@@ -168,8 +182,7 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
   ],
   Caregiver: [
     'Residents',
-    // Caregivers fill daily reports in on the Daily care page.
-    ...CARE_PAGES.filter((page) => page !== 'Daily reports'),
+    ...CARE_PAGES,
     ...SAFETY_PAGES,
     'Diet requirements',
     'Meal orders',
@@ -200,6 +213,7 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
   Doctor: [
     'Residents',
     'Daily reports',
+    'Saved reports',
     'Care plans',
     'Care reports',
     ...CLINICAL_PAGES,
@@ -325,6 +339,7 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
   'Facility Manager': [
     ...REGISTRAR_PAGES,
     'Daily reports',
+    'Saved reports',
     'Tasks',
     ...SAFETY_PAGES,
     'Kitchen stock',
@@ -353,6 +368,7 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
   'Branch Manager': [
     ...REGISTRAR_PAGES,
     'Daily reports',
+    'Saved reports',
     'Tasks',
     ...SAFETY_PAGES,
     'Kitchen stock',
@@ -470,6 +486,8 @@ for (const role of ROLES) {
       'Home',
       ...(MANAGEMENT[role] ?? []),
       ...LATER[role],
+      'Support',
+      'Help',
       'My account',
     ]);
     const close = page.getByRole('button', { name: 'Close navigation' });

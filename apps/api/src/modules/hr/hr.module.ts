@@ -74,18 +74,25 @@ import {
   type UpdatePerformanceReviewInput,
   uploadEmployeeDocumentSchema,
   type UploadEmployeeDocumentInput,
+  leaveTypeSchema,
+  type LeaveTypeInput,
 } from '@carenest/validation';
 import { CurrentPrincipal, Meta, RequirePermission } from '../../common/security/decorators.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import { ApiZodBody, ZodPipe } from '../../common/zod.js';
 import { CareAccess } from '../care/common.js';
 import { MAX_FILE_BYTES } from '../documents/files.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import { UsersModule } from '../users/users.module.js';
+import { AttendanceReviewService } from './attendance-review.service.js';
 import { HrAccess } from './common.js';
 import { EmployeesService } from './employees.service.js';
 import { HrOverviewService } from './overview.service.js';
 import { StaffRecordsService } from './records.service.js';
 import { TimeService } from './time.service.js';
+import { LeaveTypesService } from './leave-types.service.js';
+import { TrainingService } from './training.service.js';
+import { MyLeaveFilesController, WorkforceController } from './workforce.controllers.js';
 
 type Id = string;
 const upload = () =>
@@ -98,7 +105,10 @@ const upload = () =>
 @ApiTags('employees')
 @Controller('hr')
 export class EmployeesController {
-  constructor(private readonly service: EmployeesService) {}
+  constructor(
+    private readonly service: EmployeesService,
+    private readonly leaveTypeService: LeaveTypesService,
+  ) {}
 
   @RequirePermission('staff.manage')
   @Get('options')
@@ -206,6 +216,64 @@ export class EmployeesController {
     @Meta() meta: RequestMeta,
   ) {
     return this.service.toggleChecklistItem(actor, id, body, meta);
+  }
+
+  @RequirePermission('staff.manage')
+  @Post('employees/:id/photo')
+  @HttpCode(200)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 0 } }),
+  )
+  setPhoto(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @UploadedFile() file: { originalname: string; buffer: Buffer } | undefined,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    if (!file) {
+      throw new BadRequestException({
+        code: 'FILE_REFUSED',
+        message: 'Choose a picture.',
+        details: [{ path: 'file', message: 'Choose a picture.' }],
+      });
+    }
+    return this.service.setPhoto(actor, id, file, meta);
+  }
+
+  @RequirePermission('staff.manage')
+  @Post('employees/:id/photo/removal')
+  @HttpCode(200)
+  removePhoto(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.removePhoto(actor, id, meta);
+  }
+
+  @RequirePermission('staff.read')
+  @Get('employees/:id/photo')
+  async photo(@Param('id', ParseUUIDPipe) id: Id, @CurrentPrincipal() actor: Principal) {
+    const file = await this.service.photo(actor, id);
+    return new StreamableFile(file.stream, { type: file.mimeType, disposition: 'inline' });
+  }
+
+  @RequirePermission('leave.request', 'leave.approve', 'staff.manage')
+  @Get('leave-types')
+  leaveTypes(@CurrentPrincipal() actor: Principal) {
+    return this.leaveTypeService.list(actor);
+  }
+
+  @RequirePermission('staff.manage')
+  @Put('leave-types')
+  @ApiZodBody(leaveTypeSchema)
+  saveLeaveType(
+    @Body(new ZodPipe(leaveTypeSchema)) body: LeaveTypeInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.leaveTypeService.save(actor, body, meta);
   }
 
   @RequirePermission('staff.manage')
@@ -550,8 +618,15 @@ export class TimeController {
 }
 
 @Module({
-  imports: [UsersModule],
-  controllers: [EmployeesController, StaffRecordsController, MyWorkController, TimeController],
+  imports: [UsersModule, NotificationsModule],
+  controllers: [
+    EmployeesController,
+    StaffRecordsController,
+    MyWorkController,
+    TimeController,
+    WorkforceController,
+    MyLeaveFilesController,
+  ],
   providers: [
     CareAccess,
     HrAccess,
@@ -559,6 +634,10 @@ export class TimeController {
     StaffRecordsService,
     TimeService,
     HrOverviewService,
+    TrainingService,
+    LeaveTypesService,
+    AttendanceReviewService,
   ],
+  exports: [TrainingService],
 })
 export class HrModule {}

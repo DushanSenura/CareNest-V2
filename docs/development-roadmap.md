@@ -3,7 +3,7 @@
 | Phase | Scope                                         | Status                                                  |
 | ----- | --------------------------------------------- | ------------------------------------------------------- |
 | 1     | Project foundation                            | Verified; CI and source control open                    |
-| 2     | Authentication, access control, organizations | Verified for twenty roles; approval workflow open       |
+| 2     | Authentication, access control, organizations | Verified for twenty roles                               |
 | 3     | Design system and application shell           | Verified; see open items                                |
 | 4     | Super Admin portal                            | Verified for the pages built; see open items            |
 | 5     | Admin, facility and branch management         | Verified; see open items                                |
@@ -24,6 +24,7 @@
 | 20    | Testing, optimisation and deployment          | Built and run locally; external reviews open            |
 | 2.1   | Daily Resident Report                         | Built and run locally; clinical review open             |
 | 2.1   | Resident registration                         | Built; gaps in resident-registration.md                 |
+| 2.1   | Access control                                | Built; see the completion audit                         |
 
 ## Open items carried forward
 
@@ -33,7 +34,6 @@
 | Super Admin dashboard mock-up                                                      | whenever available            |
 | Approved CareNest logo file                                                        | whenever available            |
 | Review grants of every role against local policy                                   | before real data              |
-| Second-person approval of privileged role changes                                  | unscheduled                   |
 | Shared data table, tabs and charts                                                 | Data table: when first needed |
 | Facility selectors beyond 100 entries                                              | unscheduled                   |
 | Malware scanning of uploaded files                                                 | before real data              |
@@ -75,10 +75,10 @@
 | Offline care recording (needs a reviewed security and conflict design)             | decision                      |
 | Document retention rules and previews                                              | unscheduled                   |
 | Resident profile photographs                                                       | unscheduled                   |
-| Facility archival and branding, regional settings                                  | unscheduled                   |
+| Facility branding and regional settings                                            | unscheduled                   |
 | Platform subscription invoices and feature flags                                   | unscheduled                   |
 | Support requests and help center                                                   | unscheduled                   |
-| Resident and storage limits enforced                                               | unscheduled                   |
+| Storage limit enforced (facility, account and resident limits already are)         | unscheduled                   |
 | Help entry in the account menu                                                     | unscheduled                   |
 
 | Independent security review and penetration test | before real data |
@@ -97,7 +97,8 @@ documentation and known issues.
 ## Windsor Gardens recordkeeping
 
 Delivered: the Interim Support Plan with versions, clinical confirmation and approval, shown in the
-daily report. Remaining, in the proposed order: the Dietary Needs Profile; bowel, behaviour, BSL and
-vital sign recording with their monthly charts and exports; the sixteen report categories and
-configurable period hours; support plan entry at registration; paper record transcription. See
+daily report; the four care rounds with facility hours; and trend charts of vital signs, fluids,
+meals and bowel movements. Remaining, in the proposed order: the Dietary Needs Profile; the paper
+chart layouts, behaviour charting and chart exports; the sixteen report categories; paper record
+transcription. See
 [the form mapping](windsor-gardens-forms.md) for the questions to answer first.

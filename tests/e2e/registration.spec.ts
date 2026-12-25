@@ -65,7 +65,7 @@ test('a care manager starts, saves, resumes and submits a registration', async (
   await goToStep(page, 'Medication & Allergies');
   await page.getByLabel('Allergy information *').selectOption('NO_KNOWN_ALLERGIES');
   await page.getByRole('button', { name: 'Save draft' }).click();
-  await expect(page.getByText(/^Saved /)).toBeVisible();
+  await expect(page.getByText(/^Saved .*\d{4}/)).toBeVisible();
 
   // Leaving and coming back finds everything where it was.
   await page.getByRole('button', { name: 'Save & exit' }).click();

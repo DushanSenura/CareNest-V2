@@ -3,18 +3,23 @@ import { Injectable } from '@nestjs/common';
 import type { ChartPoint, ChartSeries, ChartsView } from '@carenest/types';
 import type { ChartsQuery } from '@carenest/validation';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
-import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { addDays, todayIn } from '../accommodation/state.js';
 import { residentName } from '../care/common.js';
 import { fromDate, toDate } from '../residents/records.js';
 import { localParts, zonedInstant } from '../scheduling/time.js';
 import { DailyAccess, maySee } from './access.js';
+import {
+  bowelCounts,
+  entryMealPercent,
+  type MealEvent,
+  mealShares,
+  roundFluidOf,
+  roundMealOf,
+  roundMealPercent,
+  supersededRounds,
+} from './intake.js';
 import { databaseNow } from './reports.service.js';
-
-/** What was eaten, as a share of the portion, from the words the care round uses. */
-const EATEN: Record<string, number> = { ALL: 100, MOST: 75, HALF: 50, LITTLE: 25, NONE: 0 };
-const MEAL_KEYS = ['LUNCH', 'AFTERNOON_SNACK', 'DINNER'];
 
 const VITALS = [
   ['bloodPressure', 'Blood pressure', 'mmHg', ['Systolic', 'Diastolic']],
@@ -28,6 +33,17 @@ const VITALS = [
 ] as const;
 
 const number = (value: unknown) => (value === null || value === undefined ? null : Number(value));
+
+/** Whether this measure, and not merely another taken with it, was outside its limits. */
+function flaggedFor(key: string, flags: unknown): boolean {
+  const items = (flags as { items?: { measure: string }[] } | null)?.items;
+  const measures =
+    key === 'bloodPressure'
+      ? ['SYSTOLIC', 'DIASTOLIC']
+      : [key.replace(/[A-Z]/g, (letter) => `_${letter}`).toUpperCase()];
+  // A set that does not say which measure it was keeps its own flag.
+  return !items || items.some((item) => measures.includes(item.measure));
+}
 
 @Injectable()
 export class DailyChartsService {
@@ -78,7 +94,7 @@ export class DailyChartsService {
               at: row.takenAt.toISOString(),
               value,
               second: key === 'bloodPressure' ? number(row.diastolic) : null,
-              flagged: row.flagged,
+              flagged: row.flagged && flaggedFor(key, row.flags),
             },
           ];
         });
@@ -97,8 +113,18 @@ export class DailyChartsService {
     }
 
     const reportDays = { gte: toDate(from), lte: toDate(today) };
+    // Care round records count on the calendar day they happened, as the report counts them.
+    const rounds = await this.prisma.careRoundRecord.findMany({
+      where: { residentId, observedAt: { gte: start, lt: end } },
+      orderBy: [{ observedAt: 'asc' }, { recordedAt: 'asc' }],
+    });
+    const replaced = supersededRounds(rounds);
+    const current = rounds
+      .filter((row) => !replaced.has(row.id))
+      .map((row) => ({ ...row, date: localParts(row.observedAt, timezone).date }));
+
     if (maySee(actor, 'HYDRATION')) {
-      const [entries, meals, diet] = await Promise.all([
+      const [entries, care, meals, diet] = await Promise.all([
         this.prisma.dailyReportEntry.findMany({
           where: {
             category: 'HYDRATION',
@@ -106,6 +132,16 @@ export class DailyChartsService {
             report: { residentId, reportDate: reportDays },
           },
           include: { report: { select: { reportDate: true } } },
+        }),
+        this.prisma.careRecord.findMany({
+          where: {
+            residentId,
+            category: 'HYDRATION',
+            outcome: { in: ['DONE', 'PARTLY_DONE'] },
+            amount: { not: null },
+            correctedBy: null,
+            careDate: reportDays,
+          },
         }),
         this.prisma.mealOrder.findMany({
           where: {
@@ -126,7 +162,20 @@ export class DailyChartsService {
         const data = entry.data as Record<string, unknown>;
         if (!data.refused) add(fromDate(entry.report.reportDate), Number(data.consumedMl) || 0);
       }
-      for (const meal of meals) add(fromDate(meal.mealDate), meal.fluidMl ?? 0);
+      for (const row of care) add(fromDate(row.careDate), row.amount ?? 0);
+      // Fluid a carer recorded with a meal stands for what the kitchen noted for the same meal.
+      const covered = new Set<string>();
+      for (const row of current) {
+        const ml = roundFluidOf(row);
+        if (ml === null) continue;
+        add(row.date, ml);
+        const meal = roundMealOf(row.activityKey);
+        if (meal) covered.add(`${row.date}|${meal}`);
+      }
+      for (const meal of meals) {
+        const date = fromDate(meal.mealDate);
+        if (!covered.has(`${date}|${meal.period}`)) add(date, meal.fluidMl ?? 0);
+      }
       series.push({
         key: 'fluids',
         title: 'Fluids taken',
@@ -136,12 +185,12 @@ export class DailyChartsService {
         labels: ['Fluids'],
         target: diet?.fluidTargetMl ?? null,
         points: daily(totals),
-        note: 'Drinks recorded in the daily report, and fluids served with meals.',
+        note: 'Drinks recorded in the daily report, daily care and care rounds, and with meals.',
       });
     }
 
     if (maySee(actor, 'NUTRITION')) {
-      const [meals, records] = await Promise.all([
+      const [meals, entries] = await Promise.all([
         this.prisma.mealOrder.findMany({
           where: {
             residentId,
@@ -150,23 +199,46 @@ export class DailyChartsService {
             mealDate: reportDays,
           },
         }),
-        this.prisma.careRoundRecord.findMany({
+        this.prisma.dailyReportEntry.findMany({
           where: {
-            residentId,
-            activityKey: { in: MEAL_KEYS },
-            status: { in: ['COMPLETED', 'PARTIALLY_COMPLETED'] },
-            roundDate: reportDays,
+            category: 'NUTRITION',
+            correctedBy: null,
+            report: { residentId, reportDate: reportDays },
           },
+          include: { report: { select: { reportDate: true } } },
         }),
       ]);
-      const shares = new Map<string, number[]>();
-      const add = (date: string, share: number) =>
-        shares.set(date, [...(shares.get(date) ?? []), share]);
-      for (const meal of meals) add(fromDate(meal.mealDate), meal.intakePercent ?? 0);
-      for (const record of records) {
-        const eaten = (record.data as Record<string, unknown>).eaten;
-        if (typeof eaten === 'string' && eaten in EATEN)
-          add(fromDate(record.roundDate), EATEN[eaten]!);
+      const events: MealEvent[] = meals.map((meal) => ({
+        date: fromDate(meal.mealDate),
+        // A snack order does not say which snack of the day it was.
+        meal: meal.period === 'SNACK' ? null : meal.period,
+        source: 'KITCHEN',
+        percent: meal.intakePercent!,
+        at: meal.servedAt?.getTime() ?? 0,
+      }));
+      for (const entry of entries) {
+        const data = entry.data as Record<string, unknown>;
+        const percent = entryMealPercent(data);
+        if (percent === null) continue;
+        events.push({
+          date: fromDate(entry.report.reportDate),
+          meal: typeof data.meal === 'string' ? data.meal : null,
+          source: 'STAFF',
+          percent,
+          at: entry.recordedAt.getTime(),
+        });
+      }
+      for (const row of current) {
+        const meal = roundMealOf(row.activityKey);
+        const percent = meal ? roundMealPercent(row) : null;
+        if (percent === null) continue;
+        events.push({
+          date: row.date,
+          meal,
+          source: 'STAFF',
+          percent,
+          at: row.recordedAt.getTime(),
+        });
       }
       series.push({
         key: 'intake',
@@ -176,15 +248,8 @@ export class DailyChartsService {
         kind: 'bar',
         labels: ['Eaten'],
         target: null,
-        points: daily(
-          new Map(
-            [...shares].map(([date, list]) => [
-              date,
-              Math.round(list.reduce((sum, value) => sum + value, 0) / list.length),
-            ]),
-          ),
-        ),
-        note: 'The average of the meals served and meals recorded in care rounds that day.',
+        points: daily(mealShares(events)),
+        note: 'The average of the day’s meals, each counted once. A refused meal counts as none.',
       });
     }
 
@@ -197,17 +262,6 @@ export class DailyChartsService {
         },
         include: { report: { select: { reportDate: true } } },
       });
-      const counts = new Map<string, number>();
-      for (const entry of entries as Prisma.DailyReportEntryGetPayload<{
-        include: { report: { select: { reportDate: true } } };
-      }>[]) {
-        const data = entry.data as Record<string, unknown>;
-        if (data.kind !== 'BOWEL' && data.kind !== 'BOTH') continue;
-        const date = fromDate(entry.report.reportDate);
-        const opened = data.bowelStatus === 'BO' || !!data.bristol;
-        // A day with a bowel record and nothing opened is zero, not a gap.
-        counts.set(date, (counts.get(date) ?? 0) + (opened ? 1 : 0));
-      }
       series.push({
         key: 'bowel',
         title: 'Bowel movements',
@@ -216,8 +270,15 @@ export class DailyChartsService {
         kind: 'bar',
         labels: ['Bowels opened'],
         target: null,
-        points: daily(counts),
-        note: 'Days without a bowel record are left empty, not shown as none.',
+        points: daily(
+          bowelCounts(
+            entries.map((entry) => ({
+              date: fromDate(entry.report.reportDate),
+              data: entry.data as Record<string, unknown>,
+            })),
+          ),
+        ),
+        note: 'From the daily report. Days without a known observation are left empty; 0 means seen not to open. Care round toileting notes are not counted here.',
       });
     }
 
@@ -243,6 +304,8 @@ export class DailyChartsService {
       days: query.days,
       timezone,
       today,
+      startsAt: start.toISOString(),
+      endsAt: end.toISOString(),
       resident: {
         name: residentName(full).name,
         reference: full.reference,

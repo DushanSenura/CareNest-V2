@@ -103,6 +103,15 @@ const rule = (code: string, message: string) => new ConflictException({ code, me
 const optionalDate = (value: string | null | undefined) =>
   value === undefined ? undefined : value && toDate(value);
 
+/** Today at the facility: the date its records carry. */
+async function facilityToday(tx: Prisma.TransactionClient, facilityId: string) {
+  const { timezone } = await tx.facility.findUniqueOrThrow({
+    where: { id: facilityId },
+    select: { timezone: true },
+  });
+  return todayIn(timezone);
+}
+
 @Injectable()
 export class AdmissionsService {
   private readonly logger = new Logger(AdmissionsService.name);
@@ -644,6 +653,8 @@ export class AdmissionsService {
   ): Promise<string> {
     await this.limits.assertCanAdd(tx, row.organizationId, 'residents');
     const intake = residentFromRegistration(row);
+    // The facility's date, which near midnight is not the server's.
+    const today = await facilityToday(tx, row.facilityId);
     const resident = await tx.resident.create({
       data: {
         organizationId: row.organizationId,
@@ -684,7 +695,7 @@ export class AdmissionsService {
           create: {
             toStatus: 'PENDING_ADMISSION',
             reason: `Application ${row.reference} submitted`,
-            effectiveOn: toDate(fromDate(new Date())),
+            effectiveOn: toDate(today),
             changedById: actor.userId,
           },
         },
@@ -708,7 +719,11 @@ export class AdmissionsService {
     residentId: string,
     reason: string,
   ) {
-    const today = fromDate(new Date());
+    const resident = await tx.resident.findUniqueOrThrow({
+      where: { id: residentId },
+      select: { facilityId: true },
+    });
+    const today = await facilityToday(tx, resident.facilityId);
     await releaseAccommodation(tx, { residentId, on: today, reason, actorId: actor.userId });
     await tx.resident.update({
       where: { id: residentId },

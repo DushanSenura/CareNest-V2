@@ -26,8 +26,11 @@ import { z } from 'zod';
 import { CurrentPrincipal, Meta, RequirePermission } from '../../common/security/decorators.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import { ApiZodBody, ZodPipe } from '../../common/zod.js';
+import { CareModule } from '../care/care.module.js';
+import { HrModule } from '../hr/hr.module.js';
 import { MessagingModule } from '../messaging/messaging.module.js';
 import { ReportsService } from './reports.service.js';
+import { SchedulingModule } from '../scheduling/scheduling.module.js';
 import { SchedulerService } from './scheduler.service.js';
 
 type Id = string;
@@ -121,7 +124,7 @@ export class ReportsController {
 }
 
 @Module({
-  imports: [MessagingModule],
+  imports: [MessagingModule, HrModule, CareModule, SchedulingModule],
   controllers: [ReportsController],
   providers: [ReportsService, SchedulerService],
   exports: [ReportsService],

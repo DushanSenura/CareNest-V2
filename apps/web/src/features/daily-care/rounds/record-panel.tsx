@@ -8,7 +8,7 @@ import {
   roundActivity,
   type RoundRecordInput,
 } from '@carenest/validation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CategoryField, type FieldValue } from '@/features/daily-reports/fields';
 import { errorMessage, send } from '@/lib/api';
@@ -28,6 +28,7 @@ export function RecordPanel({
   name,
   round,
   date,
+  timezone,
   activity,
   item,
   onClose,
@@ -37,6 +38,8 @@ export function RecordPanel({
   name: string;
   round: string;
   date: string;
+  /** The facility's, whose clock the time is entered by. */
+  timezone: string;
   activity: RoundActivity;
   /** The scheduled item it answers, with what the plan asks for. */
   item: RoundItem | null;
@@ -52,6 +55,8 @@ export function RecordPanel({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState('');
   const [saving, setSaving] = useState(false);
+  // The same content keeps its key, so that a retry after a lost answer records it once.
+  const sent = useRef<{ body: string; key: string }>(undefined);
   const given = ['COMPLETED', 'PARTIALLY_COMPLETED'].includes(String(values.status));
   const set = (field: string) => (value: FieldValue) =>
     setValues((current) => ({ ...current, [field]: value }));
@@ -79,8 +84,14 @@ export function RecordPanel({
     setSaving(true);
     setErrors({});
     setFailure('');
+    const content = JSON.stringify(body);
+    if (sent.current?.body !== content) {
+      sent.current = { body: content, key: crypto.randomUUID() };
+    }
     try {
-      await send('POST', `/daily-reports/rounds/residents/${residentId}/records`, body);
+      await send('POST', `/daily-reports/rounds/residents/${residentId}/records`, body, {
+        'idempotency-key': sent.current.key,
+      });
       toast.success(`${activity.title} recorded.`);
       onSaved();
     } catch (error) {
@@ -147,7 +158,7 @@ export function RecordPanel({
             label="Time it happened (optional)"
             value={time}
             onValueChange={setTime}
-            now={() => clockNow()}
+            now={() => clockNow(timezone)}
             hint="Empty is now."
           />
           {failure && <Alert tone="danger">{failure}</Alert>}

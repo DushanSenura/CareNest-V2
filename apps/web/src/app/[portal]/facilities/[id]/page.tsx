@@ -7,7 +7,7 @@ import type {
   FacilitySettingsDetail,
   FacilitySummary,
 } from '@carenest/types';
-import { Button } from '@carenest/ui';
+import { Badge, Button } from '@carenest/ui';
 import { facilitySettingsSchema } from '@carenest/validation';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
@@ -17,6 +17,7 @@ import { useState } from 'react';
 import { EntityDialog } from '@/components/forms/entity-dialog';
 import { RequireAccess } from '@/features/auth/require-access';
 import { useUser } from '@/features/auth/session';
+import { ArchiveButton } from '@/features/organizations/archive';
 import { StatusBadge, useSave } from '@/features/organizations/shared';
 import { Loaded, PageTitle, Panel, PanelLink } from '@/features/platform/section';
 import { Facts } from '@/features/residents/shared';
@@ -181,7 +182,9 @@ function Settings({ facilityId }: { facilityId: string }) {
 
 function Facility() {
   const { id } = useParams<{ id: string }>();
-  const { can, href } = useUser();
+  const { can, href, user } = useUser();
+  // Closing a whole facility takes authority over the whole organization.
+  const mayArchive = can('facilities.manage') && !user.assignment.facility;
   const facility = useQuery({
     queryKey: ['facilities', id],
     enabled: can('facilities.read'),
@@ -224,6 +227,8 @@ function Facility() {
                 description={`${data.code} · ${data.organizationName}`}
               />
               <StatusBadge status={data.status} />
+              {data.archivedAt && <Badge tone="warning">Archived</Badge>}
+              {mayArchive && <ArchiveButton kind="facility" unit={data} />}
             </div>
             <Panel title="Details">
               <Facts

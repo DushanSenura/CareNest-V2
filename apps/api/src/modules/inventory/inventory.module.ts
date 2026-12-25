@@ -63,6 +63,12 @@ import {
   type UpdatePurchaseOrderInput,
   updateSupplierSchema,
   type UpdateSupplierInput,
+  chooseQuotationSchema,
+  type ChooseQuotationInput,
+  quotationSchema,
+  type QuotationInput,
+  supplierReturnSchema,
+  type SupplierReturnInput,
 } from '@carenest/validation';
 import { CurrentPrincipal, Meta, RequirePermission } from '../../common/security/decorators.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
@@ -357,6 +363,49 @@ export class ProcurementController {
     @Meta() meta: RequestMeta,
   ) {
     return this.service.createRequest(actor, body, meta);
+  }
+
+  @RequirePermission('procurement.approve', 'procurement.manage')
+  @Get('requests/:id/quotations')
+  quotations(@Param('id', ParseUUIDPipe) id: Id, @CurrentPrincipal() actor: Principal) {
+    return this.service.quotations(actor, id);
+  }
+
+  @RequirePermission('procurement.manage')
+  @Post('requests/:id/quotations')
+  @ApiZodBody(quotationSchema)
+  addQuotation(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(quotationSchema)) body: QuotationInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.addQuotation(actor, id, body, meta);
+  }
+
+  @RequirePermission('procurement.manage')
+  @Post('quotations/:id/selection')
+  @HttpCode(200)
+  @ApiZodBody(chooseQuotationSchema)
+  chooseQuotation(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(chooseQuotationSchema)) body: ChooseQuotationInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.chooseQuotation(actor, id, body, meta);
+  }
+
+  @RequirePermission('procurement.manage')
+  @Post('orders/:id/returns')
+  @ApiZodBody(supplierReturnSchema)
+  returnToSupplier(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(supplierReturnSchema)) body: SupplierReturnInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.returnToSupplier(actor, id, body, meta);
   }
 
   @RequirePermission('procurement.approve')

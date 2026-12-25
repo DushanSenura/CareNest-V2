@@ -15,6 +15,7 @@ export const PERMISSIONS = [
   'branches.read',
   'branches.manage',
   'admin_accounts.manage',
+  'access_overrides.manage',
   'facility_settings.manage',
   'organization_profile.manage',
   // Residents and admissions
@@ -33,6 +34,9 @@ export const PERMISSIONS = [
   'family_updates.write',
   'family_updates.publish',
   'family_requests.handle',
+  // Support
+  'support.use',
+  'support.manage',
   // Care
   'assessments.read',
   'assessments.create',

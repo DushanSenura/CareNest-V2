@@ -5,6 +5,7 @@ import { Badge, Button } from '@carenest/ui';
 import {
   CARE_PRIORITIES,
   createTaskSchema,
+  TASK_CATEGORIES,
   TASK_RECURRENCES,
   TASK_STATUSES,
   taskStatusSchema,
@@ -52,6 +53,7 @@ function TaskDialog({ task, onClose }: { task: CareTaskSummary | null; onClose: 
   if (!place.ready) return null;
   const shared: FieldConfig[] = [
     { name: 'title', label: 'Task' },
+    { name: 'category', label: 'Category', type: 'select', options: choices(TASK_CATEGORIES) },
     { name: 'priority', label: 'Priority', type: 'select', options: choices(CARE_PRIORITIES) },
     { name: 'dueOn', label: 'Due date', type: 'date' },
     { name: 'dueTime', label: 'Due time', hint: 'Optional, such as 14:30' },
@@ -82,10 +84,21 @@ function TaskDialog({ task, onClose }: { task: CareTaskSummary | null; onClose: 
             ?.departments ?? []
         ).map((department) => ({ value: department.id, label: department.name })),
     },
+    {
+      name: 'requiresVerification',
+      label: 'Someone else checks it when done',
+      type: 'boolean',
+      options: [
+        { value: 'false', label: 'No' },
+        { value: 'true', label: 'Yes' },
+      ],
+    },
     { name: 'description', label: 'Details', type: 'textarea' },
   ];
   const values = {
     title: task?.title ?? '',
+    category: task?.category ?? 'CARE',
+    requiresVerification: task?.requiresVerification ?? false,
     priority: task?.priority ?? 'ROUTINE',
     dueOn: task?.dueOn ?? today(),
     dueTime: task?.dueTime ?? '',
@@ -148,6 +161,7 @@ function Tasks() {
   const manage = can('tasks.manage');
   const [status, setStatus] = useState('OPEN');
   const [who, setWho] = useState('');
+  const [category, setCategory] = useState('');
   const [editing, setEditing] = useState<CareTaskSummary | 'new' | null>(null);
   const [closing, setClosing] = useState<{
     task: CareTaskSummary;
@@ -193,7 +207,9 @@ function Tasks() {
           path="care/tasks"
           searchLabel="Search tasks"
           filters={{
-            status: status || undefined,
+            category: category || undefined,
+            awaiting: who === 'awaiting' ? 'true' : undefined,
+            status: who === 'awaiting' ? undefined : status || undefined,
             mine: who === 'mine' ? 'true' : undefined,
             overdue: who === 'overdue' ? 'true' : undefined,
           }}
@@ -207,6 +223,13 @@ function Tasks() {
                 options={choices(TASK_STATUSES)}
               />
               <FilterSelect
+                label="Category"
+                all="All categories"
+                value={category}
+                onChange={setCategory}
+                options={choices(TASK_CATEGORIES)}
+              />
+              <FilterSelect
                 label="Show"
                 all="Everything"
                 value={who}
@@ -214,6 +237,7 @@ function Tasks() {
                 options={[
                   { value: 'mine', label: 'Assigned to me' },
                   { value: 'overdue', label: 'Overdue' },
+                  { value: 'awaiting', label: 'Waiting to be checked' },
                 ]}
               />
             </div>
@@ -234,6 +258,7 @@ function Tasks() {
                   </Link>
                   <p className="text-muted-foreground">
                     {[
+                      humanise(task.category),
                       task.resident?.name,
                       task.facility.name,
                       `due ${formatDay(task.dueOn)}${task.dueTime ? ` ${task.dueTime}` : ''}`,
@@ -252,6 +277,9 @@ function Tasks() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {task.overdue && <Badge tone="danger">Overdue</Badge>}
+                  {task.blockedBy > 0 && <Badge tone="warning">Waiting on another task</Badge>}
+                  {task.escalated && open && <Badge tone="danger">Escalated</Badge>}
+                  {task.awaitingVerification && <Badge tone="warning">To be checked</Badge>}
                   <PriorityBadge priority={task.priority} />
                   <Badge tone={task.status === 'DONE' ? 'success' : 'neutral'}>
                     {humanise(task.status)}

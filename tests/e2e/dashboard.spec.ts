@@ -90,6 +90,7 @@ test('every navigation item stays reachable in a short window', async ({ page })
   const navigation = await openNavigation(page);
   await navigation.getByRole('button', { name: 'System management' }).click();
   await navigation.getByRole('button', { name: 'Users & roles' }).click();
+  await navigation.getByRole('button', { name: 'Settings' }).click();
   const last = navigation.getByRole('link', { name: 'My account' });
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();

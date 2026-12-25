@@ -41,6 +41,12 @@ import {
   type CreateHandoverInput,
   createTaskSchema,
   type CreateTaskInput,
+  escalateTaskSchema,
+  type EscalateTaskInput,
+  taskDependencySchema,
+  type TaskDependencyInput,
+  verifyTaskSchema,
+  type VerifyTaskInput,
   createTemplateSchema,
   type CreateTemplateInput,
   goalProgressSchema,
@@ -84,6 +90,7 @@ import { CareAccess } from './common.js';
 import { MAX_FILE_BYTES } from '../documents/files.js';
 import { DailyCareService } from './daily.service.js';
 import { PlansService } from './plans.service.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import { TeamworkService } from './teamwork.service.js';
 import { SupportPlansService } from './support-plans.service.js';
 
@@ -401,6 +408,58 @@ export class TeamworkController {
     return this.service.setStatus(actor, id, body, meta);
   }
 
+  @RequirePermission('tasks.manage')
+  @Post('tasks/:id/verification')
+  @HttpCode(200)
+  @ApiZodBody(verifyTaskSchema)
+  verify(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(verifyTaskSchema)) body: VerifyTaskInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.verify(actor, id, body, meta);
+  }
+
+  @RequirePermission('tasks.update_assigned', 'tasks.manage')
+  @Post('tasks/:id/escalation')
+  @HttpCode(200)
+  @ApiZodBody(escalateTaskSchema)
+  escalate(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(escalateTaskSchema)) body: EscalateTaskInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.escalate(actor, id, body, meta);
+  }
+
+  @RequirePermission('tasks.manage')
+  @Post('tasks/:id/dependencies')
+  @HttpCode(200)
+  @ApiZodBody(taskDependencySchema)
+  addDependency(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(taskDependencySchema)) body: TaskDependencyInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.addDependency(actor, id, body, meta);
+  }
+
+  @RequirePermission('tasks.manage')
+  @Post('tasks/:id/dependencies/removal')
+  @HttpCode(200)
+  @ApiZodBody(taskDependencySchema)
+  removeDependency(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(taskDependencySchema)) body: TaskDependencyInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.removeDependency(actor, id, body, meta);
+  }
+
   @RequirePermission('daily_care.read')
   @Get('handovers')
   handovers(
@@ -569,6 +628,8 @@ export class SupportPlansController {
 }
 
 @Module({
+  imports: [NotificationsModule],
+  exports: [TeamworkService],
   controllers: [
     PlansController,
     DailyCareController,

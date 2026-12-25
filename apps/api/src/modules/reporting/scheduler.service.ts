@@ -1,6 +1,6 @@
 /**
- * Work that falls due by the clock: scheduled announcements and scheduled reports. Both claim
- * their item before acting, so several API instances can run this safely.
+ * Work that falls due by the clock: scheduled announcements, scheduled reports, staff record
+ * reminders and overdue task escalation. Each claims its item before acting, so several API instances can run this safely.
  */
 import {
   Inject,
@@ -10,6 +10,9 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { ENV, type Env } from '../../config/env.js';
+import { AppointmentRemindersService } from '../scheduling/reminders.service.js';
+import { TeamworkService } from '../care/teamwork.service.js';
+import { TrainingService } from '../hr/training.service.js';
 import { AnnouncementsService } from '../messaging/announcements.service.js';
 import { ReportsService } from './reports.service.js';
 
@@ -25,6 +28,9 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
     @Inject(ENV) private readonly env: Env,
     private readonly announcements: AnnouncementsService,
     private readonly reports: ReportsService,
+    private readonly training: TrainingService,
+    private readonly teamwork: TeamworkService,
+    private readonly appointments: AppointmentRemindersService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -44,6 +50,9 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
     try {
       await this.announcements.dispatchDue();
       await this.reports.runDue();
+      await this.training.remindDue();
+      await this.teamwork.escalateOverdue();
+      await this.appointments.remindDue();
     } catch (error) {
       this.logger.error(
         `Scheduled work failed: ${error instanceof Error ? error.name : 'unknown'}`,

@@ -6,7 +6,7 @@ import type {
   OrganizationSummary,
   UserSummary,
 } from '@carenest/types';
-import { Button } from '@carenest/ui';
+import { Badge, Button } from '@carenest/ui';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
@@ -14,6 +14,7 @@ import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { RequireAccess } from '@/features/auth/require-access';
 import { useUser } from '@/features/auth/session';
+import { ArchiveButton } from '@/features/organizations/archive';
 import { StatusBadge } from '@/features/organizations/shared';
 import { Loaded, PageTitle, Panel } from '@/features/platform/section';
 import { SubscriptionDialog, usageText } from '@/features/platform/subscription-dialog';
@@ -60,6 +61,8 @@ function Organization() {
             <div className="flex flex-wrap items-center gap-3">
               <PageTitle title={data.name} description={data.slug} />
               <StatusBadge status={data.status} />
+              {data.archivedAt && <Badge tone="warning">Archived</Badge>}
+              <ArchiveButton kind="organization" unit={data} />
             </div>
             <Panel title="Contact">
               <p className="text-sm">

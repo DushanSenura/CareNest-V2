@@ -22,6 +22,7 @@ export async function nextReference(
     | 'PR'
     | 'PO'
     | 'GRN'
+    | 'SR'
     | 'MR'
     | 'WO'
     | 'INV'

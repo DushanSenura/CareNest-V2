@@ -143,6 +143,14 @@ export class DailyMorningService {
           ml: s.fluidMl!,
           by: s.by,
         })),
+      ...(content.rounds ?? [])
+        .filter((r) => r.fluidMl && within(r.time, window))
+        .map((r) => ({
+          time: r.time,
+          text: `${r.title} · ${r.fluidMl} ml`,
+          ml: r.fluidMl!,
+          by: r.by,
+        })),
     ].sort((a, b) => a.time.localeCompare(b.time));
     const totalMl = fluidRecords.reduce((sum, item) => sum + item.ml, 0);
 
@@ -374,8 +382,11 @@ export class DailyMorningService {
       const time = localParts(row.observedAt, row.report.timezone).time;
       if (!status || !within(time, window)) continue;
       const date = fromDate(row.report.reportDate);
-      // Opened at any time of the morning outweighs a later "not opened".
-      if (found.get(date)?.status === 'BO' && status !== 'BO') continue;
+      // Opened at any time of the morning outweighs "not opened", and either outweighs a later
+      // "not observed" or "unknown".
+      const rank = (value: string) => (value === 'BO' ? 2 : value === 'BNO' ? 1 : 0);
+      const earlier = found.get(date);
+      if (earlier && rank(earlier.status) > rank(status)) continue;
       found.set(date, { status, detail: `${time} · ${describeDailyData(row.category, data)}` });
     }
     const days: MorningBowelMonth['days'] = [];

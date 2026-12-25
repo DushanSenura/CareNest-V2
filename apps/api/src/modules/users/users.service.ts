@@ -9,12 +9,16 @@ import {
   canManageRole,
   isRole,
   mayCoverOrganization,
-  PRIVILEGED_ROLES,
   type Role,
   roleConflict,
   ROLE_DETAILS,
 } from '@carenest/permissions';
-import type { CreatedUser, UserSummary } from '@carenest/types';
+import type {
+  CreatedUser,
+  PendingAccount,
+  RoleApprovalSummary,
+  UserSummary,
+} from '@carenest/types';
 import type {
   AssignRoleInput,
   CreateUserInput,
@@ -24,14 +28,16 @@ import type {
 import { contains, Page, pageArgs, versionConflict } from '../../common/pagination.js';
 import type { Principal, RequestMeta, TenantScope } from '../../common/security/principal.js';
 import { userScope } from '../../common/security/scope.js';
-import type { Prisma } from '../../generated/prisma/client.js';
+import type { Prisma, RoleApproval, RoleApprovalKind } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { EmailQueue } from '../../infrastructure/queue/email.queue.js';
+import { assertRoleKeepsDutiesApart } from '../access-control/effective.js';
 import { AuditService } from '../audit-logs/audit.service.js';
 import { CredentialService } from '../auth/credential.service.js';
 import { PasswordService } from '../auth/password.service.js';
 import { type RevocationReason, SessionService } from '../auth/session.service.js';
 import { SubscriptionLimits } from '../subscriptions/limits.js';
+import { isPrivileged, needsSecondPerson, summariseApprovals, within } from './approval-rules.js';
 import { assignmentOrder, assignmentSelect, toAssignment } from './assignment.js';
 
 /** Explicit selection: password hashes and MFA secrets never leave the data layer. */
@@ -67,14 +73,14 @@ const invalidAssignment = (
 const emailInUse = () =>
   new ConflictException({ code: 'EMAIL_IN_USE', message: 'That email address is already in use.' });
 
-const isPrivileged = (role: string) => (PRIVILEGED_ROLES as readonly string[]).includes(role);
+type Person = Pick<CreateUserInput, 'email' | 'firstName' | 'lastName' | 'phone'>;
 
-/** Whether a place lies inside the caller's own scope. */
-function within(scope: TenantScope, place: TenantScope): boolean {
-  return (['organizationId', 'facilityId', 'branchId'] as const).every(
-    (key) => !scope[key] || scope[key] === place[key],
-  );
-}
+/** Closes the request inside the transaction that carries it out, so it happens exactly once. */
+type Claim = (tx: Prisma.TransactionClient) => Promise<void>;
+
+/** Why a privileged grant went through on one person's word. */
+const soleApprover = (role: string): Record<string, string> =>
+  isPrivileged(role) ? { secondApproval: 'no_other_approver' } : {};
 
 @Injectable()
 export class UsersService {
@@ -132,36 +138,83 @@ export class UsersService {
     return this.summarise(actor, await this.findVisible(actor, id));
   }
 
-  async create(actor: Principal, input: CreateUserInput, meta: RequestMeta): Promise<CreatedUser> {
+  async create(
+    actor: Principal,
+    input: CreateUserInput,
+    meta: RequestMeta,
+  ): Promise<CreatedUser | PendingAccount> {
     const assignment = await this.resolveAssignment(actor, input);
-    const temporaryPassword = this.passwords.temporary();
-    const passwordHash = await this.passwords.hash(temporaryPassword);
     if (await this.prisma.user.findUnique({ where: { email: input.email } })) throw emailInUse();
-
-    const user = await this.prisma.$transaction(async (tx) => {
-      if (assignment.organizationId) {
-        await this.limits.assertCanAdd(tx, assignment.organizationId, 'users');
-      }
-      const created = await tx.user.create({
-        data: {
-          email: input.email,
-          firstName: input.firstName,
-          lastName: input.lastName,
-          phone: input.phone,
-          passwordHash,
-          mustChangePassword: true,
-          assignments: { create: { ...assignment, isPrimary: true } },
-        },
-        select: userSelect,
-      });
-      await this.record(actor, 'account.created', created, meta, tx, {
-        metadata: { role: assignment.roleKey },
-        critical: isPrivileged(assignment.roleKey),
-      });
-      return created;
+    if (await needsSecondPerson(this.prisma, assignment.roleKey, assignment, [actor.userId])) {
+      return {
+        pendingApproval: await this.requestApproval(
+          actor,
+          'CREATE_ACCOUNT',
+          assignment,
+          input,
+          meta,
+        ),
+      };
+    }
+    const temporaryPassword = this.passwords.temporary();
+    const user = await this.insertAccount(actor, input, assignment, temporaryPassword, meta, {
+      metadata: soleApprover(assignment.roleKey),
     });
     await this.credentials.issueLink(user, 'EMAIL_VERIFICATION');
     return { user: this.summarise(actor, user), temporaryPassword };
+  }
+
+  /**
+   * Carries out a request a second person approved. Everything is checked again as of now, against
+   * the approver's own authority. A new account gets no password anyone has seen: its holder sets
+   * one from the link sent to them.
+   */
+  async applyApproved(
+    actor: Principal,
+    request: RoleApproval,
+    claim: Claim,
+    meta: RequestMeta,
+  ): Promise<void> {
+    const role = request.roleKey as Role;
+    const assignment = await this.resolveAssignment(actor, {
+      role,
+      organizationId: request.organizationId,
+      facilityId: request.facilityId,
+      branchId: request.branchId,
+    });
+    const audit = { requestedBy: request.requestedById, approvalId: request.id };
+
+    if (request.kind === 'CREATE_ACCOUNT') {
+      if (await this.prisma.user.findUnique({ where: { email: request.email } })) {
+        throw emailInUse();
+      }
+      const user = await this.insertAccount(
+        actor,
+        request,
+        assignment,
+        this.passwords.temporary(),
+        meta,
+        { claim, metadata: audit },
+      );
+      await this.credentials.issueLink(user, 'EMAIL_VERIFICATION');
+      await this.credentials.issueLink(user, 'PASSWORD_RESET');
+      return;
+    }
+
+    const user = await this.findManageable(actor, request.userId!);
+    if (user.version !== request.userVersion) {
+      throw new ConflictException({
+        code: 'REQUEST_OUT_OF_DATE',
+        message: 'The account changed after this was asked for. Reject it and ask again.',
+      });
+    }
+    const change = { expectedVersion: user.version, claim, metadata: audit };
+    if (request.kind === 'ADD_ROLE') {
+      this.assertCompatible(user.assignments, assignment);
+      await this.grant(actor, user, assignment, meta, change);
+    } else {
+      await this.replacePrimary(actor, user, assignment, meta, change);
+    }
   }
 
   async update(
@@ -222,18 +275,17 @@ export class UsersService {
     const user = await this.findManageable(actor, id);
     const assignment = await this.resolveAssignment(actor, input);
     const primary = user.assignments.find((item) => item.isPrimary) ?? user.assignments[0]!;
-    this.assertCompatible(
-      user.assignments.filter((item) => item.id !== primary.id),
-      assignment,
-    );
-    return this.change(actor, id, meta, {
-      action: 'account.role_assigned',
-      data: { version: { increment: 1 } },
+    const unchanged =
+      primary.roleKey === assignment.roleKey &&
+      (['organizationId', 'facilityId', 'branchId'] as const).every(
+        (key) => primary[key] === assignment[key],
+      );
+    if (!unchanged && (await this.waits(actor, user, assignment))) {
+      return this.ask(actor, 'REPLACE_ROLE', user, assignment, input.version, meta);
+    }
+    return this.replacePrimary(actor, user, assignment, meta, {
       expectedVersion: input.version,
-      revoke: 'account_changed',
-      also: (tx) => tx.userRole.update({ where: { id: primary.id }, data: assignment }),
-      metadata: { role: assignment.roleKey, previousRole: primary.roleKey },
-      critical: isPrivileged(assignment.roleKey) || isPrivileged(primary.roleKey),
+      metadata: unchanged ? {} : soleApprover(assignment.roleKey),
     });
   }
 
@@ -247,13 +299,188 @@ export class UsersService {
     const user = await this.findManageable(actor, id);
     const assignment = await this.resolveAssignment(actor, input);
     this.assertCompatible(user.assignments, assignment);
-    return this.change(actor, id, meta, {
+    if (await this.waits(actor, user, assignment)) {
+      return this.ask(actor, 'ADD_ROLE', user, assignment, input.version, meta);
+    }
+    return this.grant(actor, user, assignment, meta, {
+      expectedVersion: input.version,
+      metadata: soleApprover(assignment.roleKey),
+    });
+  }
+
+  private grant(
+    actor: Principal,
+    user: SelectedUser,
+    assignment: ResolvedAssignment,
+    meta: RequestMeta,
+    options: { expectedVersion: number; claim?: Claim; metadata: Record<string, string> },
+  ): Promise<UserSummary> {
+    return this.change(actor, user.id, meta, {
       action: 'account.role_granted',
       data: { version: { increment: 1 } },
-      expectedVersion: input.version,
-      also: (tx) => tx.userRole.create({ data: { ...assignment, userId: id } }),
-      metadata: { role: assignment.roleKey },
+      expectedVersion: options.expectedVersion,
+      before: options.claim,
+      also: async (tx) => {
+        await assertRoleKeepsDutiesApart(
+          tx,
+          assignment.organizationId,
+          user.id,
+          assignment.roleKey,
+        );
+        await tx.userRole.create({ data: { ...assignment, userId: user.id } });
+      },
+      metadata: { role: assignment.roleKey, ...options.metadata },
       critical: isPrivileged(assignment.roleKey),
+    });
+  }
+
+  private replacePrimary(
+    actor: Principal,
+    user: SelectedUser,
+    assignment: ResolvedAssignment,
+    meta: RequestMeta,
+    options: { expectedVersion: number; claim?: Claim; metadata: Record<string, string> },
+  ): Promise<UserSummary> {
+    const primary = user.assignments.find((item) => item.isPrimary) ?? user.assignments[0]!;
+    this.assertCompatible(
+      user.assignments.filter((item) => item.id !== primary.id),
+      assignment,
+    );
+    return this.change(actor, user.id, meta, {
+      action: 'account.role_assigned',
+      data: { version: { increment: 1 } },
+      expectedVersion: options.expectedVersion,
+      revoke: 'account_changed',
+      before: options.claim,
+      also: async (tx) => {
+        await assertRoleKeepsDutiesApart(
+          tx,
+          assignment.organizationId,
+          user.id,
+          assignment.roleKey,
+        );
+        await tx.userRole.update({ where: { id: primary.id }, data: assignment });
+      },
+      metadata: { role: assignment.roleKey, previousRole: primary.roleKey, ...options.metadata },
+      critical: isPrivileged(assignment.roleKey) || isPrivileged(primary.roleKey),
+    });
+  }
+
+  /** Whether this grant has to wait, after refusing one that could never be carried out. */
+  private async waits(
+    actor: Principal,
+    user: SelectedUser,
+    assignment: ResolvedAssignment,
+  ): Promise<boolean> {
+    await assertRoleKeepsDutiesApart(
+      this.prisma,
+      assignment.organizationId,
+      user.id,
+      assignment.roleKey,
+    );
+    return needsSecondPerson(this.prisma, assignment.roleKey, assignment, [actor.userId, user.id]);
+  }
+
+  private async ask(
+    actor: Principal,
+    kind: RoleApprovalKind,
+    user: SelectedUser,
+    assignment: ResolvedAssignment,
+    version: number,
+    meta: RequestMeta,
+  ): Promise<UserSummary> {
+    if (user.version !== version) throw new ConflictException(versionConflict());
+    const pendingApproval = await this.requestApproval(actor, kind, assignment, user, meta, user);
+    return { ...this.summarise(actor, user), pendingApproval };
+  }
+
+  private async requestApproval(
+    actor: Principal,
+    kind: RoleApprovalKind,
+    assignment: ResolvedAssignment,
+    person: Person,
+    meta: RequestMeta,
+    target?: SelectedUser,
+  ): Promise<RoleApprovalSummary> {
+    const row = await this.prisma.$transaction(async (tx) => {
+      const open = await tx.roleApproval.findFirst({
+        where: {
+          status: 'PENDING',
+          roleKey: assignment.roleKey,
+          email: { equals: person.email, mode: 'insensitive' },
+        },
+        select: { id: true },
+      });
+      if (open) {
+        throw new ConflictException({
+          code: 'APPROVAL_PENDING',
+          message: 'That role is already waiting for approval for this person.',
+        });
+      }
+      const created = await tx.roleApproval.create({
+        data: {
+          ...assignment,
+          kind,
+          userId: target?.id,
+          userVersion: target?.version,
+          email: person.email,
+          firstName: person.firstName,
+          lastName: person.lastName,
+          phone: person.phone,
+          requestedById: actor.userId,
+        },
+      });
+      await this.audit.record(
+        {
+          category: 'SECURITY',
+          action: 'account.role_approval_requested',
+          resourceType: 'role_approval',
+          resourceId: created.id,
+          ...this.audit.actor(actor),
+          organizationId: assignment.organizationId,
+          facilityId: assignment.facilityId,
+          severity: 'WARNING',
+          metadata: { role: assignment.roleKey, kind },
+        },
+        meta,
+        tx,
+      );
+      return created;
+    });
+    return (await summariseApprovals(this.prisma, actor, [row]))[0]!;
+  }
+
+  private async insertAccount(
+    actor: Principal,
+    person: Person,
+    assignment: ResolvedAssignment,
+    password: string,
+    meta: RequestMeta,
+    options: { claim?: Claim; metadata: Record<string, string> },
+  ): Promise<SelectedUser> {
+    const passwordHash = await this.passwords.hash(password);
+    return this.prisma.$transaction(async (tx) => {
+      await options.claim?.(tx);
+      if (assignment.organizationId) {
+        await this.limits.assertCanAdd(tx, assignment.organizationId, 'users');
+      }
+      const created = await tx.user.create({
+        data: {
+          email: person.email,
+          firstName: person.firstName,
+          lastName: person.lastName,
+          phone: person.phone,
+          passwordHash,
+          mustChangePassword: true,
+          assignments: { create: { ...assignment, isPrimary: true } },
+        },
+        select: userSelect,
+      });
+      await this.record(actor, 'account.created', created, meta, tx, {
+        metadata: { role: assignment.roleKey, ...options.metadata },
+        critical: isPrivileged(assignment.roleKey),
+      });
+      return created;
     });
   }
 
@@ -431,13 +658,19 @@ export class UsersService {
       throw invalidAssignment('This role must be assigned to a branch.');
     }
 
+    // No new role inside anything that has been archived.
+    const open = { archivedAt: null, organization: { archivedAt: null } };
     const found = branchId
       ? await this.prisma.branch.findFirst({
-          where: { id: branchId, facilityId: facilityId!, organizationId },
+          where: { id: branchId, facilityId: facilityId!, organizationId, facility: open },
         })
       : facilityId
-        ? await this.prisma.facility.findFirst({ where: { id: facilityId, organizationId } })
-        : await this.prisma.organization.findUnique({ where: { id: organizationId } });
+        ? await this.prisma.facility.findFirst({
+            where: { id: facilityId, organizationId, ...open },
+          })
+        : await this.prisma.organization.findFirst({
+            where: { id: organizationId, archivedAt: null },
+          });
     if (!found) throw invalidAssignment();
     return { roleKey: role, organizationId, facilityId, branchId };
   }

@@ -140,7 +140,8 @@ function Round({ view }: { view: RoundView }) {
   const queryClient = useQueryClient();
   const [recording, setRecording] = useState<{ key: string } | null>(null);
   const [slot, setSlot] = useState<RoundItem | null>(null);
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['daily-reports', 'rounds'] });
+  // What was recorded shows in every view of the day: rounds, summary, timeline and charts.
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['daily-reports'] });
   const { progress } = view;
   const definition = recording ? roundActivity(recording.key) : undefined;
 
@@ -169,7 +170,12 @@ function Round({ view }: { view: RoundView }) {
             <ActivityCard
               key={item.key}
               item={item}
-              may={view.may.write && (!item.clinical || view.may.clinical)}
+              may={
+                view.may.write &&
+                (!item.clinical || view.may.clinical) &&
+                // A care plan activity is recorded on its own calendar day, while that day lasts.
+                (item.kind !== 'CARE_PLAN' || item.date === view.today)
+              }
               onRecord={() => setRecording({ key: item.key })}
               onPlan={() => setSlot(item)}
             />
@@ -229,6 +235,7 @@ function Round({ view }: { view: RoundView }) {
           name={view.resident.name}
           round={view.round}
           date={view.date}
+          timezone={view.timezone}
           activity={definition}
           item={view.items.find((item) => item.key === recording.key) ?? null}
           onClose={() => setRecording(null)}
@@ -242,13 +249,13 @@ function Round({ view }: { view: RoundView }) {
         <RecordSlotDialog
           residentId={view.residentId}
           name={view.resident.name}
-          date={view.date}
+          date={slot.date ?? view.date}
           slot={
             {
               activityId: slot.activityId,
               dueTime: slot.time,
               title: slot.title,
-              category: 'OTHER',
+              category: slot.category ?? 'OTHER',
             } as Parameters<typeof RecordSlotDialog>[0]['slot']
           }
           onClose={() => {

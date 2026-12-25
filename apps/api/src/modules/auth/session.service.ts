@@ -5,6 +5,7 @@ import { randomToken, sha256 } from '../../common/security/crypto.js';
 import type { Principal, RequestMeta, TenantScope } from '../../common/security/principal.js';
 import { ENV, type Env } from '../../config/env.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { applyOverrides } from '../access-control/effective.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuditService } from '../audit-logs/audit.service.js';
 import { assignmentOrder, pickAssignment, usable } from '../users/assignment.js';
@@ -134,9 +135,7 @@ export class SessionService {
       sessionId,
       assignmentId: assignment.id,
       role,
-      permissions: new Set(
-        assignment.role.permissions.map((grant) => grant.permissionKey as Permission),
-      ),
+      permissions: await this.permissionsOf(userId, assignment),
       scope: await this.narrowedScope(assignment, session),
       mustChangePassword: user.mustChangePassword,
       idleExpiresAt,
@@ -160,9 +159,7 @@ export class SessionService {
       sessionId: '',
       assignmentId,
       role: assignment.roleKey,
-      permissions: new Set(
-        assignment.role.permissions.map((grant) => grant.permissionKey as Permission),
-      ),
+      permissions: await this.permissionsOf(userId, assignment),
       scope: {
         organizationId: assignment.organizationId,
         facilityId: assignment.facilityId,
@@ -171,6 +168,36 @@ export class SessionService {
       mustChangePassword: user.mustChangePassword,
       idleExpiresAt: new Date(),
     };
+  }
+
+  /**
+   * The role's grants, adjusted by what the organization's administrators have widened or
+   * narrowed for that role and for this person. Platform roles belong to no organization, so
+   * nothing adjusts them.
+   */
+  private async permissionsOf(
+    userId: string,
+    assignment: {
+      roleKey: string;
+      organizationId: string | null;
+      role: { permissions: { permissionKey: string }[] };
+    },
+  ): Promise<Set<Permission>> {
+    const base = new Set(
+      assignment.role.permissions.map((grant) => grant.permissionKey as Permission),
+    );
+    if (!assignment.organizationId) return base;
+    const overrides = await this.prisma.accessOverride.findMany({
+      where: {
+        organizationId: assignment.organizationId,
+        OR: [
+          { subject: 'ROLE', roleKey: assignment.roleKey },
+          { subject: 'USER', userId },
+        ],
+      },
+      select: { subject: true, effect: true, permissionKey: true },
+    });
+    return overrides.length ? applyOverrides(base, overrides) : base;
   }
 
   /**

@@ -8,6 +8,7 @@ import type {
   DailyHydration,
   DailyProgress,
   DailySourceItem,
+  ReportRoundRecord,
 } from '@carenest/types';
 import {
   categoryInfo,
@@ -120,11 +121,15 @@ export function progressOf(checks: DailyCheckView[]): DailyProgress {
   };
 }
 
-/** Fluid from report entries, care records and meals. Progress only against an own target. */
+/**
+ * Fluid from report entries, care records, meals and care rounds. Progress only against an own
+ * target.
+ */
 export function hydrationOf(
   entries: DailyEntryView[],
   sources: DailySourceItem[],
   targetMl: number | null,
+  rounds: Pick<ReportRoundRecord, 'time' | 'fluidMl'>[] = [],
 ): DailyHydration {
   const byShift: Record<string, number> = Object.fromEntries(DAILY_SHIFTS.map((s) => [s, 0]));
   let totalMl = 0;
@@ -138,6 +143,7 @@ export function hydrationOf(
     }
   }
   for (const item of sources) if (item.fluidMl) add(item.shift, item.fluidMl);
+  for (const record of rounds) if (record.fluidMl) add(shiftOf(record.time), record.fluidMl);
   return {
     totalMl,
     targetMl,
@@ -195,6 +201,7 @@ export function alertsOf(entries: DailyEntryView[], sources: DailySourceItem[]):
 export function contributorsOf(
   entries: DailyEntryView[],
   sources: DailySourceItem[],
+  rounds: ReportRoundRecord[] = [],
 ): DailyContent['contributors'] {
   const people = new Map<string, { name: string; role: string; count: number }>();
   const add = (id: string, name: string, role: string) => {
@@ -207,6 +214,10 @@ export function contributorsOf(
   for (const item of sources) {
     if (item.byId && item.evidence) add(item.byId, item.by ?? 'Unknown', '');
   }
+  // Clinical care is named only to those who may read it, so it is not counted here.
+  for (const record of rounds) {
+    if (!record.clinical) add(record.byId, record.by, record.role);
+  }
   return [...people.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
@@ -215,14 +226,17 @@ export function summarise(
   content: Pick<DailyContent, 'resident' | 'careTeam' | 'entries' | 'sources' | 'checks'> & {
     targetMl: number | null;
     standingAlerts?: DailyAlert[];
+    rounds?: ReportRoundRecord[];
+    /** False where an earlier revision was totalled without the care rounds. */
+    countRoundFluid?: boolean;
   },
 ): DailyContent {
-  const { targetMl, standingAlerts = [], ...rest } = content;
+  const { targetMl, standingAlerts = [], rounds = [], countRoundFluid = true, ...rest } = content;
   return {
     ...rest,
     progress: progressOf(rest.checks),
-    hydration: hydrationOf(rest.entries, rest.sources, targetMl),
-    contributors: contributorsOf(rest.entries, rest.sources),
+    hydration: hydrationOf(rest.entries, rest.sources, targetMl, countRoundFluid ? rounds : []),
+    contributors: contributorsOf(rest.entries, rest.sources, rounds),
     alerts: [...standingAlerts, ...alertsOf(rest.entries, rest.sources)],
   };
 }

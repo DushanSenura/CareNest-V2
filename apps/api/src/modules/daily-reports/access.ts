@@ -86,7 +86,9 @@ export function filterContent(actor: Principal, content: DailyContent): DailyCon
       people.size === everyone.size
         ? content.contributors
         : content.contributors.filter((person) =>
-            [...entries, ...sources].some((item) => item.by === person.name),
+            [...entries, ...sources, ...(content.rounds ?? []).filter((r) => !r.clinical)].some(
+              (item) => item.by === person.name,
+            ),
           ),
     alerts: content.alerts.filter((alert) => open(alert.category)),
     // Clinical care recorded in a round follows the permission to read clinical detail.

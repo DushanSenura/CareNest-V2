@@ -338,7 +338,8 @@ async function sourcesOf(db: Prisma.TransactionClient, day: ReportDay) {
     });
   }
   items.sort((a, b) => (a.time ?? '').localeCompare(b.time ?? '') || a.id.localeCompare(b.id));
-  return { items, care };
+  const periods = new Map(meals.map((row) => [row.id, row.period as string]));
+  return { items, care, periods };
 }
 
 async function plannedOf(
@@ -483,7 +484,7 @@ export async function buildContent(
   at: Date,
   final: boolean,
 ): Promise<DailyContent> {
-  const { items, care } = await sourcesOf(db, day);
+  const { items, care, periods } = await sourcesOf(db, day);
   const entries = await entriesOf(db, day);
   const marks = await db.dailyCheckMark.findMany({
     where: { reportId: day.id },
@@ -513,20 +514,27 @@ export async function buildContent(
       ]
     : [];
   const morning = await loadMorning(db, day, entries, at, final);
+  const rounds = await loadRoundRecords(db, day);
+  // Fluid a carer recorded with a meal stands for what the kitchen noted for the same meal.
+  const covered = new Set(rounds.filter((row) => row.fluidMl).map((row) => row.activity));
+  const counted = items.map((item) =>
+    item.kind === 'MEAL' && covered.has(periods.get(item.id)!) ? { ...item, fluidMl: null } : item,
+  );
   return {
     ...summarise({
       ...(await residentOf(db, day)),
       entries,
-      sources: items,
+      sources: counted,
       checks,
       targetMl: diet?.fluidTargetMl ?? null,
       standingAlerts,
+      rounds,
     }),
     morning: {
       window: morning.window,
       items: morning.items,
       progress: morningProgress(morning.items),
     },
-    rounds: await loadRoundRecords(db, day),
+    rounds,
   };
 }

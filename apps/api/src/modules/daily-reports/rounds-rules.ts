@@ -51,6 +51,9 @@ export interface RoundCarePlanItem {
   activityId: string;
   title: string;
   time: string;
+  /** The calendar day the activity belongs to. */
+  date?: string;
+  category?: string;
   instruction: string | null;
   outcome: 'DONE' | 'PARTLY_DONE' | 'REFUSED' | 'NOT_DONE' | null;
   by: string | null;
@@ -219,6 +222,8 @@ export function roundItems(round: string, input: RoundInput): RoundItem[] {
       key: `plan:${slot.activityId}:${slot.time}`,
       kind: 'CARE_PLAN',
       title: slot.title,
+      date: slot.date,
+      category: slot.category,
       icon: 'clipboard',
       time: slot.time,
       required: true,

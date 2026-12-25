@@ -2,7 +2,7 @@
 
 import type { LeaveEntry, MyWork, PayslipSummary, PerformanceReviewEntry } from '@carenest/types';
 import { Alert, Badge, Button, EmptyState } from '@carenest/ui';
-import { acknowledgeReviewSchema, LEAVE_TYPES, requestLeaveSchema } from '@carenest/validation';
+import { acknowledgeReviewSchema, requestLeaveSchema } from '@carenest/validation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import Link from 'next/link';
@@ -14,9 +14,10 @@ import { useUser } from '@/features/auth/session';
 import { State } from '@/features/clinical/shared';
 import { credentialText } from '@/features/hr/credentials';
 import { dayCount } from '@/features/hr/shared';
+import { leaveChoices, useLeaveTypes } from '@/features/hr/leave-types';
 import { useSave } from '@/features/organizations/shared';
 import { Loaded, PageTitle, Panel } from '@/features/platform/section';
-import { choices, formatDay, today } from '@/features/residents/shared';
+import { formatDay, today } from '@/features/residents/shared';
 import { errorMessage, getData } from '@/lib/api';
 import { formatDateTime, humanise } from '@/lib/format';
 
@@ -35,6 +36,7 @@ function Content({ work }: { work: MyWork }) {
       ),
     onError: (error) => toast.error(errorMessage(error)),
   });
+  const leaveTypes = useLeaveTypes();
   const cancel = useMutation({
     mutationFn: (leave: LeaveEntry) =>
       save(
@@ -43,6 +45,14 @@ function Content({ work }: { work: MyWork }) {
         { version: leave.version },
         'Leave cancelled.',
       ),
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+  const attach = useMutation({
+    mutationFn: ({ id, file }: { id: string; file: File }) => {
+      const body = new FormData();
+      body.append('file', file);
+      return save('POST', `/me/leave/${id}/document`, body, 'Document attached.');
+    },
     onError: (error) => toast.error(errorMessage(error)),
   });
   const payslips = useQuery({
@@ -129,6 +139,32 @@ function Content({ work }: { work: MyWork }) {
                     </p>
                     {leave.decision?.note && (
                       <p className="text-muted-foreground">{leave.decision.note}</p>
+                    )}
+                    {leave.documentId && (
+                      <a
+                        className="inline-flex min-h-11 items-center font-medium text-primary underline"
+                        href={`/api/v1/me/leave/${leave.id}/document`}
+                        aria-label={`Supporting document for leave from ${formatDay(leave.startsOn)}`}
+                        download
+                      >
+                        Supporting document
+                      </a>
+                    )}
+                    {leave.status === 'PENDING' && can('leave.request') && (
+                      <label className="grid gap-1">
+                        {leave.documentId ? 'Replace document' : 'Add a supporting document'}
+                        <input
+                          type="file"
+                          accept=".pdf,.png,.jpg,.jpeg"
+                          className="min-h-11"
+                          disabled={attach.isPending}
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            if (file) attach.mutate({ id: leave.id, file });
+                            event.target.value = '';
+                          }}
+                        />
+                      </label>
                     )}
                   </div>
                   <span className="flex items-center gap-2">
@@ -235,7 +271,12 @@ function Content({ work }: { work: MyWork }) {
           submitLabel="Send request"
           schema={requestLeaveSchema}
           fields={[
-            { name: 'type', label: 'Type of leave', type: 'select', options: choices(LEAVE_TYPES) },
+            {
+              name: 'type',
+              label: 'Type of leave',
+              type: 'select',
+              options: leaveChoices(leaveTypes.data),
+            },
             { name: 'startsOn', label: 'First day', type: 'date' },
             { name: 'endsOn', label: 'Last day', type: 'date' },
             {

@@ -18,6 +18,8 @@ export const NOTIFICATION_CATEGORIES = [
   'VISIT',
   'REQUEST',
   'REPORT',
+  'STAFF',
+  'SUPPORT',
 ] as const;
 
 export const startConversationSchema = z

@@ -1,7 +1,12 @@
 import type { Permission } from './permissions.js';
 import type { Role } from './roles.js';
 
-const own = ['account.manage_own', 'notifications.read', 'announcements.read'] as const;
+const own = [
+  'account.manage_own',
+  'notifications.read',
+  'announcements.read',
+  'support.use',
+] as const;
 const staffSelf = [
   ...own,
   'messages.use',
@@ -18,6 +23,7 @@ const staffSelf = [
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   // Platform administration. No resident or clinical access by default.
   SUPER_ADMIN: [
+    'support.manage',
     'daily_reports.read',
     'daily_reports.amend_finalized',
     'daily_reports.monitor',
@@ -35,6 +41,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'branches.read',
     'branches.manage',
     'admin_accounts.manage',
+    'access_overrides.manage',
     'roles.assign',
     'announcements.manage',
     'audit_logs.read',
@@ -45,6 +52,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   ],
   // Facility management. Clinical records are read-only.
   ADMIN: [
+    'support.manage',
     'daily_reports.read',
     'daily_reports.read_clinical',
     'daily_reports.create',
@@ -101,6 +109,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'maintenance.request',
     'attendance.read',
     'payroll.read',
+    'access_overrides.manage',
     'roles.assign',
     'announcements.manage',
     'documents.read',

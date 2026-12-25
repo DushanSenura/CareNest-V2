@@ -1,6 +1,12 @@
 'use client';
 
-import type { AvailabilityEntry, Roster, ShiftEntry, ShiftSwapEntry } from '@carenest/types';
+import type {
+  AvailabilityEntry,
+  Roster,
+  ShiftEntry,
+  ShiftSwapEntry,
+  WorkloadEntry,
+} from '@carenest/types';
 import { Alert, Badge, Button, Card, EmptyState, SelectField } from '@carenest/ui';
 import {
   availabilitySchema,
@@ -523,6 +529,50 @@ function Swaps() {
   );
 }
 
+/** The first day of the month a number of months from the given one. */
+const addMonth = (day: string, count: number) => {
+  const [year, month] = day.split('-').map(Number) as [number, number];
+  return new Date(Date.UTC(year, month - 1 + count, 1)).toISOString().slice(0, 10);
+};
+
+function Workload({ from, to }: { from: string; to: string }) {
+  const workload = useQuery({
+    queryKey: ['schedule', 'workload', from, to],
+    queryFn: ({ signal }) =>
+      getData<WorkloadEntry[]>(`/schedule/workload?from=${from}&to=${to}`, signal),
+  });
+  return (
+    <Panel title="Workload">
+      <Loaded query={workload}>
+        {(items) =>
+          items.length === 0 ? (
+            <EmptyState title="Nobody has shifts or tasks in these days" />
+          ) : (
+            <div
+              className="max-h-80 overflow-y-auto"
+              tabIndex={0}
+              role="region"
+              aria-label="Workload by person"
+            >
+              <ul aria-label="Workload" className="divide-y text-sm">
+                {items.map((person) => (
+                  <li key={person.id} className="flex flex-wrap justify-between gap-2 py-1.5">
+                    <span className="font-medium">{person.name}</span>
+                    <span className="text-muted-foreground">
+                      {person.shifts} shifts · {person.hours} hours · {person.nights} overnight ·{' '}
+                      {person.openTasks} open tasks
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+        }
+      </Loaded>
+    </Panel>
+  );
+}
+
 function Shifts() {
   const { can } = useUser();
   const save = useSave();
@@ -533,7 +583,16 @@ function Shifts() {
     'new' | { kind: 'edit' | 'cancel' | 'swap'; shift: ShiftEntry } | null
   >(null);
   const close = () => setDialog(null);
-  const to = addDaysTo(from, 6);
+  const [span, setSpan] = useState<'week' | 'month'>('week');
+  const to = span === 'week' ? addDaysTo(from, 6) : addDaysTo(addMonth(from, 1), -1);
+  const days: string[] = [];
+  for (let day = from; day <= to; day = addDaysTo(day, 1)) days.push(day);
+  const move = (step: number) =>
+    setFrom(span === 'week' ? addDaysTo(from, step * 7) : addMonth(from, step));
+  const show = (value: 'week' | 'month') => {
+    setSpan(value);
+    setFrom(value === 'week' ? weekStart(today()) : `${today().slice(0, 7)}-01`);
+  };
   const manage = can('shifts.manage');
   const roster = useQuery({
     queryKey: ['schedule', 'roster', from, mine],
@@ -555,22 +614,26 @@ function Shifts() {
         <Button
           variant="secondary"
           size="icon"
-          aria-label="Previous week"
-          onClick={() => setFrom(addDaysTo(from, -7))}
+          aria-label={`Previous ${span}`}
+          onClick={() => move(-1)}
         >
           <ChevronLeft aria-hidden />
         </Button>
-        <Button variant="secondary" onClick={() => setFrom(weekStart(today()))}>
-          This week
+        <Button variant="secondary" onClick={() => show(span)}>
+          This {span}
         </Button>
-        <Button
-          variant="secondary"
-          size="icon"
-          aria-label="Next week"
-          onClick={() => setFrom(addDaysTo(from, 7))}
-        >
+        <Button variant="secondary" size="icon" aria-label={`Next ${span}`} onClick={() => move(1)}>
           <ChevronRight aria-hidden />
         </Button>
+        <SelectField
+          label="Schedule length"
+          className="sm:w-40 [&_label]:sr-only"
+          value={span}
+          onChange={(event) => show(event.target.value as 'week' | 'month')}
+        >
+          <option value="week">Week</option>
+          <option value="month">Month</option>
+        </SelectField>
         {can('shifts.read') && (
           <SelectField
             label="Whose shifts"
@@ -601,7 +664,7 @@ function Shifts() {
               </Alert>
             )}
             <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
-              {Array.from({ length: 7 }, (_, index) => addDaysTo(from, index)).map((day) => {
+              {days.map((day) => {
                 const shifts = data.shifts.filter((shift) => shift.date === day);
                 return (
                   <Card key={day} className="grid gap-2 p-3">
@@ -676,6 +739,7 @@ function Shifts() {
           </>
         )}
       </Loaded>
+      {manage && <Workload from={from} to={to} />}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Swaps />
         <Availability />

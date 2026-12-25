@@ -1,6 +1,6 @@
 # Local development services only. Ports are published on the loopback interface.
 # The explicit project name keeps these volumes separate from any earlier CareNest installation.
-name: carenest-srms
+name: carenest_v2
 
 services:
   postgres:

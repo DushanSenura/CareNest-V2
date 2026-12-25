@@ -433,6 +433,7 @@ export class OperationsService {
       status: row.status,
       version: row.version,
       facilityCount: row._count.facilities,
+      archivedAt: row.archivedAt?.toISOString() ?? null,
     };
   }
 

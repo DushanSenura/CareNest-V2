@@ -47,6 +47,7 @@ describe('permission matrix', () => {
       'linked_resident.read',
       'messages.use',
       'notifications.read',
+      'support.use',
     ]);
   });
 

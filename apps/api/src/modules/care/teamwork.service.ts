@@ -10,22 +10,52 @@ import type { CareTaskSummary, HandoverEntry, Named } from '@carenest/types';
 import type {
   CreateHandoverInput,
   CreateTaskInput,
+  EscalateTaskInput,
   HandoverQuery,
+  TaskDependencyInput,
   TaskQuery,
   TaskStatusInput,
   UpdateTaskInput,
+  VerifyTaskInput,
 } from '@carenest/validation';
 import { contains, Page, pageArgs, versionConflict } from '../../common/pagination.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { addDays } from '../accommodation/state.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { placeFilter, resolvePlace } from '../residents/access.js';
 import { fromDate, namesOf, toDate } from '../residents/records.js';
 import { CareAccess, named, residentName, rule } from './common.js';
 import { nowIn } from './schedule.js';
 
-const taskInclude = { resident: named, department: { select: { id: true, name: true } } } as const;
+const taskInclude = {
+  resident: named,
+  department: { select: { id: true, name: true } },
+  dependencies: {
+    select: {
+      dependsOn: {
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          requiresVerification: true,
+          verifiedAt: true,
+        },
+      },
+    },
+  },
+} as const;
+
+/** A task holds others back until it is finished and, where asked, checked. */
+export const holdsBack = (task: {
+  status: string;
+  requiresVerification: boolean;
+  verifiedAt: Date | null;
+}) =>
+  task.status === 'OPEN' ||
+  task.status === 'IN_PROGRESS' ||
+  (task.status === 'DONE' && task.requiresVerification && !task.verifiedAt);
 type TaskRow = Prisma.CareTaskGetPayload<{ include: typeof taskInclude }>;
 
 const invalid = (path: string, message: string) =>
@@ -36,6 +66,7 @@ export class TeamworkService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: CareAccess,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // Tasks
@@ -84,8 +115,13 @@ export class TeamworkService {
         this.taskScope(actor),
         {
           status: query.status,
+          category: query.category,
+          facilityId: query.facilityId,
           assigneeId: query.mine === 'true' ? actor.userId : undefined,
         },
+        query.awaiting === 'true'
+          ? { status: 'DONE', requiresVerification: true, verifiedAt: null }
+          : {},
         query.overdue === 'true'
           ? { dueOn: { lt: toDate(today) }, status: { in: ['OPEN', 'IN_PROGRESS'] } }
           : {},
@@ -179,7 +215,13 @@ export class TeamworkService {
     await this.prisma.$transaction(async (tx) => {
       const updated = await tx.careTask.updateMany({
         where: { id, version, status: { in: ['OPEN', 'IN_PROGRESS'] } },
-        data: { ...fields, dueOn: toDate(dueOn), version: { increment: 1 } },
+        data: {
+          ...fields,
+          dueOn: toDate(dueOn),
+          // A new date starts the wait for an escalation again.
+          ...(fromDate(row.dueOn) === dueOn ? {} : { escalatedAt: null }),
+          version: { increment: 1 },
+        },
       });
       if (updated.count !== 1) throw new ConflictException(versionConflict());
       await tx.taskEvent.create({
@@ -202,6 +244,7 @@ export class TeamworkService {
     }
     const done = input.status === 'DONE';
     await this.prisma.$transaction(async (tx) => {
+      if (input.status !== 'CANCELLED') await this.assertUnblocked(tx, id);
       const updated = await tx.careTask.updateMany({
         where: { id, version: input.version, status: { in: ['OPEN', 'IN_PROGRESS'] } },
         data: {
@@ -216,7 +259,12 @@ export class TeamworkService {
       await tx.taskEvent.create({
         data: { taskId: id, kind: 'STATUS_CHANGED', detail: input.status, userId: actor.userId },
       });
-      if (done && row.recurrence !== 'NONE') {
+      // A reopened task has already produced its successor.
+      if (
+        done &&
+        row.recurrence !== 'NONE' &&
+        !(await tx.careTask.count({ where: { previousId: row.id } }))
+      ) {
         // The next occurrence follows the due date, and is never created already late.
         const step = row.recurrence === 'DAILY' ? 1 : 7;
         const { today } = await this.today(tx, row.facilityId);
@@ -229,6 +277,8 @@ export class TeamworkService {
             branchId: row.branchId,
             residentId: row.residentId,
             title: row.title,
+            category: row.category,
+            requiresVerification: row.requiresVerification,
             description: row.description,
             priority: row.priority,
             dueOn: toDate(next),
@@ -245,6 +295,180 @@ export class TeamworkService {
         status: input.status,
       });
     });
+  }
+
+  private async assertUnblocked(tx: Prisma.TransactionClient, id: string) {
+    const rows = await tx.taskDependency.findMany({
+      where: { taskId: id },
+      select: { dependsOn: true },
+    });
+    const first = rows.map((row) => row.dependsOn).find(holdsBack);
+    if (first) throw rule('TASK_BLOCKED', `Finish "${first.title}" first.`);
+  }
+
+  /** Accepts finished work, or sends it back. Never by the person who finished it. */
+  async verify(actor: Principal, id: string, input: VerifyTaskInput, meta: RequestMeta) {
+    const row = await this.findTask(actor, id);
+    if (row.status !== 'DONE' || !row.requiresVerification || row.verifiedAt) {
+      throw rule('NOT_AWAITING', 'This task is not waiting to be checked.');
+    }
+    if (row.completedById === actor.userId) {
+      throw rule('OWN_WORK', 'Someone else must check work you completed.');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.careTask.updateMany({
+        where: { id, version: input.version, status: 'DONE', verifiedAt: null },
+        data: input.accepted
+          ? { verifiedById: actor.userId, verifiedAt: new Date(), version: { increment: 1 } }
+          : {
+              status: 'IN_PROGRESS',
+              completedById: null,
+              completedAt: null,
+              version: { increment: 1 },
+            },
+      });
+      if (updated.count !== 1) throw new ConflictException(versionConflict());
+      await tx.taskEvent.create({
+        data: {
+          taskId: id,
+          kind: input.accepted ? 'VERIFIED' : 'REOPENED',
+          detail: input.note ?? null,
+          userId: actor.userId,
+        },
+      });
+      const action = input.accepted ? 'task.verified' : 'task.reopened';
+      await this.access.record(actor, action, 'task', id, row, meta, tx);
+    });
+  }
+
+  async addDependency(
+    actor: Principal,
+    id: string,
+    { dependsOnId }: TaskDependencyInput,
+    meta: RequestMeta,
+  ) {
+    const row = await this.findTask(actor, id);
+    if (row.status !== 'OPEN' && row.status !== 'IN_PROGRESS') {
+      throw rule('TASK_CLOSED', 'This task is already closed.');
+    }
+    const other = await this.findTask(actor, dependsOnId);
+    if (other.id === row.id || other.facilityId !== row.facilityId) {
+      throw invalid('dependsOnId', 'Choose another task of this facility.');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      // One facility at a time, so two changes cannot close a circle between them.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`carenest.tasks.${row.facilityId}`}))`;
+      const seen = new Set<string>();
+      let next = [dependsOnId];
+      while (next.length) {
+        if (next.includes(id)) {
+          throw rule('TASK_CIRCLE', 'Those tasks would be waiting for each other.');
+        }
+        next.forEach((item) => seen.add(item));
+        const further = await tx.taskDependency.findMany({ where: { taskId: { in: next } } });
+        next = further.map((item) => item.dependsOnId).filter((item) => !seen.has(item));
+      }
+      await tx.taskDependency.upsert({
+        where: { taskId_dependsOnId: { taskId: id, dependsOnId } },
+        create: { taskId: id, dependsOnId },
+        update: {},
+      });
+      await this.dependencyChanged(actor, tx, row, `Waits for ${other.title}`, meta);
+    });
+  }
+
+  async removeDependency(
+    actor: Principal,
+    id: string,
+    { dependsOnId }: TaskDependencyInput,
+    meta: RequestMeta,
+  ) {
+    const row = await this.findTask(actor, id);
+    await this.prisma.$transaction(async (tx) => {
+      const removed = await tx.taskDependency.deleteMany({ where: { taskId: id, dependsOnId } });
+      if (!removed.count) throw new NotFoundException('Dependency not found.');
+      await this.dependencyChanged(actor, tx, row, 'No longer waits for a task', meta);
+    });
+  }
+
+  private async dependencyChanged(
+    actor: Principal,
+    tx: Prisma.TransactionClient,
+    row: { id: string; organizationId: string; facilityId: string },
+    detail: string,
+    meta: RequestMeta,
+  ) {
+    await tx.taskEvent.create({
+      data: {
+        taskId: row.id,
+        kind: 'DEPENDENCY_CHANGED',
+        detail: detail.slice(0, 300),
+        userId: actor.userId,
+      },
+    });
+    await this.access.record(actor, 'task.dependency_changed', 'task', row.id, row, meta, tx);
+  }
+
+  /** Raises a task with whoever set it, giving a reason. */
+  async escalate(actor: Principal, id: string, { reason }: EscalateTaskInput, meta: RequestMeta) {
+    const row = await this.findTask(actor, id);
+    if (row.status !== 'OPEN' && row.status !== 'IN_PROGRESS') {
+      throw rule('TASK_CLOSED', 'This task is already closed.');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.careTask.update({ where: { id }, data: { escalatedAt: new Date() } });
+      await tx.taskEvent.create({
+        data: { taskId: id, kind: 'ESCALATED', detail: reason, userId: actor.userId },
+      });
+      await this.access.record(actor, 'task.escalated', 'task', id, row, meta, tx);
+    });
+    await this.notifications.send({
+      userIds: [row.createdById, row.assigneeId].filter(
+        (user): user is string => !!user && user !== actor.userId,
+      ),
+      category: 'STAFF',
+      title: 'A task has been escalated to you',
+      path: `tasks/${id}`,
+    });
+  }
+
+  /**
+   * Escalates each task once, the day after it was due at its facility. Each row is claimed
+   * before anyone is told, so several API instances can run this.
+   */
+  async escalateOverdue(): Promise<number> {
+    const latest = addDays(nowIn('UTC').date, 1);
+    const rows = await this.prisma.careTask.findMany({
+      where: {
+        status: { in: ['OPEN', 'IN_PROGRESS'] },
+        escalatedAt: null,
+        dueOn: { lt: toDate(latest) },
+      },
+      orderBy: { dueOn: 'asc' },
+      take: 500,
+    });
+    const facilities = await this.prisma.facility.findMany({
+      where: { id: { in: rows.map((row) => row.facilityId) } },
+      select: { id: true, timezone: true },
+    });
+    const todayAt = new Map(facilities.map((f) => [f.id, nowIn(f.timezone).date]));
+    let count = 0;
+    for (const row of rows) {
+      if (fromDate(row.dueOn) >= todayAt.get(row.facilityId)!) continue;
+      const claimed = await this.prisma.careTask.updateMany({
+        where: { id: row.id, escalatedAt: null },
+        data: { escalatedAt: new Date() },
+      });
+      if (!claimed.count) continue;
+      count += 1;
+      await this.notifications.send({
+        userIds: [row.createdById, row.assigneeId].filter((user): user is string => !!user),
+        category: 'STAFF',
+        title: 'A task is overdue',
+        path: `tasks/${row.id}`,
+      });
+    }
+    return count;
   }
 
   // Handover
@@ -452,7 +676,9 @@ export class TeamworkService {
   private async present(actor: Principal, rows: TaskRow[]): Promise<CareTaskSummary[]> {
     const names = await namesOf(
       this.prisma,
-      rows.flatMap((row) => [row.assigneeId, row.completedById].filter((id): id is string => !!id)),
+      rows.flatMap((row) =>
+        [row.assigneeId, row.completedById, row.verifiedById].filter((id): id is string => !!id),
+      ),
     );
     const facilities = await this.prisma.facility.findMany({
       where: { id: { in: rows.map((row) => row.facilityId) } },
@@ -480,6 +706,12 @@ export class TeamworkService {
           fromDate(row.dueOn) < nowIn(facility.timezone).date,
         outcomeNote: row.outcomeNote,
         completedBy: row.completedById ? names(row.completedById) : null,
+        category: row.category,
+        requiresVerification: row.requiresVerification,
+        awaitingVerification: row.status === 'DONE' && row.requiresVerification && !row.verifiedAt,
+        verifiedBy: row.verifiedById ? names(row.verifiedById) : null,
+        escalated: !!row.escalatedAt,
+        blockedBy: row.dependencies.filter((item) => holdsBack(item.dependsOn)).length,
         version: row.version,
       };
     });

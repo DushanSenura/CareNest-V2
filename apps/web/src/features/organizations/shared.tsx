@@ -50,17 +50,20 @@ export function useSave() {
     method: 'POST' | 'PATCH' | 'PUT' | 'DELETE',
     path: string,
     body: unknown,
-    message: string,
+    /** The confirmation, or how to word it from what the server answered. */
+    message: string | ((result: unknown) => string),
     headers?: Record<string, string>,
   ) => {
     const result = await send(method, path, body, headers);
-    toast.success(message);
+    toast.success(typeof message === 'function' ? message(result) : message);
     await Promise.all(
       [
         'organizations',
         'facilities',
         'branches',
         'users',
+        'role-approvals',
+        'support-tickets',
         'search',
         'platform',
         'subscriptions/plans',
@@ -133,3 +136,9 @@ export function useSave() {
     return result;
   };
 }
+
+/** Words the confirmation of a role change that may have to wait for a second person. */
+export const roleMessage = (done: string) => (result: unknown) =>
+  (result as { pendingApproval?: unknown } | null)?.pendingApproval
+    ? 'Sent for approval. Another administrator must approve it.'
+    : done;

@@ -21,6 +21,7 @@ reporting, for twenty roles.
 | Workforce              | Staff, training, attendance, leave, payroll, shifts, tasks, calendar                    |
 | Operations and finance | Inventory, purchasing, maintenance, billing, payments, ledger                           |
 | Families and messages  | Family portal, messages, announcements, notifications, push                             |
+| Access control         | Per-role and per-person permission changes, recorded with reasons                       |
 | Oversight              | Reports with exports and schedules, security events, access reviews                     |
 | Optional               | Consultations, health device readings, AI draft review                                  |
 
@@ -138,6 +139,9 @@ run `prisma migrate reset` or `db push` on data you need. See [database](docs/da
 | `pnpm test:e2e`         | Browser, accessibility, layout and PWA tests                |
 | `pnpm docs:reference`   | Regenerates the API reference and database diagrams         |
 
+Run `pnpm build` before `pnpm test:e2e`. The browser tests build the web application themselves but
+serve the API and worker from their last build.
+
 Integration tests use a `carenest_test` database; browser tests recreate `carenest_e2e` on every
 run. For browser tests, install Chromium with `pnpm exec playwright install chromium`, or use
 installed Edge with `$env:PLAYWRIGHT_CHANNEL='msedge'`.
@@ -166,14 +170,14 @@ Container images and a single-server Compose installation with HTTPS are in
 
 ## Documentation
 
-| Subject      | Documents                                                                                                                                              |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Status       | [Acceptance](docs/acceptance.md), [features](docs/feature-matrix.md), [roadmap](docs/development-roadmap.md), [audit](docs/implementation-audit.md)    |
-| Design       | [Architecture](docs/architecture/README.md), [decisions](docs/architecture-decisions.md), [interface](docs/ui-design-system.md)                        |
-| Reference    | [API](docs/api-reference.md), [database](docs/database/README.md), [diagrams](docs/database/diagrams.md), [permissions](docs/permissions/README.md)    |
-| Using it     | [User guides](docs/user-guides.md), [workflows](docs/workflows.md), [daily reports](docs/daily-resident-reports.md), [installing the app](docs/pwa.md) |
-| Operating it | [Deployment](docs/deployment.md), [backups](docs/backup-and-recovery.md), [incidents](docs/incident-response.md), [integrations](docs/integrations.md) |
-| Trust        | [Security](docs/security/README.md), [privacy](docs/privacy.md), [AI limitations](docs/ai.md)                                                          |
+| Subject      | Documents                                                                                                                                                                                                   |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status       | [Completion tracker](docs/FINAL_COMPLETION_TRACKER.md), [acceptance](docs/acceptance.md), [features](docs/feature-matrix.md), [roadmap](docs/development-roadmap.md), [audit](docs/implementation-audit.md) |
+| Design       | [Architecture](docs/architecture/README.md), [decisions](docs/architecture-decisions.md), [interface](docs/ui-design-system.md)                                                                             |
+| Reference    | [API](docs/api-reference.md), [database](docs/database/README.md), [diagrams](docs/database/diagrams.md), [permissions](docs/permissions/README.md)                                                         |
+| Using it     | [User guides](docs/user-guides.md), [workflows](docs/workflows.md), [daily reports](docs/daily-resident-reports.md), [installing the app](docs/pwa.md)                                                      |
+| Operating it | [Deployment](docs/deployment.md), [backups](docs/backup-and-recovery.md), [incidents](docs/incident-response.md), [integrations](docs/integrations.md)                                                      |
+| Trust        | [Security](docs/security/README.md), [privacy](docs/privacy.md), [AI limitations](docs/ai.md)                                                                                                               |
 
 ## Screenshots
 

@@ -33,6 +33,7 @@ const SOURCE_LABEL: Record<CalendarEvent['source'], string> = {
   LEAVE: 'Leave',
   ACTIVITY: 'Activity',
   TRIP: 'Transport',
+  MAINTENANCE: 'Maintenance',
 };
 
 const monthOf = (day: string) => `${day.slice(0, 7)}-01`;
@@ -159,12 +160,14 @@ function Calendar() {
   const [anchor, setAnchor] = useState(today);
   const [facilityId, setFacility] = useState('');
   const [source, setSource] = useState('');
+  const [branchId, setBranch] = useState('');
   const [mine, setMine] = useState(false);
   const { from, to, step } = rangeOf(view, anchor);
   const filters = {
     from,
     to,
     ...(facilityId ? { facilityId } : {}),
+    ...(branchId ? { branchId } : {}),
     ...(source ? { source } : {}),
     mine: String(mine) as 'true' | 'false',
   };
@@ -187,6 +190,9 @@ function Calendar() {
   const days: string[] = [];
   for (let day = from; day <= to; day = addDaysTo(day, 1)) days.push(day);
   const facilities = options.data?.facilities ?? [];
+  const branches = facilities
+    .filter((facility) => !facilityId || facility.id === facilityId)
+    .flatMap((facility) => facility.branches);
   const select = (
     label: string,
     value: string,
@@ -259,9 +265,22 @@ function Calendar() {
           <ChevronRight aria-hidden />
         </Button>
         {facilities.length > 1 &&
-          select('Facility', facilityId, setFacility, [
-            { value: '', label: 'Every facility' },
-            ...facilities.map((f) => ({ value: f.id, label: f.name })),
+          select(
+            'Facility',
+            facilityId,
+            (value) => {
+              setFacility(value);
+              setBranch('');
+            },
+            [
+              { value: '', label: 'Every facility' },
+              ...facilities.map((f) => ({ value: f.id, label: f.name })),
+            ],
+          )}
+        {branches.length > 1 &&
+          select('Branch', branchId, setBranch, [
+            { value: '', label: 'Every branch' },
+            ...branches.map((b) => ({ value: b.id, label: b.name })),
           ])}
         {select('Kind of event', source, setSource, [
           { value: '', label: 'Every kind' },

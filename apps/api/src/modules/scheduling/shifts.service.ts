@@ -14,6 +14,7 @@ import type {
   ShiftEntry,
   ShiftPatternEntry,
   ShiftSwapEntry,
+  WorkloadEntry,
 } from '@carenest/types';
 import type {
   AnswerSwapInput,
@@ -33,11 +34,12 @@ import type { Principal, RequestMeta } from '../../common/security/principal.js'
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { addDays } from '../accommodation/state.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { AuditService } from '../audit-logs/audit.service.js';
 import { residentName, rule } from '../care/common.js';
 import { nowIn, weekdayOf } from '../care/schedule.js';
 import { invalid } from '../hr/common.js';
-import { residentScope, resolvePlace } from '../residents/access.js';
+import { placeFilter, residentScope, resolvePlace } from '../residents/access.js';
 import { fromDate, namesOf, toDate } from '../residents/records.js';
 import { person, ScheduleAccess } from './common.js';
 import { isOvernight, shiftSpan } from './time.js';
@@ -64,7 +66,17 @@ export class ShiftsService {
     private readonly prisma: PrismaService,
     private readonly access: ScheduleAccess,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
+
+  private tell(userIds: (string | null)[], title: string, actor: Principal) {
+    return this.notifications.send({
+      userIds: userIds.filter((id): id is string => !!id && id !== actor.userId),
+      category: 'STAFF',
+      title,
+      path: 'shifts',
+    });
+  }
 
   private log(
     actor: Principal,
@@ -151,6 +163,61 @@ export class ShiftsService {
       residents: residents.map((row) => ({ ...residentName(row), facilityId: row.facilityId })),
       patterns: await this.patterns(actor),
     };
+  }
+
+  /** Who is carrying how much between two days, for whoever plans the roster. */
+  async workload(actor: Principal, query: RosterQuery): Promise<WorkloadEntry[]> {
+    const range = { gte: toDate(query.from), lte: toDate(query.to) };
+    const shifts = await this.prisma.shift.findMany({
+      where: {
+        AND: [
+          this.scope(actor),
+          {
+            facilityId: query.facilityId,
+            status: 'SCHEDULED',
+            userId: { not: null },
+            shiftDate: range,
+          },
+        ],
+      },
+      select: { userId: true, startsAt: true, endsAt: true, startTime: true, endTime: true },
+    });
+    const tasks = await this.prisma.careTask.groupBy({
+      by: ['assigneeId'],
+      where: {
+        AND: [
+          placeFilter(actor),
+          {
+            facilityId: query.facilityId,
+            assigneeId: { not: null },
+            status: { in: ['OPEN', 'IN_PROGRESS'] },
+            dueOn: range,
+          },
+        ],
+      },
+      _count: true,
+    });
+    const users = [
+      ...new Set([...shifts.map((row) => row.userId!), ...tasks.map((row) => row.assigneeId!)]),
+    ];
+    const names = await namesOf(this.prisma, users);
+    return users
+      .map((id) => {
+        const own = shifts.filter((row) => row.userId === id);
+        const minutes = own.reduce(
+          (sum, row) => sum + (row.endsAt.getTime() - row.startsAt.getTime()) / 60_000,
+          0,
+        );
+        return {
+          id,
+          name: names(id),
+          shifts: own.length,
+          hours: Math.round((minutes / 60) * 100) / 100,
+          nights: own.filter((row) => isOvernight(row.startTime, row.endTime)).length,
+          openTasks: tasks.find((row) => row.assigneeId === id)?._count ?? 0,
+        };
+      })
+      .sort((a, b) => b.hours - a.hours || a.name.localeCompare(b.name));
   }
 
   // Patterns
@@ -372,7 +439,8 @@ export class ShiftsService {
     input: CreateShiftsInput,
     meta: RequestMeta,
   ): Promise<ShiftBatchResult> {
-    return this.prisma.$transaction(
+    const rostered = new Set<string>();
+    const batch = await this.prisma.$transaction(
       async (tx) => {
         const place = await resolvePlace(tx, actor, input.facilityId, input.branchId);
         const { timezone } = await tx.facility.findUniqueOrThrow({
@@ -425,6 +493,7 @@ export class ShiftsService {
               },
             });
             result.created += 1;
+            if (userId) rostered.add(userId);
           }
         }
         if (result.created) {
@@ -442,6 +511,8 @@ export class ShiftsService {
       },
       { timeout: 30_000 },
     );
+    await this.tell([...rostered], 'You have been added to the roster', actor);
+    return batch;
   }
 
   async update(actor: Principal, id: string, input: UpdateShiftInput, meta: RequestMeta) {
@@ -472,6 +543,7 @@ export class ShiftsService {
       await this.cancelSwaps(tx, id, actor);
       await this.log(actor, 'shift.changed', 'shift', id, row, meta, tx);
     });
+    await this.tell([row.userId, input.userId ?? null], 'Your shifts have changed', actor);
     return { id };
   }
 
@@ -482,6 +554,7 @@ export class ShiftsService {
       await this.cancelSwaps(tx, id, actor);
       await this.log(actor, 'shift.cancelled', 'shift', id, row, meta, tx);
     });
+    await this.tell([row.userId], 'One of your shifts was cancelled', actor);
     return { id };
   }
 
@@ -636,7 +709,7 @@ export class ShiftsService {
     if (shift.startsAt <= new Date()) {
       throw rule('SHIFT_PAST', 'This shift has already started.');
     }
-    return this.prisma.$transaction(async (tx) => {
+    const requested = await this.prisma.$transaction(async (tx) => {
       if (
         input.toUserId === actor.userId ||
         !(await this.access.areStaff(tx, shift.organizationId, shift.facilityId, [input.toUserId]))
@@ -665,6 +738,8 @@ export class ShiftsService {
       await this.log(actor, 'shift_swap.requested', 'shift_swap', row.id, shift, meta, tx);
       return { id: row.id };
     });
+    await this.tell([input.toUserId], 'A colleague asked you to take a shift', actor);
+    return requested;
   }
 
   async answerSwap(actor: Principal, id: string, { accept }: AnswerSwapInput, meta: RequestMeta) {
@@ -689,6 +764,11 @@ export class ShiftsService {
         tx,
       );
     });
+    await this.tell(
+      [row.requestedById],
+      accept ? 'Your shift swap was accepted and awaits approval' : 'Your shift swap was declined',
+      actor,
+    );
     return { id };
   }
 
@@ -739,6 +819,11 @@ export class ShiftsService {
         tx,
       );
     });
+    await this.tell(
+      [row.requestedById, row.toUserId],
+      input.approve ? 'A shift swap was approved' : 'A shift swap was refused',
+      actor,
+    );
     return { id };
   }
 

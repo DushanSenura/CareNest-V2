@@ -180,6 +180,14 @@ export interface CareTaskSummary {
   overdue: boolean;
   outcomeNote: string | null;
   completedBy: string | null;
+  category: string;
+  requiresVerification: boolean;
+  /** Finished, and waiting for someone else to check it. */
+  awaitingVerification: boolean;
+  verifiedBy: string | null;
+  escalated: boolean;
+  /** Tasks that have to be finished first and are not. */
+  blockedBy: number;
   version: number;
 }
 

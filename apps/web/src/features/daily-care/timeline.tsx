@@ -110,7 +110,7 @@ function Timeline({ id }: { id: string }) {
           (event) =>
             (!source || event.source === source) &&
             (!category || event.group === category) &&
-            (!staff || event.by === data.staff.find((person) => person.id === staff)?.name) &&
+            (!staff || event.byId === staff) &&
             (!attention || !!event.alert || !!event.status) &&
             (!term ||
               `${event.title} ${event.detail ?? ''} ${event.note ?? ''}`

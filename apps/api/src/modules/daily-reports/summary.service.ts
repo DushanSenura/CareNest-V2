@@ -14,11 +14,12 @@ import type { Principal, RequestMeta } from '../../common/security/principal.js'
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { todayIn } from '../accommodation/state.js';
 import { toDate } from '../residents/records.js';
-import { localParts } from '../scheduling/time.js';
+import { localParts, zonedInstant } from '../scheduling/time.js';
 import { contributesAs, DailyAccess, filterContent } from './access.js';
 import { buildContent } from './content.js';
 import { databaseNow } from './reports.service.js';
 import { DailyRoundsService } from './rounds.service.js';
+import { deadlineOf } from './rules.js';
 
 const NO_REPORT = '00000000-0000-0000-0000-000000000000';
 const MEALS = ['LUNCH', 'AFTERNOON_SNACK', 'DINNER'];
@@ -68,7 +69,7 @@ export class DailySummaryService {
         this.prisma,
         { id: report?.id ?? NO_REPORT, residentId, date, timezone },
         now,
-        false,
+        now >= deadlineOf(date, timezone),
       ),
     );
     const day = await this.rounds.day(actor, residentId, date, meta);
@@ -162,7 +163,15 @@ export class DailySummaryService {
 
     // What each shift told the next, from the report and from the rounds.
     const notes = await this.prisma.careRoundRecord.findMany({
-      where: { residentId, roundDate: toDate(date), activityKey: { startsWith: 'HANDOVER' } },
+      // By the day it was written, so last night's note after midnight is part of this day.
+      where: {
+        residentId,
+        observedAt: {
+          gte: zonedInstant(date, '00:00', timezone),
+          lt: deadlineOf(date, timezone),
+        },
+        activityKey: { startsWith: 'HANDOVER' },
+      },
       orderBy: { observedAt: 'asc' },
     });
     const handover: SummaryHandover[] = [

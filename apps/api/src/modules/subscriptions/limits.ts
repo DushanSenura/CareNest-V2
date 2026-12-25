@@ -16,7 +16,8 @@ export function expiryOf(endsOn: Date | null, now = new Date()): Expiry {
 
 export async function countUsage(tx: Prisma.TransactionClient, organizationId: string) {
   // One after the other: a transaction has a single connection.
-  const facilities = await tx.facility.count({ where: { organizationId } });
+  // An archived facility gives its place back.
+  const facilities = await tx.facility.count({ where: { organizationId, archivedAt: null } });
   const users = await tx.user.count({
     where: { status: 'ACTIVE', assignments: { some: { organizationId, testing: false } } },
   });

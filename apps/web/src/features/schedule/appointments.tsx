@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { z } from 'zod';
 import { EntityDialog, type FieldConfig } from '@/components/forms/entity-dialog';
 import { ResourceList } from '@/components/tables/resource-list';
+import { AvailabilityCheck } from '@/features/schedule/booking-availability';
 import { useUser } from '@/features/auth/session';
 import { type ResidentRef, State } from '@/features/clinical/shared';
 import { useSave } from '@/features/organizations/shared';
@@ -294,6 +295,7 @@ export function AppointmentsList({
           </div>
         )}
       />
+      {books && !resident && <AvailabilityCheck />}
       {booking && <AppointmentDialog residentId={resident?.id} onClose={() => setBooking(false)} />}
     </>
   );

@@ -12,15 +12,19 @@ import type {
   PurchaseOrderDetail,
   PurchaseOrderEntry,
   PurchaseRequestEntry,
+  QuotationEntry,
   SupplierEntry,
 } from '@carenest/types';
 import type {
+  ChooseQuotationInput,
   CreatePurchaseOrderInput,
   CreatePurchaseRequestInput,
   CreateSupplierInput,
   DecideRequestInput,
   GoodsReceiptInput,
   PurchaseQuery,
+  QuotationInput,
+  SupplierReturnInput,
   UpdatePurchaseOrderInput,
   UpdateSupplierInput,
 } from '@carenest/validation';
@@ -444,8 +448,10 @@ export class ProcurementService {
       this.prisma,
       row.receipts.map((receipt) => receipt.receivedById),
     );
+    const sent = await this.returnsOf(row.id);
     return {
       ...entry!,
+      ...sent,
       note: row.note,
       closeReason: row.closeReason,
       request: row.request,
@@ -751,6 +757,254 @@ export class ProcurementService {
         tx,
       );
       return { id: receipt.id, reference: receipt.reference };
+    });
+  }
+
+  // Quotations
+
+  private async quotable(tx: Prisma.TransactionClient, actor: Principal, requestId: string) {
+    const places = await ownFacilities(tx, actor);
+    const found = await tx.purchaseRequest.findFirst({
+      where: { id: requestId, facilityId: { in: places.map((place) => place.id) } },
+    });
+    if (!found) throw new NotFoundException('Purchase request not found.');
+    return { request: found, today: places.find((place) => place.id === found.facilityId)!.today };
+  }
+
+  async quotations(actor: Principal, requestId: string): Promise<QuotationEntry[]> {
+    await this.quotable(this.prisma, actor, requestId);
+    const rows = await this.prisma.purchaseQuotation.findMany({
+      where: { requestId },
+      include: { supplier: { select: { id: true, name: true } } },
+      orderBy: [{ currency: 'asc' }, { amount: 'asc' }, { createdAt: 'asc' }],
+    });
+    const names = await namesOf(
+      this.prisma,
+      rows.flatMap((row) => [row.recordedById, ...(row.chosenById ? [row.chosenById] : [])]),
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      supplier: row.supplier,
+      supplierReference: row.supplierReference,
+      currency: row.currency,
+      amount: row.amount.toFixed(2),
+      validUntil: day(row.validUntil),
+      note: row.note,
+      recordedBy: names(row.recordedById),
+      chosen: row.chosenById ? { by: names(row.chosenById), reason: row.chosenReason ?? '' } : null,
+    }));
+  }
+
+  private assertOpen(status: PurchaseRequestStatus) {
+    if (status !== 'SUBMITTED' && status !== 'APPROVED') {
+      throw rule('INVALID_STATE', 'Quotations are closed for that request.');
+    }
+  }
+
+  async addQuotation(
+    actor: Principal,
+    requestId: string,
+    input: QuotationInput,
+    meta: RequestMeta,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.quotable(tx, actor, requestId);
+      await lock(tx, `purchase_request.${requestId}`);
+      const { request } = await this.quotable(tx, actor, requestId);
+      this.assertOpen(request.status);
+      await this.assertSupplier(tx, request.organizationId, input.supplierId);
+      const same = {
+        requestId,
+        supplierId: input.supplierId,
+        supplierReference: input.supplierReference,
+      };
+      if (await tx.purchaseQuotation.findFirst({ where: same })) {
+        throw rule('DUPLICATE_QUOTATION', 'That quotation is already recorded.');
+      }
+      const row = await tx.purchaseQuotation.create({
+        data: {
+          ...same,
+          currency: input.currency,
+          amount: input.amount,
+          validUntil: optionalDate(input.validUntil),
+          note: input.note ?? null,
+          recordedById: actor.userId,
+        },
+      });
+      await this.record(
+        actor,
+        'quotation.recorded',
+        'purchase_quotation',
+        row.id,
+        request.facilityId,
+        meta,
+        tx,
+      );
+      return { id: row.id };
+    });
+  }
+
+  async chooseQuotation(
+    actor: Principal,
+    id: string,
+    input: ChooseQuotationInput,
+    meta: RequestMeta,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      const found = await tx.purchaseQuotation.findFirst({
+        where: { id, request: { organizationId: organizationOf(actor) } },
+      });
+      if (!found) throw new NotFoundException('Quotation not found.');
+      await this.quotable(tx, actor, found.requestId);
+      await lock(tx, `purchase_request.${found.requestId}`);
+      const { request, today } = await this.quotable(tx, actor, found.requestId);
+      this.assertOpen(request.status);
+      if (found.validUntil && fromDate(found.validUntil) < today) {
+        throw rule('QUOTATION_EXPIRED', 'That quotation is no longer valid.');
+      }
+      await tx.purchaseQuotation.updateMany({
+        where: { requestId: request.id, id: { not: id } },
+        data: { chosenById: null, chosenAt: null, chosenReason: null },
+      });
+      await tx.purchaseQuotation.update({
+        where: { id },
+        data: { chosenById: actor.userId, chosenAt: new Date(), chosenReason: input.reason },
+      });
+      await this.record(
+        actor,
+        'quotation.chosen',
+        'purchase_quotation',
+        id,
+        request.facilityId,
+        meta,
+        tx,
+      );
+    });
+  }
+
+  // Supplier returns
+
+  /** Receipt movements of an order with what has already gone back against each. */
+  private receivedOn(db: Prisma.TransactionClient, orderId: string) {
+    return db.inventoryMovement.findMany({
+      where: { kind: 'RECEIVED', goodsReceipt: { orderId } },
+      include: { returns: true, lot: { include: { item: true, location: true } } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  private async returnsOf(
+    orderId: string,
+  ): Promise<Pick<PurchaseOrderDetail, 'returnable' | 'returns'>> {
+    const [movements, returns] = await Promise.all([
+      this.receivedOn(this.prisma, orderId),
+      this.prisma.supplierReturn.findMany({
+        where: { orderId },
+        include: {
+          lines: { include: { movement: { include: { lot: { include: { item: true } } } } } },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ]);
+    const names = await namesOf(
+      this.prisma,
+      returns.map((row) => row.returnedById),
+    );
+    return {
+      returnable: movements.flatMap((movement) => {
+        const left = movement.returns.reduce(
+          (sum, line) => sum.sub(line.quantity),
+          movement.quantity,
+        );
+        return left.gt(0)
+          ? [
+              {
+                movementId: movement.id,
+                description: movement.lot.item.name,
+                batchNumber: movement.lot.batchNumber,
+                location: movement.lot.location.name,
+                unit: movement.lot.item.unit,
+                quantity: Number(left),
+              },
+            ]
+          : [];
+      }),
+      returns: returns.map((row) => ({
+        id: row.id,
+        reference: row.reference,
+        reason: row.reason,
+        supplierReference: row.supplierReference,
+        by: names(row.returnedById),
+        at: row.createdAt.toISOString(),
+        lines: row.lines.map((line) => ({
+          description: line.movement.lot.item.name,
+          quantity: Number(line.quantity),
+          unit: line.movement.lot.item.unit,
+        })),
+      })),
+    };
+  }
+
+  /** Takes the goods out of stock. The order and its invoices are left as they were. */
+  async returnToSupplier(
+    actor: Principal,
+    orderId: string,
+    input: SupplierReturnInput,
+    meta: RequestMeta,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const places = await ownFacilities(tx, actor);
+      const where = { id: orderId, facilityId: { in: places.map((place) => place.id) } };
+      if (!(await tx.purchaseOrder.findFirst({ where }))) {
+        throw new NotFoundException('Purchase order not found.');
+      }
+      await lock(tx, `purchase_order.${orderId}`);
+      const order = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: orderId } });
+      if (new Set(input.lines.map((line) => line.movementId)).size !== input.lines.length) {
+        throw invalid('lines', 'List each received batch once.');
+      }
+      const movements = await this.receivedOn(tx, orderId);
+      const made = await tx.supplierReturn.create({
+        data: {
+          orderId,
+          reference: await nextReference(tx, order.organizationId, 'SR'),
+          reason: input.reason,
+          supplierReference: input.supplierReference ?? null,
+          returnedById: actor.userId,
+        },
+      });
+      for (const line of input.lines) {
+        const movement = movements.find((candidate) => candidate.id === line.movementId);
+        if (!movement) throw invalid('lines', 'That was not received on this order.');
+        const left = movement.returns.reduce(
+          (sum, sent) => sum.sub(sent.quantity),
+          movement.quantity,
+        );
+        if (left.lt(line.quantity)) {
+          throw rule('OVER_RETURN', `More ${movement.lot.item.name} than is left to return.`);
+        }
+        await tx.supplierReturnLine.create({
+          data: { returnId: made.id, movementId: movement.id, quantity: line.quantity },
+        });
+        await this.stock.move(
+          tx,
+          actor,
+          movement.lotId,
+          new Decimal(line.quantity).neg(),
+          'SUPPLIER_RETURN',
+          { reference: made.reference, reason: input.reason },
+        );
+      }
+      await this.record(
+        actor,
+        'goods.returned',
+        'supplier_return',
+        made.id,
+        order.facilityId,
+        meta,
+        tx,
+      );
+      return { id: made.id, reference: made.reference };
     });
   }
 }

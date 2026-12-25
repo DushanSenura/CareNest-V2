@@ -1,5 +1,6 @@
 'use client';
 
+import { ApiError } from '@carenest/api-client';
 import { Alert, Button, Card, SelectField } from '@carenest/ui';
 import {
   createRegistrationSchema,
@@ -9,7 +10,7 @@ import {
   registrationStepSchemas,
 } from '@carenest/validation';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useUser } from '@/features/auth/session';
 import { PageTitle } from '@/features/platform/section';
@@ -37,6 +38,9 @@ export function NewRegistration() {
   const [data, setData] = useState<RegistrationStepData>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  // Kept so that trying again carries on with the same draft rather than starting another.
+  const [draftId, setDraftId] = useState('');
+  const busy = useRef(false);
   const typed = Object.values(data).some(Boolean);
 
   useEffect(() => {
@@ -71,17 +75,27 @@ export function NewRegistration() {
       window.scrollTo({ top: 0 });
       return;
     }
+    if (busy.current) return;
+    busy.current = true;
     setSaving(true);
-    let id = '';
+    let id = draftId;
     try {
-      id = (await send<{ id: string }>('POST', '/admissions/registrations', place.data)).id;
+      if (!id) {
+        id = (await send<{ id: string }>('POST', '/admissions/registrations', place.data)).id;
+        setDraftId(id);
+      }
       await send('PATCH', `/admissions/registrations/${id}/steps/personal`, {
         version: 1,
         data: filled,
       });
     } catch (error) {
       toast.error(errorMessage(error));
-      if (!id) return setSaving(false);
+      // What was typed stays on screen to be saved again. A draft that has already moved on is
+      // opened instead.
+      if (!(error instanceof ApiError && error.code === 'VERSION_CONFLICT')) {
+        busy.current = false;
+        return setSaving(false);
+      }
     }
     router.replace(`${href('residents')}/register?id=${id}&step=${next}`);
   };
@@ -120,7 +134,7 @@ export function NewRegistration() {
               label="Facility *"
               error={errors.facilityId}
               value={facilityId}
-              disabled={!!ownFacility}
+              disabled={!!ownFacility || !!draftId}
               onChange={(event) => {
                 setFacility(event.target.value);
                 setBranch('');
@@ -137,7 +151,7 @@ export function NewRegistration() {
               label="Branch"
               error={errors.branchId}
               value={branchId}
-              disabled={!!ownBranch}
+              disabled={!!ownBranch || !!draftId}
               onChange={(event) => setBranch(event.target.value)}
             >
               <option value="">No particular branch</option>

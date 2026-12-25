@@ -36,6 +36,9 @@ export interface ChartsView {
   days: number;
   timezone: string;
   today: string;
+  /** The moments the period begins and ends in the facility's timezone. */
+  startsAt: string;
+  endsAt: string;
   resident: { name: string; reference: string; room: string | null };
   series: ChartSeries[];
 }

@@ -22,7 +22,7 @@ const days = (from: string, to: string) =>
 
 // Shifts
 
-export const SHIFT_KINDS = ['MORNING', 'AFTERNOON', 'NIGHT', 'CUSTOM'] as const;
+export const SHIFT_KINDS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'CUSTOM'] as const;
 export const AVAILABILITY_KINDS = ['UNAVAILABLE', 'PREFERRED'] as const;
 export const SWAP_STATUSES = [
   'PENDING_COLLEAGUE',
@@ -128,6 +128,8 @@ export const APPOINTMENT_CATEGORIES = [
   'EXTERNAL',
   'FAMILY_VISIT',
   'STAFF_MEETING',
+  'NURSING',
+  'NUTRITION',
 ] as const;
 export const APPOINTMENT_STATUSES = ['SCHEDULED', 'COMPLETED', 'MISSED', 'CANCELLED'] as const;
 export const REMINDER_MINUTES = [30, 60, 120, 1440] as const;
@@ -191,18 +193,27 @@ export const CALENDAR_SOURCES = [
   'LEAVE',
   'ACTIVITY',
   'TRIP',
+  'MAINTENANCE',
 ] as const;
 export const scheduleCalendarQuerySchema = z
   .strictObject({
     from: date,
     to: date,
     facilityId: id.optional(),
+    branchId: id.optional(),
     source: z.enum(CALENDAR_SOURCES).optional(),
     mine: z.enum(['true', 'false']).optional(),
   })
   .refine((value) => value.to >= value.from && days(value.from, value.to) <= 62, {
     path: ['to'],
     message: 'Choose at most 62 days',
+  });
+
+export const bookingAvailabilitySchema = z
+  .strictObject({ facilityId: id, date, startTime: time, endTime: time })
+  .refine((value) => value.endTime > value.startTime, {
+    path: ['endTime'],
+    message: 'End after the start',
   });
 
 // Task collaboration
@@ -229,3 +240,4 @@ export type ScheduleCalendarQuery = z.output<typeof scheduleCalendarQuerySchema>
 export type TaskChecklistInput = z.output<typeof taskChecklistSchema>;
 export type TaskCommentInput = z.output<typeof taskCommentSchema>;
 export type TaskCheckInput = z.output<typeof taskCheckSchema>;
+export type BookingAvailabilityQuery = z.output<typeof bookingAvailabilitySchema>;

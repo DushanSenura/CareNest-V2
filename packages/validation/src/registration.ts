@@ -985,6 +985,33 @@ export function registrationGaps(data: RegistrationData): RegistrationGap[] {
   };
   listed('medical', 'conditionStatus', 'conditions', 'condition');
   listed('medication', 'allergyStatus', 'allergies', 'allergy');
+  const admission = data.admission ?? {};
+  const arrives = admission.requestedStartOn as string | undefined;
+  const leaves = admission.expectedDischargeOn as string | undefined;
+  if (arrives && leaves && leaves < arrives) {
+    gaps.push({
+      step: 'admission',
+      message: 'An expected discharge date on or after the admission date',
+    });
+  }
+  if (
+    entries(data, 'consent', 'documents').some(
+      (item) => item.issuedOn && item.expiresOn && String(item.expiresOn) < String(item.issuedOn),
+    )
+  ) {
+    gaps.push({ step: 'consent', message: 'Document expiry dates on or after their issue dates' });
+  }
+  if (
+    entries(data, 'consent', 'consents').some(
+      (item) =>
+        item.decision &&
+        item.decision !== 'PENDING' &&
+        item.effectiveOn &&
+        String(item.effectiveOn) > today(),
+    )
+  ) {
+    gaps.push({ step: 'consent', message: 'Consent dates that are not in the future' });
+  }
   for (const consent of entries(data, 'consent', 'consents')) {
     if (consent.decision && consent.decision !== 'PENDING') {
       if (!consent.givenBy || !consent.effectiveOn) {

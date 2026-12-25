@@ -210,6 +210,10 @@ test('security staff review events, query the audit terminal and see backups', a
   const output = page.getByRole('log', { name: 'Audit terminal output' });
   await command.fill('tail 5');
   await command.press('Enter');
+  await expect(output).toContainText(/(SUCCESS|FAILURE|DENIED) +[a-z_]+\.[a-z_]+/);
+  // Other tests run alongside, so the sign-in need not be among the newest five.
+  await command.fill('search auth.login');
+  await command.press('Enter');
   await expect(output).toContainText('auth.login');
   await command.fill('cat .env');
   await command.press('Enter');

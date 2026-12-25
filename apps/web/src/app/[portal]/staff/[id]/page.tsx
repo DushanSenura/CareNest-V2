@@ -7,6 +7,8 @@ import {
   contractSchema,
   EMPLOYMENT_CATEGORIES,
   employmentStatusSchema,
+  probationSchema,
+  SEPARATION_TYPES,
   startOffboardingSchema,
   updateEmployeeSchema,
 } from '@carenest/validation';
@@ -38,7 +40,16 @@ import { choices, Facts, formatDay, today } from '@/features/residents/shared';
 import { errorMessage, getData } from '@/lib/api';
 import { formatDateTime, humanise } from '@/lib/format';
 
-type Editing = 'edit' | 'activate' | 'suspend' | 'offboard' | 'complete' | 'item' | 'contract';
+type Editing =
+  | 'edit'
+  | 'activate'
+  | 'suspend'
+  | 'offboard'
+  | 'complete'
+  | 'item'
+  | 'contract'
+  | 'confirm-probation'
+  | 'extend-probation';
 
 function EditDialog({ employee, onClose }: { employee: EmployeeDetail; onClose: () => void }) {
   const save = useSave();
@@ -54,6 +65,55 @@ function EditDialog({ employee, onClose }: { employee: EmployeeDetail; onClose: 
       onSubmit={(body) => save('PATCH', `/hr/employees/${employee.id}`, body, 'Saved.')}
       onClose={onClose}
     />
+  );
+}
+
+function StaffPhoto({ employee, manages }: { employee: EmployeeDetail; manages: boolean }) {
+  const save = useSave();
+  const path = `/hr/employees/${employee.id}/photo`;
+  const change = useMutation({
+    mutationFn: (file: File | null) => {
+      if (!file) return save('POST', `${path}/removal`, {}, 'Photograph removed.');
+      const body = new FormData();
+      body.append('file', file);
+      return save('POST', path, body, 'Photograph saved.');
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+  if (!employee.hasPhoto && !manages) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-sm">
+      {employee.hasPhoto && (
+        // A private file behind the session, which the image optimiser cannot fetch.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={`/api/v1${path}?v=${employee.version}-${change.submittedAt}`}
+          alt={`Photograph of ${employee.user.name}`}
+          className="size-24 rounded-md border object-cover"
+        />
+      )}
+      {manages && (
+        <label className="grid gap-1 font-medium">
+          {employee.hasPhoto ? 'Replace photograph' : 'Add a photograph'} (PNG or JPEG)
+          <input
+            type="file"
+            accept=".png,.jpg,.jpeg"
+            className="min-h-11 font-normal"
+            disabled={change.isPending}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) change.mutate(file);
+              event.target.value = '';
+            }}
+          />
+        </label>
+      )}
+      {manages && employee.hasPhoto && (
+        <Button variant="secondary" disabled={change.isPending} onClick={() => change.mutate(null)}>
+          Remove photograph
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -94,6 +154,16 @@ function Employee({ employee }: { employee: EmployeeDetail }) {
             ...(employee.endedOn
               ? [['Leaving date', formatDay(employee.endedOn)] as [string, string]]
               : []),
+            ...(details?.probationConfirmedOn
+              ? [
+                  ['Probation confirmed', formatDay(details.probationConfirmedOn)] as [
+                    string,
+                    string,
+                  ],
+                ]
+              : details?.probationEndsOn
+                ? [['Probation ends', formatDay(details.probationEndsOn)] as [string, string]]
+                : []),
           ]}
         />
       </Panel>
@@ -102,6 +172,11 @@ function Employee({ employee }: { employee: EmployeeDetail }) {
           <Facts
             items={[
               ['National identity number', details.nationalId],
+              ['Phone', details.phone],
+              ['Home address', details.address],
+              ...(details.separationType
+                ? [['How it ended', humanise(details.separationType)] as [string, string]]
+                : []),
               ['Emergency contact', details.emergencyContactName],
               ['Emergency contact phone', details.emergencyContactPhone],
               ...(details.endReason
@@ -109,6 +184,24 @@ function Employee({ employee }: { employee: EmployeeDetail }) {
                 : []),
             ]}
           />
+        </Panel>
+      )}
+      {details && (
+        <Panel title="Employment history" className="lg:col-span-2">
+          {details.history.length === 0 ? (
+            <EmptyState title="No changes recorded" />
+          ) : (
+            <ul aria-label="Employment history" className="divide-y text-sm">
+              {details.history.map((event) => (
+                <li key={event.id} className="py-2">
+                  <p className="font-medium">{event.detail}</p>
+                  <p className="text-muted-foreground">
+                    {formatDay(event.effectiveOn)} · {event.recordedBy}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
         </Panel>
       )}
     </div>
@@ -251,6 +344,12 @@ function Employee({ employee }: { employee: EmployeeDetail }) {
               <Button onClick={() => setEditing('activate')}>Activate</Button>
             )}
             {status === 'ACTIVE' && action('Suspend employment', 'suspend')}
+            {details?.probationEndsOn && !details.probationConfirmedOn && (
+              <>
+                {action('Confirm probation', 'confirm-probation')}
+                {action('Extend probation', 'extend-probation')}
+              </>
+            )}
             {status !== 'OFFBOARDING' && action('Start offboarding', 'offboard')}
             {status === 'OFFBOARDING' && (
               <Button onClick={() => setEditing('complete')}>Complete offboarding</Button>
@@ -258,6 +357,7 @@ function Employee({ employee }: { employee: EmployeeDetail }) {
           </div>
         )}
       </div>
+      <StaffPhoto employee={employee} manages={manages} />
       {own && can('staff.manage') && (
         <Alert>This is your own record. Someone else must make changes to it.</Alert>
       )}
@@ -283,6 +383,32 @@ function Employee({ employee }: { employee: EmployeeDetail }) {
           onClose={close}
         />
       )}
+      {(editing === 'confirm-probation' || editing === 'extend-probation') && (
+        <EntityDialog
+          title={editing === 'confirm-probation' ? 'Confirm probation' : 'Extend probation'}
+          description={
+            editing === 'confirm-probation'
+              ? 'The person has passed probation. To end the employment instead, start offboarding.'
+              : undefined
+          }
+          submitLabel="Confirm"
+          schema={probationSchema}
+          fields={[
+            ...(editing === 'extend-probation'
+              ? [{ name: 'endsOn', label: 'New end date', type: 'date' as const }]
+              : []),
+            { name: 'note', label: 'Reason', type: 'textarea' },
+          ]}
+          defaults={{
+            outcome: editing === 'confirm-probation' ? 'CONFIRMED' : 'EXTENDED',
+            ...(editing === 'extend-probation' ? { endsOn: '' } : {}),
+            note: '',
+            version,
+          }}
+          onSubmit={(body) => save('POST', `${base}/probation`, body, 'Probation updated.')}
+          onClose={close}
+        />
+      )}
       {editing === 'offboard' && (
         <EntityDialog
           title="Start offboarding"
@@ -291,9 +417,15 @@ function Employee({ employee }: { employee: EmployeeDetail }) {
           schema={startOffboardingSchema}
           fields={[
             { name: 'endedOn', label: 'Leaving date', type: 'date' },
+            {
+              name: 'separationType',
+              label: 'How it ends',
+              type: 'select',
+              options: choices(SEPARATION_TYPES),
+            },
             { name: 'reason', label: 'Reason', type: 'textarea' },
           ]}
-          defaults={{ endedOn: today(), reason: '', version }}
+          defaults={{ endedOn: today(), separationType: 'RESIGNATION', reason: '', version }}
           onSubmit={(body) => save('POST', `${base}/offboarding`, body, 'Offboarding started.')}
           onClose={close}
         />

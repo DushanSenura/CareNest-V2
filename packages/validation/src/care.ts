@@ -216,7 +216,21 @@ export const observationSchema = z.strictObject({
 
 // Tasks
 
+export const TASK_CATEGORIES = [
+  'CARE',
+  'HOUSEKEEPING',
+  'MAINTENANCE',
+  'KITCHEN',
+  'ADMINISTRATION',
+  'SAFETY',
+  'OTHER',
+] as const;
+
 export const taskQuerySchema = paginationQuerySchema.extend({
+  category: z.enum(TASK_CATEGORIES).optional(),
+  facilityId: z.uuid().optional(),
+  /** Finished tasks that still need a second person to check them. */
+  awaiting: z.enum(['true']).optional(),
   status: z.enum(TASK_STATUSES).optional(),
   mine: z.enum(['true', 'false']).optional(),
   overdue: z.enum(['true', 'false']).optional(),
@@ -232,6 +246,10 @@ const taskFields = {
   assigneeId: optionalId,
   /** A team task, shared by the members of a department. */
   departmentId: optionalId,
+  category: z.enum(TASK_CATEGORIES).optional(),
+  requiresVerification: z
+    .union([z.enum(['true', 'false']).transform((value) => value === 'true'), z.boolean()])
+    .optional(),
 };
 export const createTaskSchema = z.strictObject({
   facilityId: z.uuid('Choose a facility'),
@@ -250,6 +268,15 @@ export const taskStatusSchema = z
     path: ['note'],
     message: 'Say why it is cancelled',
   });
+export const verifyTaskSchema = z
+  .strictObject({ accepted: z.boolean(), note: optionalText(300), version })
+  .refine((value) => value.accepted || !!value.note, {
+    path: ['note'],
+    message: 'Say what still needs doing',
+  });
+export const escalateTaskSchema = z.strictObject({ reason: required(300) });
+export const taskDependencySchema = z.strictObject({ dependsOnId: z.uuid('Choose a task') });
+
 export const assigneeQuerySchema = z.strictObject({
   facilityId: z.uuid(),
   residentId: id.optional(),
@@ -312,3 +339,7 @@ export type TaskStatusInput = z.infer<typeof taskStatusSchema>;
 export type HandoverQuery = z.infer<typeof handoverQuerySchema>;
 export type CreateHandoverInput = z.infer<typeof createHandoverSchema>;
 export type CareReportQuery = z.infer<typeof careReportQuerySchema>;
+
+export type VerifyTaskInput = z.output<typeof verifyTaskSchema>;
+export type EscalateTaskInput = z.output<typeof escalateTaskSchema>;
+export type TaskDependencyInput = z.output<typeof taskDependencySchema>;

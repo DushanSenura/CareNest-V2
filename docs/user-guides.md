@@ -20,8 +20,11 @@ Runs the platform: organizations, administrator accounts, subscriptions, health 
 Opens at `/super-admin`. On a phone the bottom bar holds Home, Organizations, Accounts, Report centre; everything else is under **More**.
 
 - **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day
+- **Saved reports** — find finalized reports and your own saved drafts
 - **Organizations** — create and manage organizations
 - **Accounts** — create accounts, assign roles, suspend and reset
+- **Role approvals** — approve or reject privileged roles another administrator asked for
+- **Access control** — widen or narrow what a role, or one person, may do; changes are recorded
 - **Roles & permissions** — what each role may do
 - **Active sessions** — see and end signed-in sessions
 - **Facilities & branches** — facilities and branches
@@ -39,6 +42,8 @@ Opens at `/super-admin`. On a phone the bottom bar holds Home, Organizations, Ac
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Admin
@@ -52,8 +57,9 @@ Opens at `/admin`. On a phone the bottom bar holds Home, Residents, Accounts, Re
 - **Admissions** — follow applications from draft to admission
 - **Enquiries** — record and follow up admission enquiries
 - **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day
+- **Saved reports** — find finalized reports and your own saved drafts
 - **Care plans** — read, write, approve and review care plans
-- **Tasks** — create, assign and complete tasks, as a list or board
+- **Tasks** — create, assign, link, check and escalate tasks, as a list or board
 - **Care reports** — care delivery figures and export
 - **Clinical records** — signed, versioned clinical records
 - **Medication schedule** — doses due, and recording what was given or why not
@@ -76,12 +82,12 @@ Opens at `/admin`. On a phone the bottom bar holds Home, Residents, Accounts, Re
 - **Trips** — request, approve, assign and record trips
 - **Fleet** — vehicles, drivers and logs
 - **Transport reports** — trip figures
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
-- **Appointments** — resident and staff appointments
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
+- **Appointments** — resident and staff appointments, and who is free
 - **My work** — your shifts, attendance, leave and payslips
 - **Employees** — employee records
-- **Attendance** — clock-ins and corrections
+- **Attendance** — clock-ins, corrections, approval and monthly summaries
 - **Payroll** — prepare, approve and pay payroll runs
 - **Workforce reports** — workforce figures
 - **Rooms & beds** — rooms, beds, allocation and cleaning status
@@ -113,6 +119,8 @@ Opens at `/admin`. On a phone the bottom bar holds Home, Residents, Accounts, Re
 - **Payment settings** — payment gateway status
 - **Organization profile** — your organization’s profile
 - **Accounts** — create accounts, assign roles, suspend and reset
+- **Role approvals** — approve or reject privileged roles another administrator asked for
+- **Access control** — widen or narrow what a role, or one person, may do; changes are recorded
 - **Roles & permissions** — what each role may do
 - **Active sessions** — see and end signed-in sessions
 - **Facilities & branches** — facilities and branches
@@ -131,6 +139,8 @@ Opens at `/admin`. On a phone the bottom bar holds Home, Residents, Accounts, Re
 - **Family updates** — write and publish updates, and share documents
 - **Family requests** — answer families
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Care Manager
@@ -145,9 +155,10 @@ Opens at `/care-manager`. On a phone the bottom bar holds Home, Residents, Care 
 - **Enquiries** — record and follow up admission enquiries
 - **Daily care** — fill in each resident’s basic daily report and save it
 - **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day
+- **Saved reports** — find finalized reports and your own saved drafts
 - **Care plans** — read, write, approve and review care plans
 - **Plan templates** — keep reusable plan templates
-- **Tasks** — create, assign and complete tasks, as a list or board
+- **Tasks** — create, assign, link, check and escalate tasks, as a list or board
 - **Shift handover** — write and acknowledge shift handovers
 - **Care reports** — care delivery figures and export
 - **Clinical records** — signed, versioned clinical records
@@ -165,9 +176,9 @@ Opens at `/care-manager`. On a phone the bottom bar holds Home, Residents, Care 
 - **Visits** — book, approve and check visitors in and out
 - **Visitors** — visitor records and restrictions
 - **Trips** — request, approve, assign and record trips
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
-- **Appointments** — resident and staff appointments
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
+- **Appointments** — resident and staff appointments, and who is free
 - **My work** — your shifts, attendance, leave and payslips
 - **Maintenance requests** — report a fault and follow it
 - **Consultations** — schedule, consent to, hold and write up consultations
@@ -180,6 +191,8 @@ Opens at `/care-manager`. On a phone the bottom bar holds Home, Residents, Care 
 - **Family updates** — write and publish updates, and share documents
 - **Family requests** — answer families
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Caregiver
@@ -190,8 +203,10 @@ Opens at `/caregiver`. On a phone the bottom bar holds Home, Daily care, Residen
 
 - **Residents** — find a resident and open the parts of the record your role allows
 - **Daily care** — fill in each resident’s basic daily report and save it
+- **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day
+- **Saved reports** — find finalized reports and your own saved drafts
 - **Care plans** — read, write, approve and review care plans
-- **Tasks** — create, assign and complete tasks, as a list or board
+- **Tasks** — create, assign, link, check and escalate tasks, as a list or board
 - **Shift handover** — write and acknowledge shift handovers
 - **Incidents** — report incidents and follow their review
 - **Emergency alerts** — raise and respond to internal emergency alerts
@@ -199,15 +214,17 @@ Opens at `/caregiver`. On a phone the bottom bar holds Home, Daily care, Residen
 - **Meal orders** — order, produce and deliver meals
 - **Menus** — plan and approve menus
 - **Activities** — plan activities, enrol residents and record attendance
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
-- **Appointments** — resident and staff appointments
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
+- **Appointments** — resident and staff appointments, and who is free
 - **My work** — your shifts, attendance, leave and payslips
 - **Maintenance requests** — report a fault and follow it
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
 - **Family updates** — write and publish updates, and share documents
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Nurse
@@ -219,8 +236,9 @@ Opens at `/nurse`. On a phone the bottom bar holds Home, Residents, Medication s
 - **Residents** — find a resident and open the parts of the record your role allows
 - **Daily care** — fill in each resident’s basic daily report and save it
 - **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day
+- **Saved reports** — find finalized reports and your own saved drafts
 - **Care plans** — read, write, approve and review care plans
-- **Tasks** — create, assign and complete tasks, as a list or board
+- **Tasks** — create, assign, link, check and escalate tasks, as a list or board
 - **Shift handover** — write and acknowledge shift handovers
 - **Care reports** — care delivery figures and export
 - **Clinical records** — signed, versioned clinical records
@@ -249,9 +267,9 @@ Opens at `/nurse`. On a phone the bottom bar holds Home, Residents, Medication s
 - **Activities** — plan activities, enrol residents and record attendance
 - **Activity reports** — participation figures
 - **Trips** — request, approve, assign and record trips
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
-- **Appointments** — resident and staff appointments
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
+- **Appointments** — resident and staff appointments, and who is free
 - **My work** — your shifts, attendance, leave and payslips
 - **Maintenance requests** — report a fault and follow it
 - **Consultations** — schedule, consent to, hold and write up consultations
@@ -262,6 +280,8 @@ Opens at `/nurse`. On a phone the bottom bar holds Home, Residents, Medication s
 - **Notifications** — what is waiting, and email and push choices
 - **Family updates** — write and publish updates, and share documents
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Doctor
@@ -272,6 +292,7 @@ Opens at `/doctor`. On a phone the bottom bar holds Home, Residents, Clinical re
 
 - **Residents** — find a resident and open the parts of the record your role allows
 - **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day
+- **Saved reports** — find finalized reports and your own saved drafts
 - **Care plans** — read, write, approve and review care plans
 - **Care reports** — care delivery figures and export
 - **Clinical records** — signed, versioned clinical records
@@ -294,9 +315,9 @@ Opens at `/doctor`. On a phone the bottom bar holds Home, Residents, Clinical re
 - **Meal reports** — meal and waste figures
 - **Activities** — plan activities, enrol residents and record attendance
 - **Activity reports** — participation figures
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
-- **Appointments** — resident and staff appointments
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
+- **Appointments** — resident and staff appointments, and who is free
 - **My work** — your shifts, attendance, leave and payslips
 - **Consultations** — schedule, consent to, hold and write up consultations
 - **Health devices** — register health devices and read what they report
@@ -306,6 +327,8 @@ Opens at `/doctor`. On a phone the bottom bar holds Home, Residents, Clinical re
 - **Notifications** — what is waiting, and email and push choices
 - **Family updates** — write and publish updates, and share documents
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## HR Manager
@@ -315,14 +338,14 @@ Employees, contracts, training, attendance, leave and payroll preparation. Someo
 Opens at `/hr-manager`. On a phone the bottom bar holds Home, Employees, Attendance, Leave requests; everything else is under **More**.
 
 - **Emergency alerts** — raise and respond to internal emergency alerts
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
-- **Appointments** — resident and staff appointments
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
+- **Appointments** — resident and staff appointments, and who is free
 - **My work** — your shifts, attendance, leave and payslips
 - **Employees** — employee records
-- **Attendance** — clock-ins and corrections
+- **Attendance** — clock-ins, corrections, approval and monthly summaries
 - **Leave requests** — decide leave requests
-- **Training & certifications** — training and certifications with expiry
+- **Training & certifications** — training and competency records, verification, requirements and expiry
 - **Payroll** — prepare, approve and pay payroll runs
 - **Workforce reports** — workforce figures
 - **Accounts** — create accounts, assign roles, suspend and reset
@@ -331,6 +354,8 @@ Opens at `/hr-manager`. On a phone the bottom bar holds Home, Employees, Attenda
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Guest / Family Member
@@ -344,6 +369,8 @@ Opens at `/guest`. On a phone the bottom bar holds Home, My residents, Messages,
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Facility Manager
@@ -357,7 +384,8 @@ Opens at `/facility-manager`. On a phone the bottom bar holds Home, Residents, R
 - **Admissions** — follow applications from draft to admission
 - **Enquiries** — record and follow up admission enquiries
 - **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day
-- **Tasks** — create, assign and complete tasks, as a list or board
+- **Saved reports** — find finalized reports and your own saved drafts
+- **Tasks** — create, assign, link, check and escalate tasks, as a list or board
 - **Incidents** — report incidents and follow their review
 - **Emergency alerts** — raise and respond to internal emergency alerts
 - **Kitchen stock** — ingredient stock and waste
@@ -366,9 +394,9 @@ Opens at `/facility-manager`. On a phone the bottom bar holds Home, Residents, R
 - **Trips** — request, approve, assign and record trips
 - **Fleet** — vehicles, drivers and logs
 - **Transport reports** — trip figures
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
-- **Appointments** — resident and staff appointments
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
+- **Appointments** — resident and staff appointments, and who is free
 - **My work** — your shifts, attendance, leave and payslips
 - **Employees** — employee records
 - **Workforce reports** — workforce figures
@@ -395,6 +423,8 @@ Opens at `/facility-manager`. On a phone the bottom bar holds Home, Residents, R
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Branch Manager
@@ -408,18 +438,19 @@ Opens at `/branch-manager`. On a phone the bottom bar holds Home, Residents, Vis
 - **Admissions** — follow applications from draft to admission
 - **Enquiries** — record and follow up admission enquiries
 - **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day
-- **Tasks** — create, assign and complete tasks, as a list or board
+- **Saved reports** — find finalized reports and your own saved drafts
+- **Tasks** — create, assign, link, check and escalate tasks, as a list or board
 - **Incidents** — report incidents and follow their review
 - **Emergency alerts** — raise and respond to internal emergency alerts
 - **Kitchen stock** — ingredient stock and waste
 - **Visits** — book, approve and check visitors in and out
 - **Visitors** — visitor records and restrictions
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
-- **Appointments** — resident and staff appointments
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
+- **Appointments** — resident and staff appointments, and who is free
 - **My work** — your shifts, attendance, leave and payslips
 - **Employees** — employee records
-- **Attendance** — clock-ins and corrections
+- **Attendance** — clock-ins, corrections, approval and monthly summaries
 - **Workforce reports** — workforce figures
 - **Rooms & beds** — rooms, beds, allocation and cleaning status
 - **Reservations** — bed reservations
@@ -445,6 +476,8 @@ Opens at `/branch-manager`. On a phone the bottom bar holds Home, Residents, Vis
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Finance Officer
@@ -454,8 +487,8 @@ Billing, receipts, payables, expenses, the ledger and payroll approval. CareNest
 Opens at `/finance-officer`. On a phone the bottom bar holds Home, Resident billing, Invoices, Payments; everything else is under **More**.
 
 - **Emergency alerts** — raise and respond to internal emergency alerts
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
 - **My work** — your shifts, attendance, leave and payslips
 - **Payroll** — prepare, approve and pay payroll runs
 - **Purchase orders** — orders and goods received
@@ -474,6 +507,8 @@ Opens at `/finance-officer`. On a phone the bottom bar holds Home, Resident bill
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Pharmacist
@@ -492,8 +527,8 @@ Opens at `/pharmacist`. On a phone the bottom bar holds Home, Prescriptions, Dis
 - **Stock movements** — the medication stock ledger
 - **Medication reports** — medication figures and export
 - **Emergency alerts** — raise and respond to internal emergency alerts
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
 - **My work** — your shifts, attendance, leave and payslips
 - **Purchase requests** — ask for purchases and decide them
 - **Maintenance requests** — report a fault and follow it
@@ -501,6 +536,8 @@ Opens at `/pharmacist`. On a phone the bottom bar holds Home, Prescriptions, Dis
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Physiotherapist
@@ -511,7 +548,7 @@ Opens at `/physiotherapist`. On a phone the bottom bar holds Home, Residents, Th
 
 - **Residents** — find a resident and open the parts of the record your role allows
 - **Care plans** — read, write, approve and review care plans
-- **Tasks** — create, assign and complete tasks, as a list or board
+- **Tasks** — create, assign, link, check and escalate tasks, as a list or board
 - **Care reports** — care delivery figures and export
 - **Clinical records** — signed, versioned clinical records
 - **Rehabilitation plans** — rehabilitation plans and goals
@@ -521,9 +558,9 @@ Opens at `/physiotherapist`. On a phone the bottom bar holds Home, Residents, Th
 - **Emergency alerts** — raise and respond to internal emergency alerts
 - **Activities** — plan activities, enrol residents and record attendance
 - **Activity reports** — participation figures
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
-- **Appointments** — resident and staff appointments
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
+- **Appointments** — resident and staff appointments, and who is free
 - **My work** — your shifts, attendance, leave and payslips
 - **Maintenance requests** — report a fault and follow it
 - **Consultations** — schedule, consent to, hold and write up consultations
@@ -531,6 +568,8 @@ Opens at `/physiotherapist`. On a phone the bottom bar holds Home, Residents, Th
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Nutritionist
@@ -546,14 +585,16 @@ Opens at `/nutritionist`. On a phone the bottom bar holds Home, Residents, Diet 
 - **Menus** — plan and approve menus
 - **Recipes** — recipes and ingredients
 - **Meal reports** — meal and waste figures
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
-- **Appointments** — resident and staff appointments
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
+- **Appointments** — resident and staff appointments, and who is free
 - **My work** — your shifts, attendance, leave and payslips
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Kitchen Manager
@@ -570,8 +611,8 @@ Opens at `/kitchen-manager`. On a phone the bottom bar holds Home, Meal orders, 
 - **Kitchen stock** — ingredient stock and waste
 - **Food safety** — scheduled kitchen safety checks
 - **Meal reports** — meal and waste figures
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
 - **My work** — your shifts, attendance, leave and payslips
 - **Stock** — quantities, receipts, issues and transfers
 - **Item catalogue** — the item catalogue
@@ -584,6 +625,8 @@ Opens at `/kitchen-manager`. On a phone the bottom bar holds Home, Meal orders, 
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Activities Coordinator
@@ -596,9 +639,9 @@ Opens at `/activities-coordinator`. On a phone the bottom bar holds Home, Reside
 - **Emergency alerts** — raise and respond to internal emergency alerts
 - **Activities** — plan activities, enrol residents and record attendance
 - **Activity reports** — participation figures
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
-- **Appointments** — resident and staff appointments
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
+- **Appointments** — resident and staff appointments, and who is free
 - **My work** — your shifts, attendance, leave and payslips
 - **Maintenance requests** — report a fault and follow it
 - **Messages** — conversations with colleagues or the care team
@@ -606,6 +649,8 @@ Opens at `/activities-coordinator`. On a phone the bottom bar holds Home, Reside
 - **Notifications** — what is waiting, and email and push choices
 - **Family updates** — write and publish updates, and share documents
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Inventory Officer
@@ -616,8 +661,8 @@ Opens at `/inventory-officer`. On a phone the bottom bar holds Home, Stock, Purc
 
 - **Emergency alerts** — raise and respond to internal emergency alerts
 - **Kitchen stock** — ingredient stock and waste
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
 - **My work** — your shifts, attendance, leave and payslips
 - **Stock** — quantities, receipts, issues and transfers
 - **Item catalogue** — the item catalogue
@@ -631,6 +676,8 @@ Opens at `/inventory-officer`. On a phone the bottom bar holds Home, Stock, Purc
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Maintenance Officer
@@ -640,8 +687,8 @@ Fault reports, work orders, assets and planned routines.
 Opens at `/maintenance-officer`. On a phone the bottom bar holds Home, Work orders, Maintenance requests, Asset register; everything else is under **More**.
 
 - **Emergency alerts** — raise and respond to internal emergency alerts
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
 - **My work** — your shifts, attendance, leave and payslips
 - **Rooms & beds** — rooms, beds, allocation and cleaning status
 - **Reservations** — bed reservations
@@ -661,6 +708,8 @@ Opens at `/maintenance-officer`. On a phone the bottom bar holds Home, Work orde
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Receptionist
@@ -678,9 +727,9 @@ Opens at `/receptionist`. On a phone the bottom bar holds Home, Visits, Resident
 - **Calls** — the reception call log
 - **Deliveries** — deliveries received and handed over
 - **Trips** — request, approve, assign and record trips
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
-- **Appointments** — resident and staff appointments
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
+- **Appointments** — resident and staff appointments, and who is free
 - **My work** — your shifts, attendance, leave and payslips
 - **Rooms & beds** — rooms, beds, allocation and cleaning status
 - **Reservations** — bed reservations
@@ -691,6 +740,8 @@ Opens at `/receptionist`. On a phone the bottom bar holds Home, Visits, Resident
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
 - **Family requests** — answer families
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application
 
 ## Transportation Coordinator
@@ -704,13 +755,15 @@ Opens at `/transportation-coordinator`. On a phone the bottom bar holds Home, Tr
 - **Trips** — request, approve, assign and record trips
 - **Fleet** — vehicles, drivers and logs
 - **Transport reports** — trip figures
-- **Calendar** — shifts, appointments and reminders
-- **Shifts** — rosters, availability and swaps
-- **Appointments** — resident and staff appointments
+- **Calendar** — shifts, appointments, tasks, leave, maintenance and reminders
+- **Shifts** — weekly and monthly rosters, availability, swaps and workload
+- **Appointments** — resident and staff appointments, and who is free
 - **My work** — your shifts, attendance, leave and payslips
 - **Maintenance requests** — report a fault and follow it
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
+- **Support** — ask for help, follow the replies and, for administrators, handle requests
+- **Help** — what your role does and answers to common questions
 - **My account** — profile, password, two-step sign-in, sessions and this application

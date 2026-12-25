@@ -23,11 +23,24 @@ export interface EmployeeSummary {
 
 /** Fields below the summary are present only for people who manage employment records. */
 export interface EmployeeDetail extends EmployeeSummary {
+  hasPhoto: boolean;
   startedOn: string;
   endedOn: string | null;
   roles: string[];
   private: {
+    probationEndsOn: string | null;
+    probationConfirmedOn: string | null;
+    history: {
+      id: string;
+      kind: string;
+      effectiveOn: string;
+      detail: string;
+      recordedBy: string;
+    }[];
     nationalId: string | null;
+    phone: string | null;
+    address: string | null;
+    separationType: string | null;
     emergencyContactName: string | null;
     emergencyContactPhone: string | null;
     endReason: string | null;
@@ -54,7 +67,7 @@ export interface EmployeeDetail extends EmployeeSummary {
 export interface CredentialEntry {
   id: string;
   employee: Named;
-  kind: 'QUALIFICATION' | 'CERTIFICATION' | 'TRAINING';
+  kind: 'QUALIFICATION' | 'CERTIFICATION' | 'TRAINING' | 'COMPETENCY' | 'REGISTRATION';
   name: string;
   issuer: string | null;
   reference: string | null;
@@ -64,6 +77,8 @@ export interface CredentialEntry {
   expiry: 'NONE' | 'OK' | 'EXPIRING' | 'EXPIRED';
   documentId: string | null;
   note: string | null;
+  /** Who checked the record against its evidence, and when. */
+  verified: { by: string; at: string } | null;
   version: number;
 }
 
@@ -105,6 +120,38 @@ export interface AttendanceRecord {
   note: string | null;
   voided: boolean;
   corrected: boolean;
+  approved: { by: string; at: string } | null;
+}
+
+/** One person's month, compared with the shifts they were rostered for. */
+export interface AttendanceMonth {
+  id: string;
+  employee: Named;
+  daysWorked: number;
+  hours: number;
+  unapproved: number;
+  rosteredShifts: number;
+  lateArrivals: number;
+  lateMinutes: number;
+  earlyDepartures: number;
+  earlyMinutes: number;
+  absences: number;
+  /** Time worked before or after a rostered shift it overlaps. */
+  overtimeMinutes: number;
+}
+
+export interface TrainingRequirementEntry {
+  id: string;
+  kind: CredentialEntry['kind'];
+  name: string;
+  jobTitle: string | null;
+}
+
+export interface ComplianceEntry {
+  id: string;
+  employee: Named;
+  jobTitle: string;
+  gaps: { requirementId: string; name: string; state: 'MISSING' | 'EXPIRED' | 'UNVERIFIED' }[];
 }
 
 export interface LeaveEntry {
@@ -119,8 +166,18 @@ export interface LeaveEntry {
   decision: { by: string; at: string; note: string | null } | null;
   /** Scheduled shifts of this person that fall inside the dates. */
   rosteredShifts: number;
+  documentId: string | null;
   mine: boolean;
   version: number;
+}
+
+export interface LeaveTypeEntry {
+  code: string;
+  builtIn: boolean;
+  defaultDays: number | null;
+  categories: string[];
+  paid: boolean;
+  active: boolean;
 }
 
 export interface LeaveBalanceEntry {
@@ -144,7 +201,13 @@ export interface MyWork {
 }
 
 export interface HrSummary {
-  employees: { total: number; active: number; onboarding: number; offboarding: number } | null;
+  employees: {
+    total: number;
+    active: number;
+    onboarding: number;
+    offboarding: number;
+    probationDue: number;
+  } | null;
   today: { clockedIn: number; onLeave: number; rostered: number } | null;
   pendingLeave: number | null;
   credentials: { expiring: number; expired: number } | null;

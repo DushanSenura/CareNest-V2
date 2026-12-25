@@ -8,7 +8,6 @@ import {
   type CorrectAttendanceInput,
   type CreateAttendanceInput,
   type DecideLeaveInput,
-  LEAVE_TYPES,
   type LeaveBalanceInput,
   type LeaveQuery,
   type RequestLeaveInput,
@@ -21,7 +20,8 @@ import { rule } from '../care/common.js';
 import { nowIn } from '../care/schedule.js';
 import { fromDate, namesOf, toDate } from '../residents/records.js';
 import { employeeName, HrAccess, invalid, person } from './common.js';
-import { credentialEntry, reviewEntries } from './records.service.js';
+import { leaveTypesOf } from './leave-types.service.js';
+import { credentialEntries, reviewEntries, StaffRecordsService } from './records.service.js';
 
 const CLOCK_SKEW_MS = 5 * 60_000;
 const HOUR = 3_600_000;
@@ -33,7 +33,7 @@ type LeaveRow = Prisma.LeaveRequestGetPayload<{ include: { employee: typeof empl
 export const hoursOf = (clockIn: Date, clockOut: Date) =>
   Math.round(((clockOut.getTime() - clockIn.getTime()) / HOUR) * 100) / 100;
 
-const attendance = (row: AttendanceRow): AttendanceRecord => ({
+const attendance = (row: AttendanceRow, names: (id: string) => string): AttendanceRecord => ({
   id: row.id,
   employee: employeeName(row.employee),
   workDate: fromDate(row.workDate),
@@ -44,13 +44,25 @@ const attendance = (row: AttendanceRow): AttendanceRecord => ({
   note: row.note,
   voided: row.voided,
   corrected: !!row.correctsId,
+  approved: row.approvedAt
+    ? { by: names(row.approvedById!), at: row.approvedAt.toISOString() }
+    : null,
 });
+
+async function attendanceEntries(db: Prisma.TransactionClient, rows: AttendanceRow[]) {
+  const names = await namesOf(
+    db,
+    rows.flatMap((row) => (row.approvedById ? [row.approvedById] : [])),
+  );
+  return rows.map((row) => attendance(row, names));
+}
 
 @Injectable()
 export class TimeService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: HrAccess,
+    private readonly records: StaffRecordsService,
   ) {}
 
   // Own record
@@ -99,11 +111,11 @@ export class TimeService {
         status: own.status,
       },
       openEntry: open ? { id: open.id, clockIn: open.clockIn.toISOString() } : null,
-      recentAttendance: rows.map(attendance),
+      recentAttendance: await attendanceEntries(this.prisma, rows),
       balances: await this.balancesOf(own.id, new Date().getUTCFullYear()),
       leave: await this.leaveEntries(actor, leave),
       reviews: await reviewEntries(this.prisma, reviews),
-      credentials: credentials.map(credentialEntry),
+      credentials: await credentialEntries(this.prisma, credentials),
     };
   }
 
@@ -195,7 +207,7 @@ export class TimeService {
       }),
       this.prisma.attendanceEntry.count({ where }),
     ]);
-    return new Page(rows.map(attendance), total, query);
+    return new Page(await attendanceEntries(this.prisma, rows), total, query);
   }
 
   async addAttendance(actor: Principal, input: CreateAttendanceInput, meta: RequestMeta) {
@@ -368,6 +380,7 @@ export class TimeService {
             }
           : null,
         rosteredShifts,
+        documentId: row.documentId,
         mine: row.employee.userId === actor.userId,
         version: row.version,
       });
@@ -380,6 +393,7 @@ export class TimeService {
     if (own.status === 'OFFBOARDED') {
       throw rule('EMPLOYMENT_ENDED', 'Your employment has ended.');
     }
+    await this.assertLeaveType(own.organizationId, input.type);
     const startsOn = toDate(input.startsOn);
     const endsOn = toDate(input.endsOn);
     return this.prisma.$transaction(async (tx) => {
@@ -400,14 +414,36 @@ export class TimeService {
     });
   }
 
+  /** The person adds evidence, such as a medical note, to their own waiting request. */
+  async attachLeaveDocument(
+    actor: Principal,
+    id: string,
+    file: { originalname: string; buffer: Buffer },
+    meta: RequestMeta,
+  ) {
+    const row = await this.ownLeave(actor, id);
+    if (row.status !== 'PENDING') {
+      throw rule('LEAVE_DECIDED', 'Documents can be added only while the request is waiting.');
+    }
+    const input = { category: 'OTHER' as const, title: 'Leave supporting document' };
+    await this.records.store(actor, row.employee, input, file, meta, async (tx, documentId) => {
+      const updated = await tx.leaveRequest.updateMany({
+        where: { id, status: 'PENDING' },
+        data: { documentId },
+      });
+      if (!updated.count) throw rule('LEAVE_DECIDED', 'This request is already decided.');
+    });
+    return { id };
+  }
+
   async decideLeave(actor: Principal, id: string, input: DecideLeaveInput, meta: RequestMeta) {
     const row = await this.findLeave(actor, id);
     this.access.assertNotSelf(actor, row.employee);
     if (row.status !== 'PENDING') throw rule('LEAVE_DECIDED', 'This request is already decided.');
     await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`carenest.leave.${row.employeeId}`}))`;
-      // A recorded entitlement cannot be exceeded. Unpaid leave has none.
-      if (input.decision === 'APPROVED' && row.type !== 'UNPAID') {
+      // An entitlement cannot be exceeded. Unpaid leave has none unless one was set.
+      if (input.decision === 'APPROVED') {
         const balances = await this.balancesOf(row.employeeId, row.startsOn.getUTCFullYear(), tx);
         const balance = balances.find((item) => item.type === row.type);
         if (balance && balance.remaining !== null && Number(row.days) > balance.remaining) {
@@ -519,6 +555,7 @@ export class TimeService {
     const owner = await this.access.employee(actor, employeeId);
     this.access.assertNotSelf(actor, owner);
     const { year, type, entitledDays } = input;
+    await this.assertLeaveType(owner.organizationId, type);
     await this.prisma.$transaction(async (tx) => {
       await tx.leaveBalance.upsert({
         where: { employeeId_year_type: { employeeId, year, type } },
@@ -530,12 +567,26 @@ export class TimeService {
     return this.balancesOf(employeeId, year);
   }
 
-  /** Entitlements are what HR recorded; CareNest assumes no statutory figures. */
+  private async assertLeaveType(organizationId: string, code: string) {
+    const types = await leaveTypesOf(this.prisma, organizationId);
+    if (!types.some((type) => type.code === code && type.active)) {
+      throw invalid('type', 'Choose a type of leave.');
+    }
+  }
+
+  /**
+   * A person's own figure for the year, otherwise the organization's default for the kind where it
+   * applies to their employment category. CareNest assumes no statutory figures.
+   */
   private async balancesOf(
     employeeId: string,
     year: number,
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<LeaveBalanceEntry[]> {
+    const person = await db.employee.findUniqueOrThrow({
+      where: { id: employeeId },
+      select: { organizationId: true, category: true },
+    });
     const entitled = await db.leaveBalance.findMany({ where: { employeeId, year } });
     const requests = await db.leaveRequest.findMany({
       where: {
@@ -544,21 +595,27 @@ export class TimeService {
         startsOn: { gte: toDate(`${year}-01-01`), lte: toDate(`${year}-12-31`) },
       },
     });
-    return LEAVE_TYPES.map((type) => {
-      const set = entitled.find((item) => item.type === type);
-      const total = (status: 'PENDING' | 'APPROVED') =>
-        requests
-          .filter((item) => item.type === type && item.status === status)
-          .reduce((sum, item) => sum + Number(item.days), 0);
-      const approved = total('APPROVED');
-      return {
-        type,
-        year,
-        entitled: set ? Number(set.entitledDays) : null,
-        approved,
-        pending: total('PENDING'),
-        remaining: set ? Number(set.entitledDays) - approved : null,
-      };
-    }).filter((item) => item.entitled !== null || item.approved || item.pending);
+    const types = await leaveTypesOf(db, person.organizationId);
+    return types
+      .map((type) => {
+        const set = entitled.find((item) => item.type === type.code);
+        const applies =
+          type.active && (!type.categories.length || type.categories.includes(person.category));
+        const days = set ? Number(set.entitledDays) : applies ? type.defaultDays : null;
+        const total = (status: 'PENDING' | 'APPROVED') =>
+          requests
+            .filter((item) => item.type === type.code && item.status === status)
+            .reduce((sum, item) => sum + Number(item.days), 0);
+        const approved = total('APPROVED');
+        return {
+          type: type.code,
+          year,
+          entitled: days,
+          approved,
+          pending: total('PENDING'),
+          remaining: days === null ? null : days - approved,
+        };
+      })
+      .filter((item) => item.entitled !== null || item.approved || item.pending);
   }
 }

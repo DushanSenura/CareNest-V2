@@ -1,5 +1,11 @@
 /** Employee records, contracts, onboarding and offboarding. */
-import { ConflictException, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { isRole, ROLE_DETAILS } from '@carenest/permissions';
 import type { EmployeeDetail, EmployeeSummary, HrOptions } from '@carenest/types';
 import type {
@@ -10,14 +16,17 @@ import type {
   CreateEmployeeInput,
   EmployeeQuery,
   EmploymentStatusInput,
+  ProbationInput,
   StartOffboardingInput,
   UpdateEmployeeInput,
 } from '@carenest/validation';
 import { contains, Page, pageArgs, versionConflict } from '../../common/pagination.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import type { EmploymentStatus } from '../../generated/prisma/enums.js';
+import type { EmploymentEventKind, EmploymentStatus } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { StorageService } from '../../infrastructure/storage/storage.service.js';
+import { inspectFile } from '../documents/files.js';
 import { rule } from '../care/common.js';
 import { nowIn } from '../care/schedule.js';
 import { fromDate, namesOf, nextReference, toDate } from '../residents/records.js';
@@ -64,6 +73,7 @@ export class EmployeesService {
     private readonly prisma: PrismaService,
     private readonly access: HrAccess,
     private readonly users: UsersService,
+    private readonly storage: StorageService,
   ) {}
 
   async options(actor: Principal): Promise<HrOptions> {
@@ -158,12 +168,29 @@ export class EmployeesService {
         where: { employeeId: id },
         orderBy: [{ phase: 'asc' }, { position: 'asc' }],
       });
+      const history = await this.prisma.employmentEvent.findMany({
+        where: { employeeId: id },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      });
       const names = await namesOf(this.prisma, [
+        ...history.map((h) => h.recordedById),
         ...contracts.map((c) => c.recordedById),
         ...checklist.flatMap((c) => (c.doneById ? [c.doneById] : [])),
       ]);
       confidential = {
+        probationEndsOn: row.probationEndsOn ? fromDate(row.probationEndsOn) : null,
+        probationConfirmedOn: row.probationConfirmedOn ? fromDate(row.probationConfirmedOn) : null,
+        history: history.map((h) => ({
+          id: h.id,
+          kind: h.kind,
+          effectiveOn: fromDate(h.effectiveOn),
+          detail: h.detail,
+          recordedBy: names(h.recordedById),
+        })),
         nationalId: row.nationalId,
+        phone: row.phone,
+        address: row.address,
+        separationType: row.separationType,
         emergencyContactName: row.emergencyContactName,
         emergencyContactPhone: row.emergencyContactPhone,
         endReason: row.endReason,
@@ -187,6 +214,7 @@ export class EmployeesService {
     }
     return {
       ...summaryOf(row),
+      hasPhoto: !!row.photoKey,
       startedOn: fromDate(row.startedOn),
       endedOn: row.endedOn ? fromDate(row.endedOn) : null,
       roles: [
@@ -211,13 +239,25 @@ export class EmployeesService {
         throw rule('ALREADY_EMPLOYED', 'That account already has an employee record.');
       }
       const number = await nextReference(tx, organizationId, 'EMP');
-      const { startedOn, ...fields } = input;
+      const { startedOn, probationEndsOn, ...fields } = input;
+      if (probationEndsOn && probationEndsOn < startedOn) {
+        throw invalid('probationEndsOn', 'This is before the employment started.');
+      }
       const row = await tx.employee.create({
         data: {
           ...fields,
           organizationId,
           number,
           startedOn: toDate(startedOn),
+          probationEndsOn: probationEndsOn ? toDate(probationEndsOn) : null,
+          history: {
+            create: {
+              kind: 'HIRED',
+              effectiveOn: toDate(startedOn),
+              detail: `Hired as ${fields.jobTitle}`,
+              recordedById: actor.userId,
+            },
+          },
           checklist: {
             create: ONBOARDING.map((label, position) => ({
               label,
@@ -235,13 +275,40 @@ export class EmployeesService {
   async update(
     actor: Principal,
     id: string,
-    { version, startedOn, ...fields }: UpdateEmployeeInput,
+    { version, startedOn, probationEndsOn, ...fields }: UpdateEmployeeInput,
     meta: RequestMeta,
   ) {
     const row = await this.editable(actor, id);
+    if (probationEndsOn && probationEndsOn < startedOn) {
+      throw invalid('probationEndsOn', 'This is before the employment started.');
+    }
     await this.prisma.$transaction(async (tx) => {
       await this.assertPlace(tx, actor, fields);
-      await this.bump(tx, id, version, { ...fields, startedOn: toDate(startedOn) });
+      // Once confirmed, the probation record is history.
+      const probation =
+        probationEndsOn === undefined || row.probationConfirmedOn
+          ? {}
+          : { probationEndsOn: probationEndsOn ? toDate(probationEndsOn) : null };
+      await this.bump(tx, id, version, {
+        ...fields,
+        ...probation,
+        startedOn: toDate(startedOn),
+      });
+      const after = await tx.employee.findUniqueOrThrow({ where: { id }, include });
+      const place = (e: Row) =>
+        [e.facility.name, e.branch?.name, e.department?.name].filter(Boolean).join(', ');
+      if (place(row) !== place(after)) {
+        await this.note(tx, actor, row, 'TRANSFER', `Moved from ${place(row)} to ${place(after)}`);
+      }
+      if (row.jobTitle !== after.jobTitle) {
+        const detail = `Job title changed from ${row.jobTitle} to ${after.jobTitle}`;
+        await this.note(tx, actor, row, 'ROLE_CHANGE', detail);
+      }
+      if (row.category !== after.category) {
+        const words = (value: string) => value.toLowerCase().replace('_', ' ');
+        const detail = `Employment changed from ${words(row.category)} to ${words(after.category)}`;
+        await this.note(tx, actor, row, 'ROLE_CHANGE', detail);
+      }
       await this.access.record(actor, 'employee.updated', 'employee', id, row, meta, tx);
     });
     return this.detail(actor, id);
@@ -264,6 +331,8 @@ export class EmployeesService {
         throw rule('ONBOARDING_OPEN', 'Complete every onboarding item first.');
       }
       await this.bump(tx, id, input.version, { status: input.status });
+      const detail = `${input.status === 'ACTIVE' ? 'Made active' : 'Suspended'}: ${input.reason}`;
+      await this.note(tx, actor, row, 'STATUS_CHANGE', detail);
       await this.access.record(
         actor,
         `employee.${input.status.toLowerCase()}`,
@@ -296,6 +365,7 @@ export class EmployeesService {
         status: 'OFFBOARDING',
         endedOn: toDate(input.endedOn),
         endReason: input.reason,
+        separationType: input.separationType,
       });
       await tx.employeeChecklistItem.createMany({
         data: OFFBOARDING.map((label, position) => ({
@@ -305,6 +375,11 @@ export class EmployeesService {
           phase: 'OFFBOARDING' as const,
         })),
       });
+      const how = input.separationType.toLowerCase().replace(/_/g, ' ');
+      const leaving = `Offboarding started, leaving on ${input.endedOn}${
+        input.separationType === 'OTHER' ? '' : ` (${how})`
+      }`;
+      await this.note(tx, actor, row, 'STATUS_CHANGE', leaving);
       await releaseStaff(tx, {
         employeeId: id,
         userId: row.userId,
@@ -342,9 +417,61 @@ export class EmployeesService {
     }
     await this.prisma.$transaction(async (tx) => {
       await this.bump(tx, id, version, { status: 'OFFBOARDED' });
+      await this.note(tx, actor, row, 'STATUS_CHANGE', 'Employment ended');
       await this.access.record(actor, 'employee.offboarded', 'employee', id, row, meta, tx);
     });
     return this.detail(actor, id);
+  }
+
+  /** Confirms a probation period, or moves its end. Ending it otherwise is offboarding. */
+  async decideProbation(actor: Principal, id: string, input: ProbationInput, meta: RequestMeta) {
+    const row = await this.editable(actor, id);
+    if (!row.probationEndsOn || row.probationConfirmedOn) {
+      throw rule('NO_PROBATION', 'This person has no probation period awaiting a decision.');
+    }
+    const today = nowIn(row.facility.timezone).date;
+    const confirmed = input.outcome === 'CONFIRMED';
+    if (!confirmed && input.endsOn! <= fromDate(row.probationEndsOn)) {
+      throw invalid('endsOn', 'The new end date must be later than the current one.');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await this.bump(
+        tx,
+        id,
+        input.version,
+        confirmed
+          ? { probationConfirmedOn: toDate(today) }
+          : { probationEndsOn: toDate(input.endsOn!) },
+      );
+      await this.note(
+        tx,
+        actor,
+        row,
+        confirmed ? 'PROBATION_CONFIRMED' : 'PROBATION_EXTENDED',
+        confirmed ? input.note : `Until ${input.endsOn}: ${input.note}`,
+      );
+      const action = confirmed ? 'employee.probation_confirmed' : 'employee.probation_extended';
+      await this.access.record(actor, action, 'employee', id, row, meta, tx);
+    });
+    return this.detail(actor, id);
+  }
+
+  private note(
+    tx: Prisma.TransactionClient,
+    actor: Principal,
+    row: { id: string; facility: { timezone: string } },
+    kind: EmploymentEventKind,
+    detail: string,
+  ) {
+    return tx.employmentEvent.create({
+      data: {
+        employeeId: row.id,
+        kind,
+        effectiveOn: toDate(nowIn(row.facility.timezone).date),
+        detail: detail.slice(0, 500),
+        recordedById: actor.userId,
+      },
+    });
   }
 
   async addChecklistItem(
@@ -425,6 +552,49 @@ export class EmployeesService {
       await this.access.record(actor, 'employee.contract_added', 'employee', id, row, meta, tx);
     });
     return this.detail(actor, id);
+  }
+
+  async setPhoto(
+    actor: Principal,
+    id: string,
+    file: { originalname: string; buffer: Buffer },
+    meta: RequestMeta,
+  ) {
+    const row = await this.editable(actor, id);
+    const { mimeType } = inspectFile(file.buffer, file.originalname);
+    if (!mimeType.startsWith('image/')) throw invalid('file', 'Choose a PNG or JPEG picture.');
+    const key = `staff-photos/${row.organizationId}/${randomUUID()}`;
+    await this.storage.put(key, file.buffer, mimeType).catch(() => {
+      throw new ServiceUnavailableException('Files cannot be stored right now.');
+    });
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.employee.update({ where: { id }, data: { photoKey: key, photoType: mimeType } });
+        await this.access.record(actor, 'employee.photo_set', 'employee', id, row, meta, tx);
+      });
+    } catch (error) {
+      await this.storage.remove(key).catch(() => undefined);
+      throw error;
+    }
+    if (row.photoKey) await this.storage.remove(row.photoKey).catch(() => undefined);
+    return { id };
+  }
+
+  async removePhoto(actor: Principal, id: string, meta: RequestMeta) {
+    const row = await this.editable(actor, id);
+    if (!row.photoKey) return { id };
+    await this.prisma.$transaction(async (tx) => {
+      await tx.employee.update({ where: { id }, data: { photoKey: null, photoType: null } });
+      await this.access.record(actor, 'employee.photo_removed', 'employee', id, row, meta, tx);
+    });
+    await this.storage.remove(row.photoKey).catch(() => undefined);
+    return { id };
+  }
+
+  async photo(actor: Principal, id: string) {
+    const row = await this.find(actor, id);
+    if (!row.photoKey || !row.photoType) throw new NotFoundException('No photograph.');
+    return { stream: await this.storage.get(row.photoKey), mimeType: row.photoType };
   }
 
   private async find(actor: Principal, id: string) {

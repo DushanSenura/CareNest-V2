@@ -36,7 +36,7 @@ import { amendedItems, morningProgress } from './morning-rules.js';
 import { buildContent } from './content.js';
 import { DailyJobsService } from './jobs.service.js';
 import { dayOf, refused } from './reports.service.js';
-import { linesOf, shiftOf, summarise } from './rules.js';
+import { hydrationOf, linesOf, shiftOf, summarise } from './rules.js';
 import { correctionEntry } from './views.js';
 
 const forbidden = (message: string) => new ForbiddenException({ code: 'FORBIDDEN', message });
@@ -59,7 +59,12 @@ export class DailyAmendmentsService {
       throw refused('REPORT_OPEN', 'The report is still open. Correct it directly.');
     }
     await this.jobs.finalize(id);
-    return this.access.report(actor, id);
+    const finalized = await this.access.report(actor, id);
+    // The database's clock decides; this server's may run ahead of it.
+    if (finalized.status === 'DRAFT') {
+      throw refused('REPORT_OPEN', 'The report is still open. Correct it directly.');
+    }
+    return finalized;
   }
 
   /**
@@ -213,7 +218,12 @@ export class DailyAmendmentsService {
         );
         if (refresh.has('HYDRATION')) targetMl = live.hydration.targetMl;
       }
+      // A revision finalized before care round fluid was counted keeps its total's basis.
+      const countRoundFluid =
+        before.hydration.totalMl > hydrationOf(before.entries, before.sources, null).totalMl;
       const summary = summarise({
+        rounds: before.rounds,
+        countRoundFluid,
         resident: before.resident,
         careTeam: before.careTeam,
         entries,
