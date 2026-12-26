@@ -5,7 +5,7 @@
 ## Why
 
 - The approvals outside the code in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) are all open.
-- The CI workflows have never run on GitHub.
+- The CI workflow has run on GitHub but has not yet passed.
 - External providers are not connected.
 - Items in [REMAINING_REQUIREMENTS.md](REMAINING_REQUIREMENTS.md) are open.
 

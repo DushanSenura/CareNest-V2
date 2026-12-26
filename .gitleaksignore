@@ -1,0 +1,2 @@
+# False positive: the line reads the storage keys from environment settings and holds no value.
+064e083fbd7bb0f1dd327ba7c694e25102b3146b:apps/api/src/infrastructure/storage/storage.service.ts:generic-api-key:24

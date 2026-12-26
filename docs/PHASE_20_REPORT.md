@@ -12,7 +12,7 @@
 
 ## Not done
 
-- The CI workflows have not run on GitHub.
+- The CI workflow has run on GitHub but has not yet passed.
 - No sustained load test, production-like server, assistive-technology or physical-device testing.
 - Clinical, privacy, security and accounting reviews by qualified people.
 - Nothing has been deployed.
