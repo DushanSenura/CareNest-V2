@@ -10,6 +10,7 @@
 | Privileged role approval, assignment payroll check, archival | Done    |
 | [Phase 11](PHASE_11_REPORT.md)                               | Built   |
 | [Phase 12](PHASE_12_REPORT.md)                               | Built   |
+| [Phase 13](PHASE_13_REPORT.md)                               | Built   |
 | [Remaining requirements](REMAINING_REQUIREMENTS.md) 1–12     | Open    |
 | Decisions from the owner                                     | Waiting |
 | External reviews                                             | Waiting |

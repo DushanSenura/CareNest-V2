@@ -27,6 +27,12 @@ export interface DietPlanEntry {
   instructions: string | null;
   goals: string | null;
   fluidTargetMl: number | null;
+  intolerances: string[];
+  culturalRequirements: string | null;
+  feedingAssistance: string | null;
+  calorieTarget: number | null;
+  proteinTargetG: number | null;
+  nutrientTargets: string | null;
   startsOn: string;
   reviewOn: string;
   author: string;
@@ -43,8 +49,20 @@ export interface NutritionRecord {
   plans: DietPlanEntry[];
   assessments: NutritionAssessmentEntry[];
   weights: { takenOn: string; kilograms: number; source: 'ASSESSMENT' | 'VITALS' }[];
-  /** Meals served in the last seven days. */
-  intake: { meals: number; averagePercent: number | null; fluidMl: number; missed: number };
+  /** The last seven days. `fluidMl` counts drinks with meals and between them. */
+  intake: {
+    meals: number;
+    averagePercent: number | null;
+    fluidMl: number;
+    missed: number;
+    refused: number;
+  };
+  days: { date: string; fluidMl: number | null; missed: number; refused: number }[];
+  entries: NutritionEntryRecord[];
+  /** Between the earliest and latest weight of the last thirty days. No judgement is made. */
+  weightChange: { from: string; to: string; kilograms: number; percent: number } | null;
+  /** Facts worth a look, against what was set for this resident only. */
+  notices: string[];
 }
 
 /** What the kitchen and carers need to serve someone safely, and nothing more. */
@@ -61,6 +79,9 @@ export interface DietRequirement {
     avoid: string[];
     preferences: string | null;
     instructions: string | null;
+    intolerances: string[];
+    culturalRequirements: string | null;
+    feedingAssistance: string | null;
     reviewOn: string;
     reviewDue: boolean;
   } | null;
@@ -116,6 +137,8 @@ export interface MealOrderEntry {
   intakePercent: number | null;
   fluidMl: number | null;
   missedReason: string | null;
+  refused: boolean;
+  feedingAssistance: string | null;
   servedBy: string | null;
   version: number;
 }
@@ -126,6 +149,10 @@ export interface MealSheet {
   menu: 'NONE' | 'DRAFT' | 'APPROVED';
   choices: Named[];
   orders: MealOrderEntry[];
+  /** When this meal is to be ready and served, where the facility has set it. */
+  time: { prepareBy: string; serveAt: string } | null;
+  /** Portions to make, for the whole facility. */
+  production: { dish: string; texture: string | null; portions: number }[];
   /** Ingredient quantities for the orders not yet cancelled. */
   requirements: { ingredient: string; unit: string; needed: number; available: number }[];
 }
@@ -206,11 +233,36 @@ export interface MealSummary {
 export interface MealReport {
   from: string;
   to: string;
-  meals: { delivered: number; missed: number; averageIntake: number | null };
+  meals: { delivered: number; missed: number; refused: number; averageIntake: number | null };
   wasteKilograms: number | null;
   safety: { checks: number; failed: number } | null;
 }
 
 export interface MealOptions {
   facilities: (Named & { today: string })[];
+}
+
+export interface NutritionEntryRecord {
+  id: string;
+  kind: 'FOOD' | 'FLUID' | 'OBSERVATION';
+  date: string;
+  time: string;
+  detail: string;
+  fluidMl: number | null;
+  by: string;
+}
+
+export interface DietTemplateEntry {
+  id: string;
+  name: string;
+  texture: string;
+  fluids: string;
+  dietTypes: string[];
+  instructions: string | null;
+  goals: string | null;
+  fluidTargetMl: number | null;
+  calorieTarget: number | null;
+  proteinTargetG: number | null;
+  active: boolean;
+  version: number;
 }

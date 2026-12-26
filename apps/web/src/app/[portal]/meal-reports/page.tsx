@@ -22,6 +22,7 @@ export default function Page() {
                 items={[
                   ['Delivered', data.meals.delivered],
                   ['Missed', data.meals.missed],
+                  ['Refused', data.meals.refused],
                   ['Average eaten %', data.meals.averageIntake ?? 0],
                 ]}
               />

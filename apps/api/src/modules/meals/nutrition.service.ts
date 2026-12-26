@@ -1,11 +1,19 @@
 /** Dietary requirements, nutrition assessments and individual diet plans. */
 import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
-import type { DietPlanEntry, DietRequirement, NutritionRecord } from '@carenest/types';
+import type {
+  DietPlanEntry,
+  DietRequirement,
+  DietTemplateEntry,
+  NutritionRecord,
+} from '@carenest/types';
 import type {
   ActivateDietPlanInput,
   CreateDietPlanInput,
   DietRequirementQuery,
   DietReviewInput,
+  CreateDietTemplateInput,
+  NutritionEntryInput,
+  UpdateDietTemplateInput,
   EndDietPlanInput,
   NutritionAssessmentInput,
   UpdateDietPlanInput,
@@ -17,7 +25,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { addDays, todayIn } from '../accommodation/state.js';
 import { CareAccess, residentName, rule } from '../care/common.js';
 import { invalid } from '../hr/common.js';
-import { lock } from '../residents/facility.js';
+import { lock, organizationOf } from '../residents/facility.js';
 import { fromDate, namesOf, toDate } from '../residents/records.js';
 import { Diners, dinerSelect, foodAllergies, roomOf } from './diners.js';
 import { bodyMassIndex } from './safety.js';
@@ -79,6 +87,9 @@ export class NutritionService {
               avoid: plan.avoid,
               preferences: plan.preferences,
               instructions: plan.instructions,
+              intolerances: plan.intolerances,
+              culturalRequirements: plan.culturalRequirements,
+              feedingAssistance: plan.feedingAssistance,
               reviewOn: fromDate(plan.reviewOn),
               reviewDue: fromDate(plan.reviewOn) <= today,
             }
@@ -92,7 +103,7 @@ export class NutritionService {
   async record(actor: Principal, residentId: string): Promise<NutritionRecord> {
     const subject = await this.access.resident(actor, residentId);
     const since = toDate(addDays(todayIn(subject.timezone), -6));
-    const [resident, plans, assessments, vitals, meals] = await this.prisma.$transaction([
+    const [resident, plans, assessments, vitals, meals, entries] = await this.prisma.$transaction([
       this.prisma.resident.findUniqueOrThrow({ where: { id: residentId } }),
       this.prisma.dietPlan.findMany({
         where: { residentId },
@@ -114,6 +125,11 @@ export class NutritionService {
       this.prisma.mealOrder.findMany({
         where: { residentId, mealDate: { gte: since }, status: { in: ['DELIVERED', 'MISSED'] } },
       }),
+      this.prisma.nutritionEntry.findMany({
+        where: { residentId, occurredOn: { gte: since } },
+        orderBy: [{ occurredOn: 'desc' }, { occurredTime: 'desc' }],
+        take: 200,
+      }),
     ]);
     const corrected = new Set(
       (
@@ -130,6 +146,7 @@ export class NutritionService {
         ...plan.reviews.map((review) => review.reviewedById),
       ]),
       ...assessments.map((row) => row.assessedById),
+      ...entries.map((row) => row.recordedById),
     ]);
     const weights: NutritionRecord['weights'] = [
       ...assessments.flatMap((row) =>
@@ -154,7 +171,60 @@ export class NutritionService {
     const eaten = meals.flatMap((meal) =>
       meal.status === 'DELIVERED' && meal.intakePercent !== null ? [meal.intakePercent] : [],
     );
+    const today = todayIn(subject.timezone);
+    const days = Array.from({ length: 7 }, (_, back) => {
+      const date = addDays(today, -back);
+      const served = meals.filter((meal) => fromDate(meal.mealDate) === date);
+      const drinks = [...served, ...entries.filter((row) => fromDate(row.occurredOn) === date)]
+        .map((row) => row.fluidMl)
+        .filter((value) => value !== null);
+      return {
+        date,
+        // Nothing recorded is not the same as nothing drunk.
+        fluidMl: drinks.length ? drinks.reduce((sum, value) => sum + value, 0) : null,
+        missed: served.filter((meal) => meal.status === 'MISSED' && !meal.refused).length,
+        refused: served.filter((meal) => meal.refused).length,
+      };
+    });
+    const missed = days.reduce((sum, row) => sum + row.missed, 0);
+    const refused = days.reduce((sum, row) => sum + row.refused, 0);
+    const recent = weights.filter((row) => row.takenOn >= addDays(today, -30));
+    const [latest, earliest] = [recent[0], recent.at(-1)];
+    const weightChange =
+      latest && earliest && latest.takenOn !== earliest.takenOn
+        ? {
+            from: earliest.takenOn,
+            to: latest.takenOn,
+            kilograms: Math.round((latest.kilograms - earliest.kilograms) * 10) / 10,
+            percent: Math.round((latest.kilograms / earliest.kilograms - 1) * 1000) / 10,
+          }
+        : null;
+    const target = plans.find((plan) => plan.status === 'ACTIVE')?.fluidTargetMl;
+    const notices: string[] = [];
+    if (target) {
+      // Today is not over, so it is not judged.
+      const full = days.slice(1);
+      const below = full.filter((row) => row.fluidMl !== null && row.fluidMl < target).length;
+      const blank = full.filter((row) => row.fluidMl === null).length;
+      if (below)
+        notices.push(`Recorded fluid was below ${target} ml on ${below} of the last 6 days.`);
+      if (blank) notices.push(`No fluid was recorded on ${blank} of the last 6 days.`);
+    }
+    if (refused) notices.push(`Meals refused in the last seven days: ${refused}.`);
+    if (missed) notices.push(`Meals missed in the last seven days: ${missed}.`);
     return {
+      days,
+      entries: entries.map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        date: fromDate(row.occurredOn),
+        time: row.occurredTime,
+        detail: row.detail,
+        fluidMl: row.fluidMl,
+        by: names(row.recordedById),
+      })),
+      weightChange,
+      notices,
       resident: residentName(resident),
       profileNote: resident.dietaryRequirements,
       plans: plans.map((plan): DietPlanEntry => ({
@@ -168,6 +238,12 @@ export class NutritionService {
         instructions: plan.instructions,
         goals: plan.goals,
         fluidTargetMl: plan.fluidTargetMl,
+        intolerances: plan.intolerances,
+        culturalRequirements: plan.culturalRequirements,
+        feedingAssistance: plan.feedingAssistance,
+        calorieTarget: plan.calorieTarget,
+        proteinTargetG: plan.proteinTargetG,
+        nutrientTargets: plan.nutrientTargets,
         startsOn: fromDate(plan.startsOn),
         reviewOn: fromDate(plan.reviewOn),
         author: names(plan.authorId),
@@ -205,8 +281,9 @@ export class NutritionService {
         averagePercent: eaten.length
           ? Math.round(eaten.reduce((sum, value) => sum + value, 0) / eaten.length)
           : null,
-        fluidMl: meals.reduce((sum, meal) => sum + (meal.fluidMl ?? 0), 0),
-        missed: meals.filter((meal) => meal.status === 'MISSED').length,
+        fluidMl: days.reduce((sum, row) => sum + (row.fluidMl ?? 0), 0),
+        missed,
+        refused,
       },
     };
   }
@@ -233,6 +310,84 @@ export class NutritionService {
       });
       await this.audit(actor, 'nutrition.assessed', row.id, subject, meta, tx);
       return { id: row.id };
+    });
+  }
+
+  async addEntry(
+    actor: Principal,
+    residentId: string,
+    { occurredOn, ...input }: NutritionEntryInput,
+    meta: RequestMeta,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      // Carers may only record for the people they look after.
+      const reachable = await tx.resident.findFirst({
+        where: { AND: [this.diners.where(actor), { id: residentId }] },
+        select: { id: true },
+      });
+      if (!reachable) throw new NotFoundException('Resident not found.');
+      const subject = await this.access.current(actor, residentId, tx);
+      if (occurredOn > todayIn(subject.timezone)) {
+        throw invalid('occurredOn', 'This cannot be in the future.');
+      }
+      const row = await tx.nutritionEntry.create({
+        data: {
+          ...input,
+          residentId,
+          occurredOn: toDate(occurredOn),
+          recordedById: actor.userId,
+        },
+      });
+      await this.audit(actor, 'nutrition.entry_recorded', row.id, subject, meta, tx);
+      return { id: row.id };
+    });
+  }
+
+  async templates(actor: Principal): Promise<DietTemplateEntry[]> {
+    const rows = await this.prisma.dietPlanTemplate.findMany({
+      where: { organizationId: organizationOf(actor) },
+      orderBy: [{ active: 'desc' }, { name: 'asc' }],
+    });
+    return rows.map(({ organizationId: _, createdAt: __, ...row }) => row);
+  }
+
+  async saveTemplate(
+    actor: Principal,
+    input: CreateDietTemplateInput | UpdateDietTemplateInput,
+    meta: RequestMeta,
+    id?: string,
+  ) {
+    const organizationId = organizationOf(actor);
+    return this.prisma.$transaction(async (tx) => {
+      const taken = await tx.dietPlanTemplate.findFirst({
+        where: {
+          organizationId,
+          name: { equals: input.name, mode: 'insensitive' },
+          ...(id ? { id: { not: id } } : {}),
+        },
+      });
+      if (taken) throw rule('NAME_TAKEN', 'A template with that name exists.');
+      let saved = id;
+      if (id) {
+        const { version, ...data } = input as UpdateDietTemplateInput;
+        const changed = await tx.dietPlanTemplate.updateMany({
+          where: { id, organizationId, version },
+          data: { ...data, version: { increment: 1 } },
+        });
+        if (changed.count !== 1) throw new ConflictException(versionConflict());
+      } else {
+        saved = (await tx.dietPlanTemplate.create({ data: { ...input, organizationId } })).id;
+      }
+      await this.audit(
+        actor,
+        'diet_template.saved',
+        saved!,
+        // An organization-wide change names no facility.
+        { organizationId, facilityId: (actor.scope.facilityId ?? null) as string },
+        meta,
+        tx,
+      );
+      return { id: saved! };
     });
   }
 

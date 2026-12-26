@@ -2,7 +2,7 @@
 
 import type { MenuDay, RecipeEntry } from '@carenest/types';
 import { Alert, Button, CheckboxField, Dialog, DialogContent, SelectField } from '@carenest/ui';
-import { MEAL_PERIODS } from '@carenest/validation';
+import { MEAL_PERIODS, mealPeriodLabel } from '@carenest/validation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
@@ -14,7 +14,6 @@ import { Loaded, PageTitle, Panel } from '@/features/platform/section';
 import { today } from '@/features/residents/shared';
 import { addDaysTo, longDay, weekStart } from '@/features/schedule/shared';
 import { errorMessage, getData } from '@/lib/api';
-import { humanise } from '@/lib/format';
 import { useRecipes } from './recipes';
 import { useFacilityChoice, useMealOptions } from './shared';
 
@@ -87,7 +86,7 @@ function MenuDialog({
             const meal = chosen[period]!;
             return (
               <fieldset key={period} className="grid gap-1">
-                <legend className="text-sm font-medium">{humanise(period)}</legend>
+                <legend className="text-sm font-medium">{mealPeriodLabel(period)}</legend>
                 <div className="grid sm:grid-cols-2">
                   {usable.map((recipe) => (
                     <CheckboxField
@@ -110,7 +109,7 @@ function MenuDialog({
                 </div>
                 {meal.dishes.length > 1 && (
                   <SelectField
-                    label={`Usual ${humanise(period).toLowerCase()} dish`}
+                    label={`Usual ${mealPeriodLabel(period).toLowerCase()} dish`}
                     value={meal.dishes.includes(meal.usual) ? meal.usual : meal.dishes[0]}
                     onChange={(event) =>
                       setChosen({ ...chosen, [period]: { ...meal, usual: event.target.value } })
@@ -142,17 +141,32 @@ function MenuDialog({
   );
 }
 
+/** The first day of the month `by` months from this one. */
+const nextMonth = (first: string, by: number) => {
+  const date = new Date(`${first}T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + by);
+  return date.toISOString().slice(0, 10);
+};
+const monthName = (first: string) =>
+  new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+    new Date(`${first}T00:00:00Z`),
+  );
+
 export function Menus() {
   const { can } = useUser();
   const options = useMealOptions();
   const { facility, picker } = useFacilityChoice(options.data?.facilities);
   const [week, setWeek] = useState(() => weekStart(today()));
-  const to = addDaysTo(week, 6);
+  const [monthly, setMonthly] = useState(false);
+  // A month is the calendar month the chosen week starts in.
+  const first = `${week.slice(0, 7)}-01`;
+  const from = monthly ? first : week;
+  const to = monthly ? addDaysTo(nextMonth(first, 1), -1) : addDaysTo(week, 6);
   const menus = useQuery({
-    queryKey: ['meals', 'menus', facility?.id, week],
+    queryKey: ['meals', 'menus', facility?.id, from, to],
     enabled: !!facility,
     queryFn: ({ signal }) =>
-      getData<MenuDay[]>(`/meals/menus?facilityId=${facility!.id}&from=${week}&to=${to}`, signal),
+      getData<MenuDay[]>(`/meals/menus?facilityId=${facility!.id}&from=${from}&to=${to}`, signal),
   });
   const kitchen = can('kitchen.manage');
   const recipes = useRecipes(kitchen);
@@ -166,21 +180,32 @@ export function Menus() {
           <Button
             variant="secondary"
             size="icon"
-            aria-label="Previous week"
-            onClick={() => setWeek(addDaysTo(week, -7))}
+            aria-label={monthly ? 'Previous month' : 'Previous week'}
+            onClick={() => setWeek(monthly ? nextMonth(first, -1) : addDaysTo(week, -7))}
           >
             <ChevronLeft aria-hidden />
           </Button>
-          <p className="text-sm font-medium">Week of {longDay(week)}</p>
+          <p className="text-sm font-medium">
+            {monthly ? monthName(first) : `Week of ${longDay(week)}`}
+          </p>
           <Button
             variant="secondary"
             size="icon"
-            aria-label="Next week"
-            onClick={() => setWeek(addDaysTo(week, 7))}
+            aria-label={monthly ? 'Next month' : 'Next week'}
+            onClick={() => setWeek(monthly ? nextMonth(first, 1) : addDaysTo(week, 7))}
           >
             <ChevronRight aria-hidden />
           </Button>
         </div>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setMonthly(!monthly);
+            setWeek(weekStart(today()));
+          }}
+        >
+          {monthly ? 'Show a week' : 'Show a month'}
+        </Button>
       </div>
       <Loaded query={menus}>
         {(days) => (
@@ -202,7 +227,7 @@ export function Menus() {
                     if (items.length === 0) return null;
                     return (
                       <div key={period}>
-                        <p className="font-medium">{humanise(period)}</p>
+                        <p className="font-medium">{mealPeriodLabel(period)}</p>
                         <ul>
                           {items.map((item) => (
                             <li key={item.recipe.id}>

@@ -21,6 +21,7 @@ import type {
   DateRange,
   GenerateOrdersInput,
   MealOrderQuery,
+  MealTimeInput,
   MenuQuery,
   OrderActionInput,
   ReviewOrderInput,
@@ -225,6 +226,26 @@ export class MealsService {
     });
   }
 
+  async setTime(actor: Principal, input: MealTimeInput, meta: RequestMeta) {
+    await this.prisma.$transaction(async (tx) => {
+      const place = await ownFacility(tx, actor, input.facilityId);
+      const { prepareBy, serveAt } = input;
+      const row = await tx.mealTime.upsert({
+        where: { facilityId_period: { facilityId: place.id, period: input.period } },
+        create: { facilityId: place.id, period: input.period, prepareBy, serveAt },
+        update: { prepareBy, serveAt },
+      });
+      await this.record(
+        actor,
+        'meal_time.set',
+        row.id,
+        { organizationId: place.organizationId, facilityId: place.id },
+        meta,
+        tx,
+      );
+    });
+  }
+
   // Orders
 
   private async present(actor: Principal, rows: OrderRow[]): Promise<MealOrderEntry[]> {
@@ -268,6 +289,8 @@ export class MealsService {
         intakePercent: row.intakePercent,
         fluidMl: row.fluidMl,
         missedReason: row.missedReason,
+        refused: row.refused,
+        feedingAssistance: plan?.feedingAssistance ?? null,
         servedBy: row.servedById ? names(row.servedById) : null,
         version: row.version,
       };
@@ -277,7 +300,7 @@ export class MealsService {
   async sheet(actor: Principal, query: MealOrderQuery): Promise<MealSheet> {
     const place = await ownFacility(this.prisma, actor, query.facilityId);
     const slot = { facilityId: place.id, mealDate: toDate(query.mealDate), period: query.period };
-    const [rows, menu, all, stock] = await Promise.all([
+    const [rows, menu, all, stock, time] = await Promise.all([
       this.prisma.mealOrder.findMany({
         where: {
           ...slot,
@@ -298,7 +321,21 @@ export class MealsService {
         include: { recipe: { include: recipeInclude } },
       }),
       this.prisma.kitchenStock.findMany({ where: { facilityId: place.id } }),
+      this.prisma.mealTime.findUnique({
+        where: { facilityId_period: { facilityId: place.id, period: query.period } },
+      }),
     ]);
+    const production = new Map<string, MealSheet['production'][number]>();
+    for (const order of all) {
+      const key = `${order.recipe.name}|${order.texture ?? ''}`;
+      const line = production.get(key) ?? {
+        dish: order.recipe.name,
+        texture: order.texture,
+        portions: 0,
+      };
+      line.portions += 1;
+      production.set(key, line);
+    }
     const needed = new Map<string, { ingredient: string; unit: string; needed: number }>();
     for (const order of all) {
       for (const line of order.recipe.ingredients) {
@@ -317,6 +354,10 @@ export class MealsService {
       menu: menu?.status ?? 'NONE',
       choices: (menu?.items ?? []).map((item) => ({ id: item.recipeId, name: item.recipe.name })),
       orders: await this.present(actor, rows),
+      time: time && { prepareBy: time.prepareBy, serveAt: time.serveAt },
+      production: [...production.values()].sort(
+        (a, b) => a.dish.localeCompare(b.dish) || (a.texture ?? '').localeCompare(b.texture ?? ''),
+      ),
       requirements: [...needed]
         .map(([ingredientId, entry]) => ({
           ...entry,
@@ -542,12 +583,13 @@ export class MealsService {
           intakePercent: input.delivered ? (input.intakePercent ?? null) : null,
           fluidMl: input.fluidMl ?? null,
           missedReason: input.delivered ? null : input.missedReason,
+          refused: input.refused,
           version: { increment: 1 },
         },
       });
       await this.record(
         actor,
-        input.delivered ? 'meal.delivered' : 'meal.missed',
+        input.delivered ? 'meal.delivered' : input.refused ? 'meal.refused' : 'meal.missed',
         id,
         row,
         meta,
@@ -689,7 +731,7 @@ export class MealsService {
         status: { in: ['DELIVERED', 'MISSED'] },
         resident: placeFilter(actor),
       },
-      select: { status: true, intakePercent: true },
+      select: { status: true, intakePercent: true, refused: true },
     });
     const intake = orders.flatMap((row) => (row.intakePercent === null ? [] : [row.intakePercent]));
     const kitchen =
@@ -713,7 +755,8 @@ export class MealsService {
       ...range,
       meals: {
         delivered: orders.filter((row) => row.status === 'DELIVERED').length,
-        missed: orders.filter((row) => row.status === 'MISSED').length,
+        missed: orders.filter((row) => row.status === 'MISSED' && !row.refused).length,
+        refused: orders.filter((row) => row.refused).length,
         averageIntake: intake.length
           ? Math.round(intake.reduce((sum, value) => sum + value, 0) / intake.length)
           : null,

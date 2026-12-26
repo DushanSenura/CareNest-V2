@@ -90,7 +90,7 @@ screen, or that a qualified reviewer accepted it.
 | 10 Medication                          | Partially implemented                  | Barcode check, controlled-drug register, witness, interaction data |
 | 11 Staff, HR, payroll                  | Completed and verified                 | Statutory figures need qualified review                            |
 | 12 Tasks, shifts, appointments         | Completed and verified                 |                                                                    |
-| 13 Meals and nutrition                 | Partially implemented                  | Intake between meals                                               |
+| 13 Meals and nutrition                 | Completed and verified                 | Clinical rules need qualified review; [report](PHASE_13_REPORT.md) |
 | 14 Activities, visitors, transport     | Partially implemented                  | Notifications, vehicle documents                                   |
 | 15 Inventory, procurement, maintenance | Partially implemented                  | Supplier categories, products, contracts and documents             |
 | 16 Finance                             | Partially implemented, gateway blocked | Taxes, invoice delivery and reminders, subscription invoices       |

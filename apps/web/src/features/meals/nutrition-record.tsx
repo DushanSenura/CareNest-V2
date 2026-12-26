@@ -1,13 +1,14 @@
 'use client';
 
-import type { DietPlanEntry, NutritionRecord } from '@carenest/types';
-import { Button, EmptyState } from '@carenest/ui';
+import type { DietPlanEntry, DietTemplateEntry, NutritionRecord } from '@carenest/types';
+import { Alert, Button, EmptyState } from '@carenest/ui';
 import {
   APPETITES,
   createDietPlanSchema,
   DIET_TYPES,
   dietReviewSchema,
   endDietPlanSchema,
+  FEEDING_ASSISTANCE,
   FLUID_THICKNESSES,
   FOOD_TEXTURES,
   NUTRITION_RISKS,
@@ -28,6 +29,8 @@ import { choices, Facts, formatDay, today } from '@/features/residents/shared';
 import { addDaysTo } from '@/features/schedule/shared';
 import { getData } from '@/lib/api';
 import { humanise } from '@/lib/format';
+import { IntakeDialog } from './intake';
+import { useDietTemplates } from './templates';
 
 const dietShape = {
   texture: z.string(),
@@ -38,22 +41,45 @@ const dietShape = {
   instructions: z.string(),
   goals: z.string(),
   fluidTargetMl: z.number().nullable(),
+  intolerances: z.string(),
+  culturalRequirements: z.string(),
+  // "Not recorded" arrives from the menu as null.
+  feedingAssistance: z.string().nullable(),
+  calorieTarget: z.number().nullable(),
+  proteinTargetG: z.number().nullable(),
+  nutrientTargets: z.string(),
   startsOn: z.string(),
   reviewOn: z.string(),
 };
 const dietBody = (values: Record<string, unknown>) => ({
   ...values,
   avoid: toList(values.avoid),
+  intolerances: toList(values.intolerances),
 });
 const dietFields: FieldConfig[] = [
   { name: 'texture', label: 'Food texture', type: 'select', options: choices(FOOD_TEXTURES) },
   { name: 'fluids', label: 'Fluid thickness', type: 'select', options: choices(FLUID_THICKNESSES) },
   { name: 'dietTypes', label: 'Diets', type: 'checks', options: choices(DIET_TYPES) },
   { name: 'avoid', label: 'Foods to avoid', hint: 'Separate with commas.' },
+  { name: 'intolerances', label: 'Food intolerances', hint: 'Separate with commas.' },
+  {
+    name: 'culturalRequirements',
+    label: 'Religious and cultural requirements',
+    type: 'textarea',
+  },
+  {
+    name: 'feedingAssistance',
+    label: 'Feeding assistance',
+    type: 'select',
+    options: [{ value: '', label: 'Not recorded' }, ...choices(FEEDING_ASSISTANCE)],
+  },
   { name: 'instructions', label: 'Instructions for serving', type: 'textarea' },
   { name: 'preferences', label: 'Resident’s preferences', type: 'textarea' },
   { name: 'goals', label: 'Goals', type: 'textarea' },
   { name: 'fluidTargetMl', label: 'Daily fluid target (ml)', type: 'number' },
+  { name: 'calorieTarget', label: 'Daily energy target (kcal)', type: 'number' },
+  { name: 'proteinTargetG', label: 'Daily protein target (g)', type: 'number' },
+  { name: 'nutrientTargets', label: 'Other nutrient targets', type: 'textarea' },
   { name: 'startsOn', label: 'Starts on', type: 'date' },
   { name: 'reviewOn', label: 'Review on', type: 'date' },
 ];
@@ -62,6 +88,7 @@ function DietDialog({
   residentId,
   plan,
   copyOf,
+  template,
   onClose,
 }: {
   residentId: string;
@@ -69,19 +96,27 @@ function DietDialog({
   plan?: DietPlanEntry;
   /** The plan in force, which a new draft starts from. */
   copyOf?: DietPlanEntry;
+  template?: DietTemplateEntry;
   onClose: () => void;
 }) {
   const save = useSave();
   const from = plan ?? copyOf;
+  // A template replaces only what it covers; what is personal to the resident stays.
   const defaults = {
-    texture: from?.texture ?? 'REGULAR',
-    fluids: from?.fluids ?? 'THIN',
-    dietTypes: from?.dietTypes ?? [],
+    texture: template?.texture ?? from?.texture ?? 'REGULAR',
+    fluids: template?.fluids ?? from?.fluids ?? 'THIN',
+    dietTypes: template?.dietTypes ?? from?.dietTypes ?? [],
     avoid: from?.avoid.join(', ') ?? '',
     preferences: from?.preferences ?? '',
-    instructions: from?.instructions ?? '',
-    goals: from?.goals ?? '',
-    fluidTargetMl: from?.fluidTargetMl ?? null,
+    instructions: template?.instructions ?? from?.instructions ?? '',
+    goals: template?.goals ?? from?.goals ?? '',
+    fluidTargetMl: template?.fluidTargetMl ?? from?.fluidTargetMl ?? null,
+    intolerances: from?.intolerances.join(', ') ?? '',
+    culturalRequirements: from?.culturalRequirements ?? '',
+    feedingAssistance: from?.feedingAssistance ?? '',
+    calorieTarget: template?.calorieTarget ?? from?.calorieTarget ?? null,
+    proteinTargetG: template?.proteinTargetG ?? from?.proteinTargetG ?? null,
+    nutrientTargets: from?.nutrientTargets ?? '',
     startsOn: plan?.startsOn ?? today(),
     reviewOn: plan?.reviewOn ?? addDaysTo(today(), 90),
   };
@@ -169,7 +204,8 @@ function AssessmentDialog({ residentId, onClose }: { residentId: string; onClose
 
 type Open =
   | { kind: 'assess' }
-  | { kind: 'draft'; plan?: DietPlanEntry; copyOf?: DietPlanEntry }
+  | { kind: 'draft'; plan?: DietPlanEntry; copyOf?: DietPlanEntry; template?: DietTemplateEntry }
+  | { kind: 'intake' }
   | { kind: 'review' | 'end'; plan: DietPlanEntry };
 
 function PlanFacts({ plan }: { plan: DietPlanEntry }) {
@@ -180,10 +216,16 @@ function PlanFacts({ plan }: { plan: DietPlanEntry }) {
         ['Fluids', humanise(plan.fluids)],
         ['Diets', plan.dietTypes.map(humanise).join(', ') || 'None'],
         ['Avoid', plan.avoid.join(', ') || 'Nothing listed'],
+        ['Intolerances', plan.intolerances.join(', ') || 'None listed'],
+        ['Religious and cultural', plan.culturalRequirements],
+        ['Feeding assistance', plan.feedingAssistance && humanise(plan.feedingAssistance)],
         ['Instructions', plan.instructions],
         ['Preferences', plan.preferences],
         ['Goals', plan.goals],
         ['Daily fluid target', plan.fluidTargetMl && `${plan.fluidTargetMl} ml`],
+        ['Daily energy target', plan.calorieTarget && `${plan.calorieTarget} kcal`],
+        ['Daily protein target', plan.proteinTargetG && `${plan.proteinTargetG} g`],
+        ['Other nutrient targets', plan.nutrientTargets],
         ['Starts', formatDay(plan.startsOn)],
         ['Review on', formatDay(plan.reviewOn)],
         ['Written by', plan.author],
@@ -198,6 +240,8 @@ function Record({ record }: { record: NutritionRecord }) {
   const save = useSave();
   const [open, setOpen] = useState<Open | null>(null);
   const manages = can('nutrition.manage');
+  const templates = useDietTemplates(manages);
+  const usable = templates.data?.filter((row) => row.active) ?? [];
   const { id } = record.resident;
   const draft = record.plans.find((p) => p.status === 'DRAFT');
   const active = record.plans.find((p) => p.status === 'ACTIVE');
@@ -214,7 +258,29 @@ function Record({ record }: { record: NutritionRecord }) {
         <div className="flex flex-wrap gap-2">
           {button('New assessment', { kind: 'assess' })}
           {!draft && button('Draft diet plan', { kind: 'draft', copyOf: active })}
+          {!draft &&
+            usable.map((template) => (
+              <Button
+                key={template.id}
+                variant="secondary"
+                onClick={() => setOpen({ kind: 'draft', copyOf: active, template })}
+              >
+                Draft from “{template.name}”
+              </Button>
+            ))}
         </div>
+      )}
+      {(can('meals.serve') || manages) && (
+        <div>{button('Record intake or observation', { kind: 'intake' })}</div>
+      )}
+      {record.notices.length > 0 && (
+        <Alert>
+          <ul aria-label="Nutrition notices">
+            {record.notices.map((notice) => (
+              <li key={notice}>{notice}</li>
+            ))}
+          </ul>
+        </Alert>
       )}
       {record.profileNote && <p className="text-sm">Resident profile note: {record.profileNote}</p>}
       <Panel title="Diet plan in force">
@@ -263,18 +329,55 @@ function Record({ record }: { record: NutritionRecord }) {
           </div>
         </Panel>
       )}
-      <Panel title="Meals in the last seven days">
+      <Panel title="The last seven days">
         <Figures
           items={[
             ['Delivered', intake.meals],
             ['Missed', intake.missed],
+            ['Refused', intake.refused],
             ['Average eaten %', intake.averagePercent ?? 0],
-            ['Fluid with meals (ml)', intake.fluidMl],
+            ['Fluid recorded (ml)', intake.fluidMl],
           ]}
         />
+        <ul aria-label="Daily fluid" className="mt-3 divide-y text-sm">
+          {record.days.map((day) => (
+            <li key={day.date} className="flex justify-between gap-3 py-1.5">
+              <span>{formatDay(day.date)}</span>
+              <span className="tabular-nums">
+                {day.fluidMl === null ? 'No fluid recorded' : `${day.fluidMl} ml`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+      <Panel title="Between meals and observations">
+        {record.entries.length === 0 ? (
+          <EmptyState title="Nothing recorded in the last seven days" />
+        ) : (
+          <ul aria-label="Intake entries" className="divide-y text-sm">
+            {record.entries.map((entry) => (
+              <li key={entry.id} className="py-2">
+                <p>
+                  {humanise(entry.kind)}: {entry.detail}
+                  {entry.fluidMl !== null && ` · ${entry.fluidMl} ml`}
+                </p>
+                <p className="text-muted-foreground">
+                  {formatDay(entry.date)} {entry.time} · {entry.by}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
       </Panel>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Panel title="Weight">
+          {record.weightChange && (
+            <p className="mb-2 text-sm">
+              {record.weightChange.kilograms > 0 && '+'}
+              {record.weightChange.kilograms} kg ({record.weightChange.percent}%) from{' '}
+              {formatDay(record.weightChange.from)} to {formatDay(record.weightChange.to)}
+            </p>
+          )}
           {record.weights.length === 0 ? (
             <EmptyState title="No weight recorded" />
           ) : (
@@ -318,11 +421,17 @@ function Record({ record }: { record: NutritionRecord }) {
         <Panel title="Earlier plans">
           <ul aria-label="Earlier diet plans" className="divide-y text-sm">
             {past.map((plan) => (
-              <li key={plan.id} className="flex flex-wrap justify-between gap-2 py-2">
-                <span>
-                  {formatDay(plan.startsOn)} · {humanise(plan.texture)} · {plan.endNote ?? 'Ended'}
-                </span>
-                <State value={plan.status} />
+              <li key={plan.id} className="py-2">
+                <details>
+                  <summary className="flex min-h-11 cursor-pointer flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {formatDay(plan.startsOn)} · {humanise(plan.texture)} ·{' '}
+                      {plan.endNote ?? 'Ended'}
+                    </span>
+                    <State value={plan.status} />
+                  </summary>
+                  <PlanFacts plan={plan} />
+                </details>
               </li>
             ))}
           </ul>
@@ -336,8 +445,12 @@ function Record({ record }: { record: NutritionRecord }) {
           residentId={id}
           plan={open.plan}
           copyOf={open.copyOf}
+          template={open.template}
           onClose={() => setOpen(null)}
         />
+      )}
+      {open?.kind === 'intake' && (
+        <IntakeDialog resident={record.resident} onClose={() => setOpen(null)} />
       )}
       {open?.kind === 'review' && (
         <EntityDialog

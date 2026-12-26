@@ -10,6 +10,7 @@ import {
   kitchenMovementSchema,
   kitchenReorderSchema,
   MEAL_PERIODS,
+  mealPeriodLabel,
   SAFETY_CHECK_KINDS,
   safetyCheckSchema,
 } from '@carenest/validation';
@@ -295,7 +296,7 @@ export function KitchenStockPage() {
               label: 'Meal',
               type: 'select',
               placeholder: 'Not tied to a meal',
-              options: choices(MEAL_PERIODS),
+              options: MEAL_PERIODS.map((value) => ({ value, label: mealPeriodLabel(value) })),
             },
             { name: 'description', label: 'What was thrown away' },
             { name: 'kilograms', label: 'Weight (kg)', type: 'number' },

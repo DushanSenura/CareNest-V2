@@ -503,3 +503,12 @@ erDiagram
 erDiagram
   LeaveTypeSetting
 ```
+
+## Nutrition completion
+
+```mermaid
+erDiagram
+  Resident ||--o{ NutritionEntry : "residentId"
+  Organization ||--o{ DietPlanTemplate : "organizationId"
+  Facility ||--o{ MealTime : "facilityId"
+```

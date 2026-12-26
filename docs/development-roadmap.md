@@ -52,7 +52,6 @@
 | Off-site copy, retention and failure alerts for backups; WAL archiving             | before real data              |
 | Receiving purchases into kitchen or medication stock                               | unscheduled                   |
 | Kitchen staff page, ingredient batch tracking                                      | unscheduled                   |
-| Food and fluid intake between meals in the nutrition record                        | decision                      |
 | Clinical review of dietary warning and activity restriction rules                  | before real data              |
 | Activity and transport notifications                                               | unscheduled                   |
 | Vehicle document files and driver self-service                                     | unscheduled                   |

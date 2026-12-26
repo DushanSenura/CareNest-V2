@@ -128,6 +128,11 @@ const ROUTES: [Method, string, Permission[]][] = [
   ['post', `/nutrition/plans/${id}/activation`, ['nutrition.manage']],
   ['post', `/nutrition/plans/${id}/reviews`, ['nutrition.manage']],
   ['post', `/nutrition/plans/${id}/ending`, ['nutrition.manage']],
+  ['get', '/nutrition/templates', ['nutrition.read', 'nutrition.manage']],
+  ['post', '/nutrition/templates', ['nutrition.manage']],
+  ['put', `/nutrition/templates/${id}`, ['nutrition.manage']],
+  ['post', `/nutrition/residents/${id}/entries`, ['meals.serve', 'nutrition.manage']],
+  ['put', '/meals/times', ['kitchen.manage']],
   ['get', '/meals/options', [...MEAL_READ, 'inventory.read']],
   ['get', '/meals/summary', [...MEAL_READ, 'nutrition.read']],
   ['get', '/meals/report', ['nutrition.read', 'kitchen.manage']],
@@ -374,7 +379,7 @@ describe('menus and meals', () => {
     const sheet = await ok(t.cook.browser.get(sheetPath(t)));
     expect(sheet.requirements[0]).toMatchObject({ needed: 0.5, available: 0 });
     const report = await ok(t.cook.browser.get(`/meals/report?from=${today}&to=${today}`));
-    expect(report.meals).toEqual({ delivered: 1, missed: 0, averageIntake: 75 });
+    expect(report.meals).toEqual({ delivered: 1, missed: 0, refused: 0, averageIntake: 75 });
   });
 
   it('cancels meals and closes diets when a residency ends', async () => {
@@ -479,5 +484,134 @@ describe('kitchen', () => {
     const summary = await ok(t.cook.browser.get('/meals/summary'));
     expect(summary.checksDue).toBe(0);
     expect(summary.menusToApprove).toBeNull();
+  });
+});
+
+describe('between meals, targets and templates', () => {
+  const at = (offset: number, extra: object = {}) => ({
+    kind: 'FLUID',
+    occurredOn: dayFromNow(offset),
+    occurredTime: '10:30',
+    detail: 'Fictional tea',
+    fluidMl: 200,
+    ...extra,
+  });
+
+  it('totals drinks by day against the target set for this resident', async () => {
+    const t = await team();
+    const { browser } = t.nutritionist;
+    const base = `/nutrition/residents/${t.person.id}`;
+    const draft = await ok(
+      browser.post(
+        `${base}/plans`,
+        plan({
+          fluidTargetMl: 1500,
+          calorieTarget: 1800,
+          proteinTargetG: 60,
+          intolerances: ['Lactose'],
+          culturalRequirements: 'Fictional fasting day',
+          feedingAssistance: 'PARTIAL_ASSISTANCE',
+        }),
+      ),
+      201,
+    );
+    await ok(browser.post(`/nutrition/plans/${draft.id}/activation`, { version: 1 }));
+    await ok(t.nurse.browser.post(`${base}/entries`, at(-1)), 201);
+    await ok(t.nurse.browser.post(`${base}/entries`, at(-1, { fluidMl: 300 })), 201);
+    expect(await statusOf(t.nurse.browser.post(`${base}/entries`, at(1)))).toBe(400);
+    expect(await statusOf(t.nurse.browser.post(`${base}/entries`, at(0, { fluidMl: null })))).toBe(
+      400,
+    );
+    // Not one of this caregiver's residents, and then another facility altogether.
+    expect(await statusOf(t.carer.browser.post(`${base}/entries`, at(0)))).toBe(404);
+    const other = await team();
+    expect(await statusOf(other.nurse.browser.post(`${base}/entries`, at(0)))).toBe(404);
+
+    const record = await ok(browser.get(base));
+    expect(record.plans[0]).toMatchObject({
+      calorieTarget: 1800,
+      intolerances: ['Lactose'],
+      feedingAssistance: 'PARTIAL_ASSISTANCE',
+    });
+    expect(record.days[1]).toMatchObject({ date: dayFromNow(-1), fluidMl: 500 });
+    expect(record.days[0].fluidMl).toBeNull();
+    expect(record.intake.fluidMl).toBe(500);
+    expect(record.notices).toEqual([
+      'Recorded fluid was below 1500 ml on 1 of the last 6 days.',
+      'No fluid was recorded on 5 of the last 6 days.',
+    ]);
+    await expect(world.prisma.nutritionEntry.deleteMany()).rejects.toThrow();
+  });
+
+  it('warns about an intolerance, plans production and keeps a refusal apart', async () => {
+    const t = await team();
+    const { browser } = t.nutritionist;
+    const draft = await ok(
+      browser.post(
+        `/nutrition/residents/${t.person.id}/plans`,
+        plan({ intolerances: ['Fictional wheat'] }),
+      ),
+      201,
+    );
+    await ok(browser.post(`/nutrition/plans/${draft.id}/activation`, { version: 1 }));
+    await lunch(t, 'Fictional wheat');
+    await ok(
+      t.cook.browser.put('/meals/times', {
+        facilityId: t.tenant.facilityId,
+        period: 'LUNCH',
+        prepareBy: '11:30',
+        serveAt: '12:00',
+      }),
+    );
+    await ok(t.cook.browser.post('/meals/orders/generation', slot(t)));
+    const sheet = await ok(t.cook.browser.get(sheetPath(t)));
+    expect(sheet.time).toEqual({ prepareBy: '11:30', serveAt: '12:00' });
+    expect(sheet.production).toEqual([
+      expect.objectContaining({ texture: 'REGULAR', portions: 1 }),
+    ]);
+    const [order] = sheet.orders;
+    expect(order.warnings).toContain('Recorded intolerance: Fictional wheat');
+    await ok(
+      t.nurse.browser.post(`/meals/orders/${order.id}/service`, {
+        delivered: false,
+        refused: true,
+        missedReason: 'Did not want it',
+        version: order.version,
+      }),
+      200,
+    );
+    const range = `from=${today}&to=${today}`;
+    expect((await ok(t.cook.browser.get(`/meals/report?${range}`))).meals).toMatchObject({
+      refused: 1,
+      missed: 0,
+    });
+  });
+
+  it('keeps templates inside their organization', async () => {
+    const t = await team();
+    const template = {
+      name: 'Fictional soft diet',
+      texture: 'SOFT',
+      fluids: 'THIN',
+      dietTypes: [],
+      calorieTarget: 1700,
+    };
+    await ok(t.nutritionist.browser.post('/nutrition/templates', template), 201);
+    expect(await codeOf(t.nutritionist.browser.post('/nutrition/templates', template))).toBe(
+      'NAME_TAKEN',
+    );
+    const [saved] = await ok(t.nutritionist.browser.get('/nutrition/templates'));
+    expect(saved).toMatchObject({ name: template.name, calorieTarget: 1700, active: true });
+    const other = await team();
+    expect(await ok(other.nutritionist.browser.get('/nutrition/templates'))).toEqual([]);
+    expect(
+      await statusOf(
+        other.nutritionist.browser.put(`/nutrition/templates/${saved.id}`, {
+          ...template,
+          active: false,
+          version: 1,
+        }),
+      ),
+    ).toBe(409);
   });
 });

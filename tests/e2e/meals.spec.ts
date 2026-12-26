@@ -92,6 +92,12 @@ test('a dish is added, put on a menu, approved, reviewed for an allergy and prep
   await openPage(page, 'Meal orders');
   await page.getByLabel('Date').fill(day);
   await page.getByRole('button', { name: 'Order usual dish for everyone' }).click();
+  await expect(page.getByRole('list', { name: 'Production list' })).toContainText(dish);
+  await page.getByRole('button', { name: 'Set meal times' }).click();
+  await dialogOf(page).getByLabel('Ready by (HH:MM)').fill('11:30');
+  await dialogOf(page).getByLabel('Served at (HH:MM)').fill('12:00');
+  await submitDialog(page, 'Save times');
+  await expect(page.getByText('Ready by 11:30, served at 12:00.')).toBeVisible();
   const orders = page.getByRole('list', { name: 'Meal orders' });
   const sunil = orders.locator(':scope > li').filter({ hasText: 'Sunil' });
   await expect(sunil).toContainText('Soft food');
@@ -142,6 +148,27 @@ test('a nutritionist assesses a resident and drafts a plan', async ({ page }) =>
   await dialogOf(page).getByLabel('Foods to avoid').fill('Fictional food');
   await submitDialog(page, 'Save draft');
   await expect(page.getByRole('heading', { name: 'Draft diet plan' })).toBeVisible();
+
+  const drink = `Fictional tea ${unique()}`;
+  await page.getByRole('button', { name: 'Record intake or observation' }).click();
+  await dialogOf(page).getByLabel('What was taken or noticed').fill(drink);
+  await dialogOf(page).getByLabel('Fluid taken (ml)').fill('150');
+  await submitDialog(page, 'Save entry');
+  await expect(page.getByRole('list', { name: 'Intake entries' })).toContainText(drink);
+  await expectAccessibleLayout(page);
+
+  await openPage(page, 'Diet requirements');
+  const template = `Fictional template ${unique()}`;
+  await page.getByRole('button', { name: 'New template' }).click();
+  await dialogOf(page).getByLabel('Name', { exact: true }).fill(template);
+  await dialogOf(page).getByLabel('Daily energy target (kcal)').fill('1800');
+  await submitDialog(page, 'Save template');
+  await expect(page.getByRole('list', { name: 'Plan templates' })).toContainText(template);
+  await expectAccessibleLayout(page);
+
+  await openPage(page, 'Menus');
+  await page.getByRole('button', { name: 'Show a month' }).click();
+  await expect(page.getByRole('button', { name: 'Next month' })).toBeVisible();
   await expectAccessibleLayout(page);
   expect(errors).toEqual([]);
 });

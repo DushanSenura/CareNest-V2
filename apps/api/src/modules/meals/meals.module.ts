@@ -24,6 +24,8 @@ import {
   type CheckScheduleInput,
   createDietPlanSchema,
   type CreateDietPlanInput,
+  createDietTemplateSchema,
+  type CreateDietTemplateInput,
   createIngredientSchema,
   type CreateIngredientInput,
   createRecipeSchema,
@@ -48,10 +50,14 @@ import {
   type KitchenReorderInput,
   mealOrderQuerySchema,
   type MealOrderQuery,
+  mealTimeSchema,
+  type MealTimeInput,
   menuQuerySchema,
   type MenuQuery,
   nutritionAssessmentSchema,
   type NutritionAssessmentInput,
+  nutritionEntrySchema,
+  type NutritionEntryInput,
   orderActionSchema,
   type OrderActionInput,
   retireScheduleSchema,
@@ -66,6 +72,8 @@ import {
   type ServeOrderInput,
   updateDietPlanSchema,
   type UpdateDietPlanInput,
+  updateDietTemplateSchema,
+  type UpdateDietTemplateInput,
   updateIngredientSchema,
   type UpdateIngredientInput,
   updateRecipeSchema,
@@ -100,6 +108,47 @@ export class NutritionController {
   @Get('residents/:id')
   record(@Param('id', ParseUUIDPipe) id: Id, @CurrentPrincipal() actor: Principal) {
     return this.service.record(actor, id);
+  }
+
+  @RequirePermission('nutrition.read', 'nutrition.manage')
+  @Get('templates')
+  templates(@CurrentPrincipal() actor: Principal) {
+    return this.service.templates(actor);
+  }
+
+  @RequirePermission('nutrition.manage')
+  @Post('templates')
+  @ApiZodBody(createDietTemplateSchema)
+  createTemplate(
+    @Body(new ZodPipe(createDietTemplateSchema)) body: CreateDietTemplateInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.saveTemplate(actor, body, meta);
+  }
+
+  @RequirePermission('nutrition.manage')
+  @Put('templates/:id')
+  @ApiZodBody(updateDietTemplateSchema)
+  updateTemplate(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(updateDietTemplateSchema)) body: UpdateDietTemplateInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.saveTemplate(actor, body, meta, id);
+  }
+
+  @RequirePermission('meals.serve', 'nutrition.manage')
+  @Post('residents/:id/entries')
+  @ApiZodBody(nutritionEntrySchema)
+  addEntry(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(nutritionEntrySchema)) body: NutritionEntryInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.addEntry(actor, id, body, meta);
   }
 
   @RequirePermission('nutrition.manage')
@@ -234,6 +283,17 @@ export class MealsController {
     @Meta() meta: RequestMeta,
   ) {
     return this.service.approveMenu(actor, id, body, meta);
+  }
+
+  @RequirePermission('kitchen.manage')
+  @Put('times')
+  @ApiZodBody(mealTimeSchema)
+  setTime(
+    @Body(new ZodPipe(mealTimeSchema)) body: MealTimeInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.setTime(actor, body, meta);
   }
 
   @RequirePermission('meals.read')

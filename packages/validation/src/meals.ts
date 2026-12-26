@@ -31,6 +31,15 @@ const optionalNumber = (min: number, max: number) =>
     ])
     .nullish();
 const words = z.array(required(120)).max(30);
+/** A figure the professional types in, or nothing. None is ever calculated. */
+const target = (min: number, max: number) =>
+  z
+    .union([
+      z.literal('').transform(() => null),
+      z.coerce.number('Enter a number').int().min(min).max(max),
+    ])
+    .nullish();
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter a time as HH:MM');
 
 export const APPETITES = ['GOOD', 'FAIR', 'POOR'] as const;
 export const NUTRITION_RISKS = ['LOW', 'MEDIUM', 'HIGH'] as const;
@@ -52,7 +61,26 @@ export const DIET_TYPES = [
   'VEGAN',
   'HALAL',
 ] as const;
-export const MEAL_PERIODS = ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK'] as const;
+export const MEAL_PERIODS = [
+  'BREAKFAST',
+  'MORNING_SNACK',
+  'LUNCH',
+  'AFTERNOON_SNACK',
+  'DINNER',
+  'SNACK',
+] as const;
+/** `SNACK` covers anything outside the named meals. */
+export const mealPeriodLabel = (period: string) =>
+  period === 'SNACK'
+    ? 'Other snack or extra meal'
+    : period.charAt(0) + period.slice(1).toLowerCase().replace('_', ' ');
+export const FEEDING_ASSISTANCE = [
+  'INDEPENDENT',
+  'REQUIRES_SUPERVISION',
+  'PARTIAL_ASSISTANCE',
+  'FULL_ASSISTANCE',
+] as const;
+export const NUTRITION_ENTRY_KINDS = ['FOOD', 'FLUID', 'OBSERVATION'] as const;
 export const MEAL_ORDER_STATUSES = [
   'ORDERED',
   'PREPARED',
@@ -98,12 +126,15 @@ const dietShape = {
   preferences: optionalText(2000),
   instructions: optionalText(2000),
   goals: optionalText(2000),
-  fluidTargetMl: z
-    .union([
-      z.literal('').transform(() => null),
-      z.coerce.number('Enter a number').int().min(250).max(5000),
-    ])
+  fluidTargetMl: target(250, 5000),
+  intolerances: words.default([]),
+  culturalRequirements: optionalText(1000),
+  feedingAssistance: z
+    .union([z.literal('').transform(() => null), z.enum(FEEDING_ASSISTANCE)])
     .nullish(),
+  calorieTarget: target(500, 6000),
+  proteinTargetG: target(10, 400),
+  nutrientTargets: optionalText(1000),
   startsOn: date,
   reviewOn: date,
 };
@@ -126,6 +157,37 @@ export const dietRequirementQuerySchema = paginationQuerySchema.extend({
   facilityId: id.optional(),
   attention: z.enum(['no-plan', 'review']).optional(),
 });
+
+const templateShape = {
+  name: required(160),
+  texture: dietShape.texture,
+  fluids: dietShape.fluids,
+  dietTypes: dietShape.dietTypes,
+  instructions: dietShape.instructions,
+  goals: dietShape.goals,
+  fluidTargetMl: dietShape.fluidTargetMl,
+  calorieTarget: dietShape.calorieTarget,
+  proteinTargetG: dietShape.proteinTargetG,
+};
+export const createDietTemplateSchema = z.strictObject(templateShape);
+export const updateDietTemplateSchema = z.strictObject({
+  ...templateShape,
+  active: z.boolean(),
+  version,
+});
+
+export const nutritionEntrySchema = z
+  .strictObject({
+    kind: z.enum(NUTRITION_ENTRY_KINDS),
+    occurredOn: date,
+    occurredTime: clock,
+    detail: required(1000),
+    fluidMl: target(0, 3000),
+  })
+  .refine((value) => value.kind !== 'FLUID' || typeof value.fluidMl === 'number', {
+    path: ['fluidMl'],
+    message: 'Enter how much was taken',
+  });
 
 // Recipes and ingredients
 
@@ -172,7 +234,7 @@ export const saveMenuSchema = z.strictObject({
         isDefault: z.boolean(),
       }),
     )
-    .max(24),
+    .max(60),
   /** Zero when the day has no menu yet. */
   version: z.number().int().min(0),
 });
@@ -203,6 +265,8 @@ export const cancelOrderSchema = z.strictObject({ reason: required(500), version
 export const serveOrderSchema = z
   .strictObject({
     delivered: z.boolean(),
+    /** Declined by the resident; only with a meal that was not delivered. */
+    refused: z.boolean().default(false),
     intakePercent: z
       .union([
         z.literal('').transform(() => null),
@@ -221,6 +285,22 @@ export const serveOrderSchema = z
   .refine((value) => value.delivered || !!value.missedReason, {
     path: ['missedReason'],
     message: 'Say why the meal was missed',
+  })
+  .refine((value) => !value.delivered || !value.refused, {
+    path: ['refused'],
+    message: 'A delivered meal was not refused',
+  });
+
+export const mealTimeSchema = z
+  .strictObject({
+    facilityId: id,
+    period: z.enum(MEAL_PERIODS),
+    prepareBy: clock,
+    serveAt: clock,
+  })
+  .refine((value) => value.prepareBy <= value.serveAt, {
+    path: ['serveAt'],
+    message: 'Serving cannot be before the meal is ready',
   });
 
 // Kitchen stock, waste and safety
@@ -306,6 +386,10 @@ export type ReviewOrderInput = z.output<typeof reviewOrderSchema>;
 export type OrderActionInput = z.output<typeof orderActionSchema>;
 export type CancelOrderInput = z.output<typeof cancelOrderSchema>;
 export type ServeOrderInput = z.output<typeof serveOrderSchema>;
+export type CreateDietTemplateInput = z.output<typeof createDietTemplateSchema>;
+export type UpdateDietTemplateInput = z.output<typeof updateDietTemplateSchema>;
+export type NutritionEntryInput = z.output<typeof nutritionEntrySchema>;
+export type MealTimeInput = z.output<typeof mealTimeSchema>;
 export type KitchenMovementInput = z.output<typeof kitchenMovementSchema>;
 export type KitchenReorderInput = z.output<typeof kitchenReorderSchema>;
 export type FoodWasteInput = z.output<typeof foodWasteSchema>;

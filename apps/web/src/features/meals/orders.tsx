@@ -6,6 +6,8 @@ import {
   cancelOrderSchema,
   changeOrderSchema,
   MEAL_PERIODS,
+  mealPeriodLabel,
+  mealTimeSchema,
   reviewOrderSchema,
   serveOrderSchema,
 } from '@carenest/validation';
@@ -18,9 +20,10 @@ import { useUser } from '@/features/auth/session';
 import { State } from '@/features/clinical/shared';
 import { useSave } from '@/features/organizations/shared';
 import { Loaded, PageTitle, Panel } from '@/features/platform/section';
-import { choices, today } from '@/features/residents/shared';
+import { today } from '@/features/residents/shared';
 import { getData } from '@/lib/api';
 import { humanise } from '@/lib/format';
+import { IntakeDialog } from './intake';
 import { useFacilityChoice, useMealOptions } from './shared';
 
 type Kind = 'change' | 'review' | 'serve' | 'cancel';
@@ -98,6 +101,11 @@ function OrderDialog({
     );
   }
   const prepared = order.status === 'PREPARED';
+  const body = ({ outcome, ...values }: Record<string, unknown>) => ({
+    ...values,
+    delivered: outcome === 'DELIVERED',
+    refused: outcome === 'REFUSED',
+  });
   return (
     <EntityDialog
       title="Record meal"
@@ -105,47 +113,85 @@ function OrderDialog({
       submitLabel="Save record"
       schema={formSchema(
         {
-          delivered: z.boolean(),
+          outcome: z.string(),
           intakePercent: z.number().nullable(),
           fluidMl: z.number().nullable(),
           missedReason: z.string(),
           version: z.number(),
         },
         serveOrderSchema,
+        body,
       )}
       fields={[
         {
-          name: 'delivered',
+          name: 'outcome',
           label: 'Outcome',
-          type: 'boolean',
-          hint: prepared ? undefined : 'Not yet prepared, so it can only be recorded as missed.',
+          type: 'select',
+          hint: prepared ? undefined : 'Not yet prepared, so it cannot be recorded as delivered.',
           options: [
-            ...(prepared ? [{ value: 'true', label: 'Delivered' }] : []),
-            { value: 'false', label: 'Missed' },
+            ...(prepared ? [{ value: 'DELIVERED', label: 'Delivered' }] : []),
+            { value: 'REFUSED', label: 'Refused by the resident' },
+            { value: 'MISSED', label: 'Missed' },
           ],
         },
         {
           name: 'intakePercent',
           label: 'Amount eaten (%)',
           type: 'number',
-          hidden: (v) => v.delivered !== true,
+          hidden: (v) => v.outcome !== 'DELIVERED',
         },
         { name: 'fluidMl', label: 'Fluid taken (ml)', type: 'number' },
         {
           name: 'missedReason',
-          label: 'Why it was missed',
+          label: 'Why it was not eaten',
           type: 'textarea',
-          hidden: (v) => v.delivered === true,
+          hidden: (v) => v.outcome === 'DELIVERED',
         },
       ]}
       defaults={{
-        delivered: prepared,
+        outcome: prepared ? 'DELIVERED' : 'MISSED',
         intakePercent: null,
         fluidMl: null,
         missedReason: '',
         version,
       }}
-      onSubmit={(body) => save('POST', `${base}/service`, body, 'Meal recorded.')}
+      onSubmit={(values) =>
+        save('POST', `${base}/service`, body(values as Record<string, unknown>), 'Meal recorded.')
+      }
+      onClose={onClose}
+    />
+  );
+}
+
+function ServiceTime({
+  facilityId,
+  period,
+  time,
+  onClose,
+}: {
+  facilityId: string;
+  period: string;
+  time: MealSheet['time'];
+  onClose: () => void;
+}) {
+  const save = useSave();
+  return (
+    <EntityDialog
+      title={`${mealPeriodLabel(period)} times`}
+      description="Applies to every day at this facility."
+      submitLabel="Save times"
+      schema={mealTimeSchema}
+      fields={[
+        { name: 'prepareBy', label: 'Ready by (HH:MM)' },
+        { name: 'serveAt', label: 'Served at (HH:MM)' },
+      ]}
+      defaults={{
+        facilityId,
+        period,
+        prepareBy: time?.prepareBy ?? '',
+        serveAt: time?.serveAt ?? '',
+      }}
+      onSubmit={(body) => save('PUT', '/meals/times', body, 'Times saved.')}
       onClose={onClose}
     />
   );
@@ -159,6 +205,8 @@ export function MealOrders() {
   const date = chosenDate || facility?.today || today();
   const [period, setPeriod] = useState<string>('LUNCH');
   const [open, setOpen] = useState<{ kind: Kind; order: MealOrderEntry } | null>(null);
+  const [noting, setNoting] = useState<MealOrderEntry['resident'] | null>(null);
+  const [timing, setTiming] = useState(false);
   const sheet = useQuery({
     queryKey: ['meals', 'orders', facility?.id, date, period],
     enabled: !!facility && !!date,
@@ -187,9 +235,9 @@ export function MealOrders() {
           onChange={(event) => setDate(event.target.value)}
         />
         <SelectField label="Meal" value={period} onChange={(e) => setPeriod(e.target.value)}>
-          {choices(MEAL_PERIODS).map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
+          {MEAL_PERIODS.map((value) => (
+            <option key={value} value={value}>
+              {mealPeriodLabel(value)}
             </option>
           ))}
         </SelectField>
@@ -212,6 +260,37 @@ export function MealOrders() {
                   : 'The menu for this day is waiting for approval.'}
               </Alert>
             )}
+            <Panel
+              title="Production list"
+              action={
+                kitchen && (
+                  <Button variant="secondary" onClick={() => setTiming(true)}>
+                    Set meal times
+                  </Button>
+                )
+              }
+            >
+              <p className="text-sm text-muted-foreground">
+                {data.time
+                  ? `Ready by ${data.time.prepareBy}, served at ${data.time.serveAt}.`
+                  : 'No preparation time is set for this meal.'}
+              </p>
+              {data.production.length === 0 ? (
+                <EmptyState title="Nothing to prepare" />
+              ) : (
+                <ul aria-label="Production list" className="divide-y text-sm">
+                  {data.production.map((line) => (
+                    <li key={`${line.dish}:${line.texture}`} className="flex justify-between py-2">
+                      <span>
+                        {line.dish}
+                        {line.texture && ` · ${humanise(line.texture)}`}
+                      </span>
+                      <span className="font-medium tabular-nums">{line.portions}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
             <Panel title="Orders">
               {data.orders.length === 0 ? (
                 <EmptyState title="No meals ordered" />
@@ -238,6 +317,7 @@ export function MealOrders() {
                               {order.room && ` · Room ${order.room}`}
                               {order.texture && ` · ${humanise(order.texture)} food`}
                               {order.fluids && ` · ${humanise(order.fluids)} fluids`}
+                              {order.feedingAssistance && ` · ${humanise(order.feedingAssistance)}`}
                             </p>
                           </div>
                           <State value={order.status} />
@@ -268,7 +348,22 @@ export function MealOrders() {
                             {order.fluidMl !== null && ` · ${order.fluidMl} ml fluid`}
                           </p>
                         )}
-                        {order.missedReason && <p>Missed: {order.missedReason}</p>}
+                        {order.missedReason && (
+                          <p>
+                            {order.refused ? 'Refused' : 'Missed'}: {order.missedReason}
+                          </p>
+                        )}
+                        {serves && (
+                          <div>
+                            <Button
+                              variant="secondary"
+                              aria-label={`Record intake between meals: ${order.resident.name}`}
+                              onClick={() => setNoting(order.resident)}
+                            >
+                              Intake between meals
+                            </Button>
+                          </div>
+                        )}
                         {live && (
                           <div className="flex flex-wrap gap-2">
                             {reviews &&
@@ -313,6 +408,15 @@ export function MealOrders() {
               </Panel>
             )}
             {open && <OrderDialog {...open} sheet={data} onClose={() => setOpen(null)} />}
+            {noting && <IntakeDialog resident={noting} onClose={() => setNoting(null)} />}
+            {timing && facility && (
+              <ServiceTime
+                facilityId={facility.id}
+                period={period}
+                time={data.time}
+                onClose={() => setTiming(false)}
+              />
+            )}
           </div>
         )}
       </Loaded>

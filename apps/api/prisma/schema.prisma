@@ -59,6 +59,7 @@ model Organization {
 
   trainingRequirements TrainingRequirement[]
   supportTickets SupportTicket[]
+  dietPlanTemplates DietPlanTemplate[]
 
   @@map("organizations")
 }
@@ -126,6 +127,7 @@ model Facility {
   payments             Payment[]
   supplierInvoices     SupplierInvoice[]
   expenses             Expense[]
+  mealTimes MealTime[]
 
   @@unique([organizationId, code])
   // Target of tenant-consistent composite foreign keys.
@@ -690,6 +692,7 @@ model Resident {
   careRoundRecords     CareRoundRecord[]
   dailyReportSchedules DailyReportSchedule[]
   residentAccessGrants ResidentAccessGrant[]
+  nutritionEntries NutritionEntry[]
 
   @@unique([organizationId, reference])
   @@index([organizationId, facilityId, branchId])
@@ -3387,7 +3390,9 @@ enum DietPlanStatus {
 
 enum MealPeriod {
   BREAKFAST
+  MORNING_SNACK
   LUNCH
+  AFTERNOON_SNACK
   DINNER
   SNACK
 
@@ -3547,6 +3552,12 @@ model DietPlan {
   instructions  String?          @db.VarChar(2000)
   goals         String?          @db.VarChar(2000)
   fluidTargetMl Int?             @map("fluid_target_ml")
+  intolerances  String[]         @default([]) @db.VarChar(120)
+  culturalRequirements String?   @map("cultural_requirements") @db.VarChar(1000)
+  feedingAssistance    String?   @map("feeding_assistance") @db.VarChar(40)
+  calorieTarget        Int?      @map("calorie_target")
+  proteinTargetG       Int?      @map("protein_target_g")
+  nutrientTargets      String?   @map("nutrient_targets") @db.VarChar(1000)
   startsOn      DateTime         @map("starts_on") @db.Date
   reviewOn      DateTime         @map("review_on") @db.Date
   authorId      String           @map("author_id") @db.Uuid
@@ -3678,6 +3689,8 @@ model MealOrder {
   intakePercent  Int?            @map("intake_percent")
   fluidMl        Int?            @map("fluid_ml")
   missedReason   String?         @map("missed_reason") @db.VarChar(500)
+  /// The resident declined the meal, as distinct from not getting it.
+  refused        Boolean         @default(false)
   createdById    String          @map("created_by_id") @db.Uuid
   version        Int             @default(1)
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -6380,4 +6393,64 @@ model LeaveTypeSetting {
 
   @@id([organizationId, code])
   @@map("leave_types")
+}
+
+/// Food or drink taken between meals, or something noticed. Only ever added to.
+model NutritionEntry {
+  id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  residentId   String             @map("resident_id") @db.Uuid
+  kind         NutritionEntryKind
+  occurredOn   DateTime           @map("occurred_on") @db.Date
+  occurredTime String             @map("occurred_time") @db.VarChar(5)
+  detail       String             @db.VarChar(1000)
+  fluidMl      Int?               @map("fluid_ml")
+  recordedById String             @map("recorded_by_id") @db.Uuid
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  resident     Resident           @relation(fields: [residentId], references: [id], onDelete: Restrict)
+
+  @@index([residentId, occurredOn])
+  @@map("nutrition_entries")
+}
+
+enum NutritionEntryKind {
+  FOOD
+  FLUID
+  OBSERVATION
+
+  @@map("nutrition_entry_kind")
+}
+
+/// A starting point a nutritionist copies into a resident's draft plan.
+model DietPlanTemplate {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  name           String         @db.VarChar(160)
+  texture        FoodTexture
+  fluids         FluidThickness
+  dietTypes      DietType[]     @map("diet_types")
+  instructions   String?        @db.VarChar(2000)
+  goals          String?        @db.VarChar(2000)
+  fluidTargetMl  Int?           @map("fluid_target_ml")
+  calorieTarget  Int?           @map("calorie_target")
+  proteinTargetG Int?           @map("protein_target_g")
+  active         Boolean        @default(true)
+  version        Int            @default(1)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, name])
+  @@map("diet_plan_templates")
+}
+
+/// When each meal of the day is to be ready and served in a facility.
+model MealTime {
+  id         String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  facilityId String     @map("facility_id") @db.Uuid
+  period     MealPeriod
+  prepareBy  String     @map("prepare_by") @db.VarChar(5)
+  serveAt    String     @map("serve_at") @db.VarChar(5)
+  facility   Facility   @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+
+  @@unique([facilityId, period])
+  @@map("meal_times")
 }

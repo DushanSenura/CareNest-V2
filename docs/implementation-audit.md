@@ -188,10 +188,10 @@ today and yesterday.
 | Assessments, goals, weight, diet plans and reviews       | Verified; assessments append-only, a plan in force cannot be edited |
 | Restrictions, food allergies, textures, special diets    | Verified; the kitchen sees only what serving needs                  |
 | Daily and weekly menus, recipes, ingredients, portions   | Verified; approval by someone other than the editor                 |
-| Meal orders, preparation, delivery, missed meals, intake | Verified                                                            |
+| Meal orders, preparation, delivery, missed meals, intake | Verified; refusals recorded apart; see [report](PHASE_13_REPORT.md) |
 | Dietary conflict warnings with staff review              | Verified; name matching only, nothing substituted                   |
 | Kitchen stock, waste, food safety and cleaning checks    | Verified; checks are as recorded by staff                           |
-| Food and fluid intake                                    | Recorded with meals only                                            |
+| Food and fluid intake                                    | With meals and between them                                         |
 | Supplier requests, kitchen staff page                    | Not built (Phase 15)                                                |
 
 ## Phase 14: Activities, visitors and transportation

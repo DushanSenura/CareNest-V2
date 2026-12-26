@@ -15,7 +15,7 @@ export interface Dish {
 export interface Diner {
   /** Recorded substances that are not medication allergies. */
   allergies: string[];
-  plan: { texture: string; dietTypes: string[]; avoid: string[] } | null;
+  plan: { texture: string; dietTypes: string[]; avoid: string[]; intolerances?: string[] } | null;
 }
 
 const words = (value: string) =>
@@ -36,6 +36,11 @@ export function mealWarnings(dish: Dish, diner: Diner): string[] {
   if (plan) {
     warnings.push(
       ...allergyMatches(contents, plan.avoid).map((food) => `On the avoid list: ${food}`),
+    );
+    warnings.push(
+      ...allergyMatches(contents, plan.intolerances ?? []).map(
+        (food) => `Recorded intolerance: ${food}`,
+      ),
     );
     if (!dish.textures.includes(plan.texture)) {
       warnings.push(`Not available in the prescribed texture: ${words(plan.texture)}`);
