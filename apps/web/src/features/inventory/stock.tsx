@@ -23,6 +23,7 @@ import {
   stockTransferSchema,
   updateItemSchema,
   updateLocationSchema,
+  kitchenTransferSchema,
 } from '@carenest/validation';
 import { useState } from 'react';
 import { z } from 'zod';
@@ -224,7 +225,7 @@ export function ItemsPage() {
   );
 }
 
-type Move = 'issue' | 'transfer' | 'adjust';
+type Move = 'issue' | 'transfer' | 'adjust' | 'kitchen';
 
 /** One key per dialog, so a repeated click cannot move stock twice. */
 function useRequestKey() {
@@ -254,6 +255,39 @@ function MoveDialog({ kind, lot, onClose }: { kind: Move; lot: LotEntry; onClose
         defaults={{ ...common, kind: 'ISSUED' }}
         onSubmit={(body) =>
           save('POST', '/inventory/stock/issues', body, 'Stock updated.', headers)
+        }
+        onClose={onClose}
+      />
+    );
+  }
+  if (kind === 'kitchen') {
+    return (
+      <EntityDialog
+        title="Hand to the kitchen"
+        description={`${description}. The kitchen's stock receives it.`}
+        submitLabel="Hand over"
+        schema={formSchema(
+          { ...base, ingredientId: z.string().nullable(), kitchenQuantity: z.number().nullable() },
+          kitchenTransferSchema,
+        )}
+        fields={[
+          {
+            name: 'ingredientId',
+            label: 'Kitchen ingredient',
+            type: 'select',
+            placeholder: 'Choose an ingredient',
+            options: (options.data?.ingredients ?? []).map((i) => ({
+              value: i.id,
+              label: `${i.name} (${i.unit})`,
+            })),
+          },
+          { name: 'quantity', label: `Taken from stock (${lot.item.unit})`, type: 'number' },
+          { name: 'kitchenQuantity', label: 'Added to the kitchen', type: 'number' },
+          { name: 'reason', label: 'Reason' },
+        ]}
+        defaults={{ ...common, ingredientId: null, kitchenQuantity: null }}
+        onSubmit={(body) =>
+          save('POST', '/inventory/stock/kitchen-transfers', body, 'Stock handed over.', headers)
         }
         onClose={onClose}
       />
@@ -425,6 +459,7 @@ function Lots() {
                     {button('transfer', 'Transfer')}
                   </>
                 )}
+                {can('inventory.manage') && button('kitchen', 'To kitchen')}
                 {can('inventory.adjust') && button('adjust', 'Adjust')}
               </span>
             </div>

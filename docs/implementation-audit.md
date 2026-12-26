@@ -223,6 +223,10 @@ availability and vehicle faults) was added on 26 December 2026: [report](PHASE_1
 | Requests, work orders, priority, technicians, contractors, checklists, costs | Verified                                                                 |
 | Routines, inspections, verification, room availability                       | Verified; due work is opened by a person, reminders are on the dashboard |
 
+The rest of the Phase 15 list (supplier records, procurement report, write-offs, kitchen handover,
+asset assignment and documents, bed and vehicle work) was added on 26 December 2026:
+[report](PHASE_15_REPORT.md).
+
 ## Phase 16: Finance, billing and payments
 
 | Requirement (brief §44, §49)                                                | Finding                                                    |

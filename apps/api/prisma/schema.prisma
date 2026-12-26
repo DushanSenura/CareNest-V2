@@ -1160,6 +1160,8 @@ model Bed {
   room          Room             @relation(fields: [roomId], references: [id], onDelete: Restrict)
   allocations   BedAllocation[]
   reservations  BedReservation[]
+  faults        MaintenanceRequest[]
+  workOrders    WorkOrder[]
 
   @@unique([roomId, label])
   @@map("beds")
@@ -3988,6 +3990,7 @@ model Vehicle {
   trips              Trip[]
   logs               VehicleLog[]
   faults            MaintenanceRequest[]
+  workOrders        WorkOrder[]
 
   @@unique([organizationId, registration])
   @@map("vehicles")
@@ -4104,6 +4107,7 @@ model InventoryItem {
   organization     Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   lots             StockLot[]
   reorderLevels    ReorderLevel[]
+  supplierProducts SupplierProduct[]
 
   @@unique([organizationId, sku])
   @@unique([organizationId, barcode])
@@ -4172,6 +4176,8 @@ enum InventoryMovementKind {
   ADJUSTMENT
   COUNT
   SUPPLIER_RETURN
+  DAMAGED
+  EXPIRED
 
   @@map("inventory_movement_kind")
 }
@@ -4250,6 +4256,10 @@ model Supplier {
   assets           Asset[]
   supplierInvoices SupplierInvoice[]
   quotations       PurchaseQuotation[]
+  categories     String[]           @default([]) @db.VarChar(60)
+  products       SupplierProduct[]
+  contracts      SupplierContract[]
+  documents      RecordDocument[]
 
   @@unique([organizationId, name])
   @@map("suppliers")
@@ -4436,6 +4446,9 @@ model Asset {
   requests          MaintenanceRequest[]
   orders            WorkOrder[]
   schedules         MaintenanceSchedule[]
+  assignedTo        String?         @map("assigned_to") @db.VarChar(160)
+  disposalMethod    String?         @map("disposal_method") @db.VarChar(24)
+  documents         RecordDocument[]
 
   @@unique([organizationId, tag])
   @@index([facilityId, retiredOn])
@@ -4495,6 +4508,9 @@ model MaintenanceRequest {
   room           Room?                    @relation(fields: [roomId], references: [id], onDelete: Restrict)
   asset          Asset?                   @relation(fields: [assetId], references: [id], onDelete: Restrict)
   orders         WorkOrder[]
+  bedId          String? @map("bed_id") @db.Uuid
+  bed            Bed?    @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  area           String? @db.VarChar(160)
 
   @@unique([organizationId, reference])
   @@index([facilityId, status])
@@ -4594,6 +4610,11 @@ model WorkOrder {
   checks         WorkOrderCheck[]
   costs          WorkOrderCost[]
   events         WorkOrderEvent[]
+  bedId          String?  @map("bed_id") @db.Uuid
+  bed            Bed?     @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  vehicleId      String?  @map("vehicle_id") @db.Uuid
+  vehicle        Vehicle? @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  area           String?  @db.VarChar(160)
 
   @@unique([organizationId, reference])
   @@index([facilityId, status, dueOn])
@@ -6462,4 +6483,61 @@ model MealTime {
 
   @@unique([facilityId, period])
   @@map("meal_times")
+}
+
+/// Something a supplier sells, with the price they last quoted for it.
+model SupplierProduct {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  supplierId   String         @map("supplier_id") @db.Uuid
+  itemId       String?        @map("item_id") @db.Uuid
+  name         String         @db.VarChar(200)
+  supplierCode String?        @map("supplier_code") @db.VarChar(60)
+  unitPrice    Decimal?       @map("unit_price") @db.Decimal(14, 2)
+  currency     String?        @db.Char(3)
+  active       Boolean        @default(true)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  supplier     Supplier       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  item         InventoryItem? @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@index([supplierId])
+  @@map("supplier_products")
+}
+
+model SupplierContract {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  supplierId   String   @map("supplier_id") @db.Uuid
+  reference    String   @db.VarChar(60)
+  title        String   @db.VarChar(160)
+  startsOn     DateTime @map("starts_on") @db.Date
+  endsOn       DateTime? @map("ends_on") @db.Date
+  note         String?  @db.VarChar(1000)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  supplier     Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+
+  @@unique([supplierId, reference])
+  @@map("supplier_contracts")
+}
+
+/// A file kept with a supplier or an asset. Archived, never deleted.
+model RecordDocument {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  supplierId     String?   @map("supplier_id") @db.Uuid
+  assetId        String?   @map("asset_id") @db.Uuid
+  title          String    @db.VarChar(160)
+  fileName       String    @map("file_name") @db.VarChar(200)
+  mimeType       String    @map("mime_type") @db.VarChar(100)
+  sizeBytes      Int       @map("size_bytes")
+  sha256         String    @db.Char(64)
+  storageKey     String    @unique @map("storage_key") @db.VarChar(200)
+  uploadedById   String    @map("uploaded_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  archivedAt     DateTime? @map("archived_at") @db.Timestamptz(3)
+  archivedReason String?   @map("archived_reason") @db.VarChar(500)
+  supplier       Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  asset          Asset?    @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@index([supplierId])
+  @@index([assetId])
+  @@map("record_documents")
 }

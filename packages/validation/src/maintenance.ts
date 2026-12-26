@@ -77,6 +77,8 @@ const assetShape = {
   warrantyExpiresOn: optionalDate,
   condition: z.enum(ASSET_CONDITIONS),
   note: optionalText(1000),
+  /** The person or department it is assigned to. */
+  assignedTo: optionalText(160),
 };
 const priced = (value: { purchaseCost?: number | null; currency?: string | null }) =>
   !value.purchaseCost || !!value.currency;
@@ -92,7 +94,19 @@ export const transferAssetSchema = z.strictObject({
   reason: required(500),
   version,
 });
-export const retireAssetSchema = z.strictObject({ reason: required(500), version });
+export const DISPOSAL_METHODS = [
+  'SCRAPPED',
+  'SOLD',
+  'DONATED',
+  'RETURNED_TO_SUPPLIER',
+  'LOST',
+  'OTHER',
+] as const;
+export const retireAssetSchema = z.strictObject({
+  reason: required(500),
+  disposalMethod: z.enum(DISPOSAL_METHODS).default('OTHER'),
+  version,
+});
 export const assetQuerySchema = paginationQuerySchema.extend({
   facilityId: z.uuid().optional(),
   category: z.enum(ASSET_CATEGORIES).optional(),
@@ -106,6 +120,9 @@ export const maintenanceRequestSchema = z.strictObject({
   priority: z.enum(MAINTENANCE_PRIORITIES),
   roomId: optionalId,
   assetId: optionalId,
+  bedId: optionalId,
+  /** A part of the building that is not a room. */
+  area: optionalText(160),
 });
 export const answerRequestSchema = z.strictObject({
   decision: z.enum(['DECLINED', 'CANCELLED']),
@@ -133,6 +150,9 @@ export const createWorkOrderSchema = z
     kind: z.enum(WORK_ORDER_KINDS),
     roomId: optionalId,
     assetId: optionalId,
+    bedId: optionalId,
+    vehicleId: optionalId,
+    area: optionalText(160),
     checklist: checklist.default([]),
     ...orderShape,
   })

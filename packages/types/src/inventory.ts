@@ -11,6 +11,8 @@ export interface InventoryOptions {
     tracksExpiry: boolean;
   })[];
   suppliers: Named[];
+  /** Kitchen ingredients stock can be handed to. Empty for those who cannot move stock. */
+  ingredients: (Named & { unit: string })[];
 }
 
 export interface ItemEntry {
@@ -117,6 +119,7 @@ export interface SupplierEntry {
   phone: string | null;
   address: string | null;
   note: string | null;
+  categories: string[];
   active: boolean;
   performance: {
     orders: number;
@@ -218,4 +221,59 @@ export interface QuotationEntry {
   note: string | null;
   recordedBy: string;
   chosen: { by: string; reason: string } | null;
+}
+
+export interface RecordDocumentEntry {
+  id: string;
+  title: string;
+  fileName: string;
+  uploadedBy: string;
+  at: string;
+  archivedReason: string | null;
+}
+
+export interface SupplierDetail {
+  id: string;
+  name: string;
+  categories: string[];
+  products: {
+    id: string;
+    name: string;
+    supplierCode: string | null;
+    itemId: string | null;
+    unitPrice: string | null;
+    currency: string | null;
+  }[];
+  contracts: {
+    id: string;
+    reference: string;
+    title: string;
+    startsOn: string;
+    endsOn: string | null;
+    note: string | null;
+    state: 'UPCOMING' | 'CURRENT' | 'ENDED';
+  }[];
+  documents: RecordDocumentEntry[];
+  /** Orders, returns and invoices of the caller's facilities, newest first. */
+  history: {
+    kind: 'ORDER' | 'RETURN' | 'INVOICE';
+    id: string;
+    reference: string;
+    date: string;
+    status: string;
+    amount: string | null;
+    currency: string | null;
+  }[];
+}
+
+export interface ProcurementReport {
+  from: string;
+  to: string;
+  requests: { status: string; count: number }[];
+  orders: { status: string; count: number }[];
+  deliveries: number;
+  returns: number;
+  bySupplier: { supplier: string; currency: string; orders: number; value: string }[];
+  /** Supplier invoices dated in the period. */
+  expenses: { currency: string; invoiced: string; paid: string }[];
 }

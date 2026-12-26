@@ -48,7 +48,9 @@ export const PURCHASE_ORDER_STATUSES = [
   'CLOSED',
   'CANCELLED',
 ] as const;
-export const ISSUE_KINDS = ['ISSUED', 'RETURNED', 'SUPPLIER_RETURN'] as const;
+export const ISSUE_KINDS = ['ISSUED', 'RETURNED', 'SUPPLIER_RETURN', 'DAMAGED', 'EXPIRED'] as const;
+/** Losses, which need the right to adjust stock. */
+export const WRITE_OFF_KINDS: readonly string[] = ['DAMAGED', 'EXPIRED'];
 
 const itemShape = {
   sku: required(40),
@@ -131,6 +133,7 @@ const supplierShape = {
   phone: optionalText(32),
   address: optionalText(300),
   note: optionalText(1000),
+  categories: z.array(required(60)).max(12).default([]),
 };
 export const createSupplierSchema = z.strictObject(supplierShape);
 export const updateSupplierSchema = z.strictObject({
@@ -261,3 +264,43 @@ export const supplierReturnSchema = z.strictObject({
 export type QuotationInput = z.infer<typeof quotationSchema>;
 export type ChooseQuotationInput = z.infer<typeof chooseQuotationSchema>;
 export type SupplierReturnInput = z.infer<typeof supplierReturnSchema>;
+
+export const supplierProductSchema = z
+  .strictObject({
+    itemId: optionalId,
+    name: required(200),
+    supplierCode: optionalText(60),
+    unitPrice: z.union([z.literal('').transform(() => null), z.null(), nonNegative]).optional(),
+    currency: z.union([z.literal('').transform(() => null), z.null(), currency]).optional(),
+  })
+  .refine((v) => v.unitPrice === undefined || v.unitPrice === null || !!v.currency, {
+    path: ['currency'],
+    message: 'Say which currency the price is in',
+  });
+export const supplierContractSchema = z
+  .strictObject({
+    reference: required(60),
+    title: required(160),
+    startsOn: z.iso.date('Choose a date'),
+    endsOn: optionalDate,
+    note: optionalText(1000),
+  })
+  .refine((v) => !v.endsOn || v.endsOn >= v.startsOn, {
+    path: ['endsOn'],
+    message: 'End on or after the start',
+  });
+export const recordDocumentSchema = z.strictObject({ title: required(160) });
+export const kitchenTransferSchema = z.strictObject({
+  lotId: id,
+  ingredientId: id,
+  /** Taken from stock, in the item's unit. */
+  quantity,
+  /** Added to the kitchen, in the ingredient's unit. */
+  kitchenQuantity: quantity,
+  reason: required(500),
+});
+
+export type SupplierProductInput = z.output<typeof supplierProductSchema>;
+export type SupplierContractInput = z.output<typeof supplierContractSchema>;
+export type RecordDocumentInput = z.output<typeof recordDocumentSchema>;
+export type KitchenTransferInput = z.output<typeof kitchenTransferSchema>;

@@ -15,6 +15,15 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { addDays } from '../accommodation/state.js';
 import { CareAccess, rule } from '../care/common.js';
+import { StorageService } from '../../infrastructure/storage/storage.service.js';
+import {
+  addRecordDocument,
+  archiveRecordDocument,
+  findRecordDocument,
+  listRecordDocuments,
+  readRecordDocument,
+  type RecordFile,
+} from '../documents/record-documents.js';
 import { invalid } from '../hr/common.js';
 import { lock, ownFacilities, ownFacility } from '../residents/facility.js';
 import { fromDate, namesOf, toDate } from '../residents/records.js';
@@ -48,6 +57,8 @@ const present = (row: Row): AssetEntry => ({
   underRepair: row.orders.length > 0,
   retiredOn: day(row.retiredOn),
   note: row.note,
+  assignedTo: row.assignedTo,
+  disposalMethod: row.disposalMethod,
   version: row.version,
 });
 
@@ -56,6 +67,7 @@ export class AssetsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: CareAccess,
+    private readonly storage: StorageService,
   ) {}
 
   private record(
@@ -157,6 +169,7 @@ export class AssetsService {
     );
     return {
       ...present(row),
+      documents: await listRecordDocuments(this.prisma, { assetId: id }),
       // The tag only: scanning it reveals nothing about the facility or its people.
       qr: await QRCode.toDataURL(row.tag, { margin: 1, width: 240 }),
       events: events.map((event) => ({
@@ -255,6 +268,16 @@ export class AssetsService {
           ? 'Details updated'
           : `Condition changed from ${row.condition} to ${input.condition}`;
       await this.event(tx, actor, id, 'UPDATED', note);
+      const holder = input.assignedTo ?? null;
+      if (input.assignedTo !== undefined && holder !== row.assignedTo) {
+        await this.event(
+          tx,
+          actor,
+          id,
+          'ASSIGNED',
+          holder ? `Assigned to ${holder}` : `No longer assigned to ${row.assignedTo}`,
+        );
+      }
       await this.record(actor, 'asset.updated', id, row, meta, tx);
     });
   }
@@ -322,11 +345,61 @@ export class AssetsService {
       });
       const changed = await tx.asset.updateMany({
         where: { id, version: input.version },
-        data: { retiredOn: toDate(today), version: { increment: 1 } },
+        data: {
+          retiredOn: toDate(today),
+          disposalMethod: input.disposalMethod,
+          version: { increment: 1 },
+        },
       });
       if (changed.count !== 1) throw new ConflictException(versionConflict());
-      await this.event(tx, actor, id, 'RETIRED', input.reason);
+      await this.event(tx, actor, id, 'RETIRED', `${input.disposalMethod}: ${input.reason}`);
       await this.record(actor, 'asset.retired', id, row, meta, tx);
+    });
+  }
+
+  async addDocument(
+    actor: Principal,
+    id: string,
+    title: string,
+    file: RecordFile,
+    meta: RequestMeta,
+  ) {
+    const { row } = await this.find(this.prisma, actor, id);
+    return addRecordDocument(
+      this.prisma,
+      this.storage,
+      { assetId: id, organizationId: row.organizationId },
+      { title, file, uploadedById: actor.userId },
+      async (tx) => {
+        await this.event(tx, actor, id, 'DOCUMENT', `Added ${title}`);
+        await this.record(actor, 'asset.document_added', id, row, meta, tx);
+      },
+    );
+  }
+
+  private async documentRow(actor: Principal, documentId: string) {
+    const document = await findRecordDocument(this.prisma, documentId);
+    if (!document.assetId) throw new NotFoundException('Document not found.');
+    // Throws unless the asset is at one of the caller's facilities.
+    const { row } = await this.find(this.prisma, actor, document.assetId);
+    return { document, asset: row };
+  }
+
+  async downloadDocument(actor: Principal, documentId: string, meta: RequestMeta) {
+    const { document, asset } = await this.documentRow(actor, documentId);
+    const file = await readRecordDocument(this.storage, document);
+    await this.prisma.$transaction((tx) =>
+      this.record(actor, 'asset.document_downloaded', asset.id, asset, meta, tx),
+    );
+    return file;
+  }
+
+  async archiveDocument(actor: Principal, documentId: string, reason: string, meta: RequestMeta) {
+    const { document, asset } = await this.documentRow(actor, documentId);
+    await this.prisma.$transaction(async (tx) => {
+      await archiveRecordDocument(tx, document.id, reason);
+      await this.event(tx, actor, asset.id, 'DOCUMENT', `Archived ${document.title}: ${reason}`);
+      await this.record(actor, 'asset.document_archived', asset.id, asset, meta, tx);
     });
   }
 }

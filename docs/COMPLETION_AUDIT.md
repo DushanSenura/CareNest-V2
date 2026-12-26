@@ -76,25 +76,25 @@ remains in the `carenest-srms_*` volumes.
 "Verified" means covered by the automated suites above. It does not mean a person tried every
 screen, or that a qualified reviewer accepted it.
 
-| Phase                                  | Status                                 | Main gaps                                                          |
-| -------------------------------------- | -------------------------------------- | ------------------------------------------------------------------ |
-| 1 Foundation                           | Completed, CI unverified               | CI result on GitHub                                                |
-| 2 Authentication and organizations     | Completed and verified                 | Email verification policy                                          |
-| 3 Design system and shell              | Partially implemented                  | Shared data table and tabs, approved logo and dashboard mock-up    |
-| 4 Super Admin                          | Partially implemented                  | Platform invoices, feature flags                                   |
-| 5 Facility and branch                  | Completed and verified                 | Branding and regional settings                                     |
-| 6 Residents and admissions             | Partially implemented                  | Photographs, previews, retention, malware scanning                 |
-| 7 Rooms and beds                       | Completed and verified                 |                                                                    |
-| 8 Care plans and daily care            | Partially implemented                  | Second reviewer: an author can approve their own care plan         |
-| 9 Clinical                             | Partially implemented                  | Automatic alerts, incident attachments without a resident          |
-| 10 Medication                          | Partially implemented                  | Barcode check, controlled-drug register, witness, interaction data |
-| 11 Staff, HR, payroll                  | Completed and verified                 | Statutory figures need qualified review                            |
-| 12 Tasks, shifts, appointments         | Completed and verified                 |                                                                    |
-| 13 Meals and nutrition                 | Completed and verified                 | Clinical rules need qualified review; [report](PHASE_13_REPORT.md) |
-| 14 Activities, visitors, transport     | Completed and verified                 | Notifications, vehicle documents; [report](PHASE_14_REPORT.md)     |
-| 15 Inventory, procurement, maintenance | Partially implemented                  | Supplier categories, products, contracts and documents             |
-| 16 Finance                             | Partially implemented, gateway blocked | Taxes, invoice delivery and reminders, subscription invoices       |
-| 17 Communication and family            | Completed and verified                 |                                                                    |
-| 18 Reporting, security, audit          | Partially implemented                  | Retention, backup schedules, storage limit                         |
-| 19 PWA, AI, integrations               | PWA verified in Chromium; rest blocked | Offline recording needs a decision; no AI or external providers    |
-| 20 Testing and release                 | Partially implemented                  | Load test, device and screen-reader testing, external reviews      |
+| Phase                                  | Status                                 | Main gaps                                                           |
+| -------------------------------------- | -------------------------------------- | ------------------------------------------------------------------- |
+| 1 Foundation                           | Completed, CI unverified               | CI result on GitHub                                                 |
+| 2 Authentication and organizations     | Completed and verified                 | Email verification policy                                           |
+| 3 Design system and shell              | Partially implemented                  | Shared data table and tabs, approved logo and dashboard mock-up     |
+| 4 Super Admin                          | Partially implemented                  | Platform invoices, feature flags                                    |
+| 5 Facility and branch                  | Completed and verified                 | Branding and regional settings                                      |
+| 6 Residents and admissions             | Partially implemented                  | Photographs, previews, retention, malware scanning                  |
+| 7 Rooms and beds                       | Completed and verified                 |                                                                     |
+| 8 Care plans and daily care            | Partially implemented                  | Second reviewer: an author can approve their own care plan          |
+| 9 Clinical                             | Partially implemented                  | Automatic alerts, incident attachments without a resident           |
+| 10 Medication                          | Partially implemented                  | Barcode check, controlled-drug register, witness, interaction data  |
+| 11 Staff, HR, payroll                  | Completed and verified                 | Statutory figures need qualified review                             |
+| 12 Tasks, shifts, appointments         | Completed and verified                 |                                                                     |
+| 13 Meals and nutrition                 | Completed and verified                 | Clinical rules need qualified review; [report](PHASE_13_REPORT.md)  |
+| 14 Activities, visitors, transport     | Completed and verified                 | Notifications, vehicle documents; [report](PHASE_14_REPORT.md)      |
+| 15 Inventory, procurement, maintenance | Completed and verified                 | Work-order parts not taken from stock; [report](PHASE_15_REPORT.md) |
+| 16 Finance                             | Partially implemented, gateway blocked | Taxes, invoice delivery and reminders, subscription invoices        |
+| 17 Communication and family            | Completed and verified                 |                                                                     |
+| 18 Reporting, security, audit          | Partially implemented                  | Retention, backup schedules, storage limit                          |
+| 19 PWA, AI, integrations               | PWA verified in Chromium; rest blocked | Offline recording needs a decision; no AI or external providers     |
+| 20 Testing and release                 | Partially implemented                  | Load test, device and screen-reader testing, external reviews       |

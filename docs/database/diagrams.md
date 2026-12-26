@@ -309,6 +309,7 @@ erDiagram
   Facility ||--o{ MaintenanceRequest : "organizationId, facilityId"
   Room |o--o{ MaintenanceRequest : "roomId"
   Asset |o--o{ MaintenanceRequest : "assetId"
+  Bed |o--o{ MaintenanceRequest : "bedId"
   Organization ||--o{ Contractor : "organizationId"
   Facility ||--o{ MaintenanceSchedule : "organizationId, facilityId"
   Room |o--o{ MaintenanceSchedule : "roomId"
@@ -319,6 +320,8 @@ erDiagram
   Room |o--o{ WorkOrder : "roomId"
   Asset |o--o{ WorkOrder : "assetId"
   Contractor |o--o{ WorkOrder : "contractorId"
+  Bed |o--o{ WorkOrder : "bedId"
+  Vehicle |o--o{ WorkOrder : "vehicleId"
   WorkOrder ||--o{ WorkOrderCheck : "orderId"
   WorkOrder ||--o{ WorkOrderCost : "orderId"
   WorkOrder ||--o{ WorkOrderEvent : "orderId"
@@ -512,4 +515,15 @@ erDiagram
   Resident ||--o{ NutritionEntry : "residentId"
   Organization ||--o{ DietPlanTemplate : "organizationId"
   Facility ||--o{ MealTime : "facilityId"
+```
+
+## Supply completion
+
+```mermaid
+erDiagram
+  Supplier ||--o{ SupplierProduct : "supplierId"
+  InventoryItem |o--o{ SupplierProduct : "itemId"
+  Supplier ||--o{ SupplierContract : "supplierId"
+  Supplier |o--o{ RecordDocument : "supplierId"
+  Asset |o--o{ RecordDocument : "assetId"
 ```

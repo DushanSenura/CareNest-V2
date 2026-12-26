@@ -53,13 +53,23 @@ const place = {
   room: { select: { id: true, number: true } },
   asset: { select: { id: true, name: true, tag: true } },
 } as const;
+/** Requests and orders can also name a bed; routines cannot. */
+const workPlace = {
+  ...place,
+  bed: { select: { id: true, label: true, room: { select: { number: true } } } },
+} as const;
+const bedRef = (bed: { id: string; label: string; room: { number: string } } | null) =>
+  bed ? { id: bed.id, name: `Room ${bed.room.number}, bed ${bed.label}` } : null;
+const vehicleRef = (vehicle: { id: string; name: string; registration: string } | null) =>
+  vehicle ? { id: vehicle.id, name: `${vehicle.name} (${vehicle.registration})` } : null;
 const roomRef = (room: { id: string; number: string } | null) =>
   room ? { id: room.id, name: room.number } : null;
 const assetRef = (asset: { id: string; name: string; tag: string } | null) =>
   asset ? { id: asset.id, name: `${asset.name} (${asset.tag})` } : null;
 
 const orderInclude = {
-  ...place,
+  ...workPlace,
+  vehicle: { select: { id: true, name: true, registration: true } },
   contractor: { select: { id: true, name: true } },
 } satisfies Prisma.WorkOrderInclude;
 type OrderRow = Prisma.WorkOrderGetPayload<{ include: typeof orderInclude }>;
@@ -113,6 +123,18 @@ export class WorkService {
     const facilities = await ownFacilities(this.prisma, actor);
     const ids = facilities.map((row) => row.id);
     const runs = this.runs(actor) || actor.permissions.has('assets.read');
+    const [beds, vehicles] = await Promise.all([
+      this.prisma.bed.findMany({
+        where: { room: { facilityId: { in: ids } }, archivedAt: null },
+        select: { id: true, label: true, roomId: true, room: true },
+        orderBy: [{ room: { number: 'asc' } }, { label: 'asc' }],
+        take: 2000,
+      }),
+      this.prisma.vehicle.findMany({
+        where: { facilityId: { in: ids }, status: { not: 'RETIRED' } },
+        orderBy: { name: 'asc' },
+      }),
+    ]);
     const [rooms, assets, contractors, suppliers, staff] = await Promise.all([
       this.prisma.room.findMany({
         where: { facilityId: { in: ids } },
@@ -158,6 +180,17 @@ export class WorkService {
         name: `${row.name} (${row.tag})`,
         facilityId: row.facilityId,
       })),
+      beds: beds.map((row) => ({
+        id: row.id,
+        name: `Room ${row.room.number}, bed ${row.label}`,
+        roomId: row.roomId,
+        facilityId: row.room.facilityId,
+      })),
+      vehicles: vehicles.map((row) => ({
+        id: row.id,
+        name: `${row.name} (${row.registration})`,
+        facilityId: row.facilityId,
+      })),
       contractors,
       suppliers,
       staff: staff.map((row) => ({
@@ -167,11 +200,40 @@ export class WorkService {
     };
   }
 
+  /** A bed says which room it is in. */
+  private async roomOf(
+    tx: Prisma.TransactionClient,
+    input: { roomId?: string | null; bedId?: string | null },
+  ) {
+    if (input.roomId) return input.roomId;
+    if (!input.bedId) return null;
+    return (await tx.bed.findUniqueOrThrow({ where: { id: input.bedId } })).roomId;
+  }
+
   private async assertPlace(
     tx: Prisma.TransactionClient,
     facilityId: string,
-    input: { roomId?: string | null; assetId?: string | null },
+    input: {
+      roomId?: string | null;
+      assetId?: string | null;
+      bedId?: string | null;
+      vehicleId?: string | null;
+    },
   ) {
+    if (input.bedId) {
+      const bed = await tx.bed.findFirst({
+        where: { id: input.bedId, archivedAt: null, room: { facilityId } },
+      });
+      if (!bed || (input.roomId && bed.roomId !== input.roomId)) {
+        throw invalid('bedId', 'Choose a bed of this room and facility.');
+      }
+    }
+    if (
+      input.vehicleId &&
+      !(await tx.vehicle.count({ where: { id: input.vehicleId, facilityId } }))
+    ) {
+      throw invalid('vehicleId', 'Choose a vehicle of this facility.');
+    }
     if (input.roomId && !(await tx.room.count({ where: { id: input.roomId, facilityId } }))) {
       throw invalid('roomId', 'Choose a room of this facility.');
     }
@@ -201,7 +263,11 @@ export class WorkService {
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.maintenanceRequest.findMany({
         where,
-        include: { ...place, orders: { orderBy: { createdAt: 'desc' }, take: 1 } },
+        include: {
+          ...workPlace,
+          vehicle: { select: { id: true, name: true, registration: true } },
+          orders: { orderBy: { createdAt: 'desc' }, take: 1 },
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         ...pageArgs(query),
       }),
@@ -220,6 +286,9 @@ export class WorkService {
       priority: row.priority,
       room: roomRef(row.room),
       asset: assetRef(row.asset),
+      bed: bedRef(row.bed),
+      vehicle: vehicleRef(row.vehicle),
+      area: row.area,
       status: row.status,
       requestedBy: names(row.requestedById),
       requestedByMe: row.requestedById === actor.userId,
@@ -244,7 +313,7 @@ export class WorkService {
       const row = await tx.maintenanceRequest.create({
         data: {
           ...input,
-          roomId: input.roomId ?? null,
+          roomId: await this.roomOf(tx, input),
           assetId: input.assetId ?? null,
           organizationId: own.organizationId,
           reference: await nextReference(tx, own.organizationId, 'MR'),
@@ -317,6 +386,9 @@ export class WorkService {
         priority: row.priority,
         room: roomRef(row.room),
         asset: assetRef(row.asset),
+        bed: bedRef(row.bed),
+        vehicle: vehicleRef(row.vehicle),
+        area: row.area,
         assignee: row.assigneeId ? { id: row.assigneeId, name: names(row.assigneeId) } : null,
         contractor: row.contractor,
         dueOn: fromDate(row.dueOn),
@@ -470,12 +542,14 @@ export class WorkService {
       await this.assertPlace(tx, own.id, input);
       await this.assertPeople(tx, own.organizationId, own.id, input);
       if (input.dueOn < own.today) throw invalid('dueOn', 'Choose today or later.');
+      let vehicleId = input.vehicleId ?? null;
       if (input.requestId) {
         await lock(tx, `maintenance_request.${input.requestId}`);
         const request = await tx.maintenanceRequest.findFirst({
           where: { id: input.requestId, facilityId: own.id, status: 'OPEN' },
         });
         if (!request) throw invalid('requestId', 'Choose an open request of this facility.');
+        vehicleId ??= request.vehicleId;
         await tx.maintenanceRequest.update({
           where: { id: request.id },
           data: { status: 'ACCEPTED', version: { increment: 1 } },
@@ -486,8 +560,9 @@ export class WorkService {
         data: {
           ...fields,
           requestId: input.requestId ?? null,
-          roomId: input.roomId ?? null,
+          roomId: await this.roomOf(tx, input),
           assetId: input.assetId ?? null,
+          vehicleId,
           assigneeId: input.assigneeId ?? null,
           contractorId: input.contractorId ?? null,
           organizationId: own.organizationId,

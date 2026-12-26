@@ -2,8 +2,9 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { hasPermission, type Permission, ROLES } from '@carenest/permissions';
 import { randomUUID } from 'node:crypto';
 import type { Response } from 'supertest';
+import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { type Browser, createTestApp, type Tenant, testEnv, World } from './support.js';
+import { type Browser, createTestApp, ORIGIN, type Tenant, testEnv, World } from './support.js';
 
 let app: NestExpressApplication;
 let world: World;
@@ -120,6 +121,26 @@ const ROUTES: [Method, string, Permission[]][] = [
   ['post', `/procurement/requests/${id}/quotations`, ['procurement.manage']],
   ['post', `/procurement/quotations/${id}/selection`, ['procurement.manage']],
   ['post', `/procurement/orders/${id}/returns`, ['procurement.manage']],
+  [
+    'get',
+    `/procurement/suppliers/${id}`,
+    ['suppliers.manage', 'procurement.manage', 'procurement.approve', 'expenses.manage'],
+  ],
+  [
+    'get',
+    `/procurement/supplier-documents/${id}/download`,
+    ['suppliers.manage', 'procurement.manage', 'procurement.approve', 'expenses.manage'],
+  ],
+  ['post', `/procurement/suppliers/${id}/products`, ['suppliers.manage']],
+  ['post', `/procurement/suppliers/${id}/products/${id}/removal`, ['suppliers.manage']],
+  ['post', `/procurement/suppliers/${id}/contracts`, ['suppliers.manage']],
+  ['post', `/procurement/suppliers/${id}/documents`, ['suppliers.manage']],
+  ['post', `/procurement/supplier-documents/${id}/archive`, ['suppliers.manage']],
+  ['get', '/procurement/report', ['procurement.manage', 'procurement.approve', 'expenses.manage']],
+  ['post', '/inventory/stock/kitchen-transfers', MANAGE_STOCK],
+  ['get', `/assets/documents/${id}/download`, ASSETS],
+  ['post', `/assets/documents/${id}/archive`, ['assets.manage']],
+  ['post', `/assets/${id}/documents`, ['assets.manage']],
   ['get', '/assets', ASSETS],
   ['get', `/assets/${id}`, ASSETS],
   ['post', '/assets', ['assets.manage']],
@@ -642,5 +663,195 @@ describe('maintenance', () => {
       ),
     ).toBe('WORK_OPEN');
     await expect(world.prisma.asset.delete({ where: { id: asset.id } })).rejects.toThrow();
+  });
+});
+
+const PDF = Buffer.from('%PDF-1.4 fictional');
+function upload(browser: Browser, path: string, title: string, file = PDF) {
+  return request(app.getHttpServer())
+    .post(`/api/v1${path}`)
+    .set({
+      origin: ORIGIN,
+      cookie: [...browser.cookies].map(([k, v]) => `${k}=${v}`).join('; '),
+      'x-csrf-token': browser.cookies.get('cn_csrf') ?? '',
+    })
+    .field('title', title)
+    .attach('file', file, 'fictional.pdf');
+}
+
+describe('supplier records', () => {
+  it('keeps categories, products, contracts and documents inside the organization', async () => {
+    const t = await team();
+    const { browser } = t.stores;
+    const { id: supplierId } = await ok(
+      browser.post('/procurement/suppliers', {
+        name: 'Fictional Traders',
+        categories: ['Consumables'],
+      }),
+      201,
+    );
+    const base = `/procurement/suppliers/${supplierId}`;
+    expect(await statusOf(browser.post(`${base}/products`, { name: 'x', unitPrice: 5 }))).toBe(400);
+    const product = await ok(
+      browser.post(`${base}/products`, { name: 'Gloves', unitPrice: 5, currency: 'LKR' }),
+      201,
+    );
+    const contract = { reference: 'C-1', title: 'Supply', startsOn: today };
+    await ok(browser.post(`${base}/contracts`, contract), 201);
+    expect(await codeOf(browser.post(`${base}/contracts`, contract))).toBe('DUPLICATE_CONTRACT');
+    expect(
+      (await upload(browser, `${base}/documents`, 'Bad', Buffer.from('not a pdf'))).status,
+    ).toBe(400);
+    const document = (await upload(browser, `${base}/documents`, 'Agreement')).body.data;
+    const detail = await ok(browser.get(base));
+    expect(detail.categories).toEqual(['Consumables']);
+    expect(detail.contracts[0].state).toBe('CURRENT');
+    expect(detail.documents.map((d: { title: string }) => d.title)).toEqual(['Agreement']);
+    const download = `/procurement/supplier-documents/${document.id}/download`;
+    expect(await statusOf(browser.get(download))).toBe(200);
+    await ok(browser.post(`${base}/products/${product.id}/removal`), 200);
+    expect((await ok(browser.get(base))).products).toEqual([]);
+
+    const other = await team();
+    expect(await statusOf(other.stores.browser.get(base))).toBe(404);
+    expect(await statusOf(other.stores.browser.get(download))).toBe(404);
+    expect((await upload(other.stores.browser, `${base}/documents`, 'x')).status).toBe(404);
+  });
+});
+
+describe('kitchen transfers and write-offs', () => {
+  it('moves stock to the kitchen once and writes off only what has expired', async () => {
+    const t = await team();
+    const c = await catalogue(t);
+    const { browser } = t.stores;
+    const lot = await ok(
+      once(browser, '/inventory/stock/opening', {
+        itemId: c.itemId,
+        locationId: c.main,
+        quantity: 10,
+        unitCost: 2,
+        reason: 'Opening',
+      }),
+      201,
+    );
+    const ingredient = await world.prisma.ingredient.create({
+      data: {
+        organizationId: t.tenant.organizationId,
+        name: 'Fictional flour',
+        unit: 'g',
+        allergens: [],
+      },
+    });
+    const body = {
+      lotId: lot.id,
+      ingredientId: ingredient.id,
+      quantity: 2,
+      kitchenQuantity: 2000,
+      reason: 'Baking',
+    };
+    const key = randomUUID();
+    await ok(once(browser, '/inventory/stock/kitchen-transfers', body, key), 201);
+    await ok(once(browser, '/inventory/stock/kitchen-transfers', body, key), 201);
+    expect(await quantityOf(lot.id)).toBe(8);
+    const shelf = await world.prisma.kitchenStock.findFirstOrThrow({
+      where: { ingredientId: ingredient.id },
+    });
+    expect(Number(shelf.quantity)).toBe(2000);
+    expect(
+      await codeOf(once(browser, '/inventory/stock/kitchen-transfers', { ...body, quantity: 100 })),
+    ).toBe('INSUFFICIENT_STOCK');
+    const writeOff = (kind: string) =>
+      once(browser, '/inventory/stock/issues', {
+        lotId: lot.id,
+        kind,
+        quantity: 1,
+        reason: 'Fictional',
+      });
+    expect(await codeOf(writeOff('EXPIRED'))).toBe('NOT_EXPIRED');
+    await ok(writeOff('DAMAGED'), 201);
+    expect(await quantityOf(lot.id)).toBe(7);
+  });
+});
+
+describe('asset records and work on beds and vehicles', () => {
+  it('records assignment, documents, disposal and where work is needed', async () => {
+    const t = await team();
+    const { browser } = t.technician;
+    const facilityId = t.tenant.facilityId;
+    const asset = {
+      tag: `FX-${randomUUID().slice(0, 6)}`,
+      name: 'Fictional hoist',
+      category: 'MOBILITY',
+      condition: 'GOOD',
+    };
+    const manager = browser;
+    const { id: assetId } = await ok(manager.post('/assets', { facilityId, ...asset }), 201);
+    await ok(manager.put(`/assets/${assetId}`, { ...asset, assignedTo: 'Ward A', version: 1 }));
+    const document = (await upload(manager, `/assets/${assetId}/documents`, 'Manual')).body.data;
+    await ok(
+      manager.post(`/assets/${assetId}/retirement`, {
+        reason: 'Fictional',
+        disposalMethod: 'SOLD',
+        version: 2,
+      }),
+    );
+    const detail = await ok(manager.get(`/assets/${assetId}`));
+    expect(detail).toMatchObject({ assignedTo: 'Ward A', disposalMethod: 'SOLD' });
+    expect(detail.documents).toHaveLength(1);
+
+    const building = await world.prisma.building.create({
+      data: { ...facilityOf(t.tenant), code: 'B', name: 'Block' },
+    });
+    const floor = await world.prisma.floor.create({
+      data: { buildingId: building.id, level: 0, name: 'Ground' },
+    });
+    const room = await world.prisma.room.create({
+      data: { ...facilityOf(t.tenant), floorId: floor.id, number: '1', features: [] },
+    });
+    const bed = await world.prisma.bed.create({ data: { roomId: room.id, label: 'A' } });
+    const vehicle = await world.prisma.vehicle.create({
+      data: {
+        ...facilityOf(t.tenant),
+        registration: 'FX-1',
+        name: 'Fictional van',
+        seats: 4,
+        wheelchairSpaces: 0,
+      },
+    });
+    const work = {
+      facilityId,
+      kind: 'REPAIR',
+      title: 'Fictional repair',
+      priority: 'NORMAL',
+      dueOn: today,
+      takesRoomOut: false,
+    };
+    const onBed = await ok(browser.post('/maintenance/orders', { ...work, bedId: bed.id }), 201);
+    expect(await ok(browser.get(`/maintenance/orders/${onBed.id}`))).toMatchObject({
+      bed: { id: bed.id },
+      room: { id: room.id },
+    });
+    const onVan = await ok(
+      browser.post('/maintenance/orders', { ...work, vehicleId: vehicle.id, area: 'Garage' }),
+      201,
+    );
+    expect(await ok(browser.get(`/maintenance/orders/${onVan.id}`))).toMatchObject({
+      vehicle: { id: vehicle.id },
+      area: 'Garage',
+    });
+
+    const other = await team();
+    expect(
+      await statusOf(other.technician.browser.get(`/assets/documents/${document.id}/download`)),
+    ).toBe(404);
+    expect(
+      await statusOf(
+        other.technician.browser.post('/maintenance/orders', {
+          ...work,
+          facilityId: other.tenant.facilityId,
+          bedId: bed.id,
+        }),
+      ),
+    ).toBe(400);
   });
 });

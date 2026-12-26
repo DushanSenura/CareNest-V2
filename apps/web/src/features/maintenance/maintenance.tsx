@@ -34,11 +34,13 @@ import {
   WORK_ORDER_KINDS,
   workOrderCostSchema,
   workOrderStepSchema,
+  DISPOSAL_METHODS,
 } from '@carenest/validation';
 import Link from 'next/link';
 import { useState } from 'react';
 import { z } from 'zod';
 import { ActionButton, formSchema, toList } from '@/components/forms/actions';
+import { RecordDocuments } from '@/components/forms/record-documents';
 import { EntityDialog, type FieldConfig } from '@/components/forms/entity-dialog';
 import { RecordList, useRecords } from '@/components/forms/record-list';
 import { RowsDialog } from '@/components/forms/rows-dialog';
@@ -76,7 +78,7 @@ function usePlaceFields(fixed?: string) {
     type: 'select',
     placeholder: 'Choose a facility',
     options: facilities.map((f) => ({ value: f.id, label: f.name })),
-    resets: ['roomId', 'assetId'],
+    resets: ['roomId', 'assetId', 'bedId', 'vehicleId'],
   };
   const room: FieldConfig = {
     name: 'roomId',
@@ -92,11 +94,29 @@ function usePlaceFields(fixed?: string) {
     placeholder: 'No particular asset',
     options: here(data?.assets ?? []),
   };
+  const bed: FieldConfig = {
+    name: 'bedId',
+    label: 'Bed',
+    type: 'select',
+    placeholder: 'No particular bed',
+    options: here(data?.beds ?? []),
+  };
+  const vehicle: FieldConfig = {
+    name: 'vehicleId',
+    label: 'Vehicle',
+    type: 'select',
+    placeholder: 'No vehicle',
+    options: here(data?.vehicles ?? []),
+  };
+  const area: FieldConfig = { name: 'area', label: 'Building area, if not a room' };
   return {
     data,
     facility,
     room,
     asset,
+    bed,
+    vehicle,
+    area,
     facilityId: own ?? (facilities.length === 1 ? facilities[0]!.id : null),
   };
 }
@@ -157,6 +177,9 @@ function NewOrderDialog({
           kind: z.string(),
           roomId: z.string().nullable(),
           assetId: z.string().nullable(),
+          bedId: z.string().nullable(),
+          vehicleId: z.string().nullable(),
+          area: z.string(),
           checklist: z.string(),
         },
         createWorkOrderSchema,
@@ -173,7 +196,10 @@ function NewOrderDialog({
           options: choices(MAINTENANCE_PRIORITIES),
         },
         place.room,
+        place.bed,
         place.asset,
+        place.vehicle,
+        place.area,
         { name: 'dueOn', label: 'Due', type: 'date' },
         {
           name: 'takesRoomOut',
@@ -196,6 +222,9 @@ function NewOrderDialog({
         priority: request?.priority ?? 'NORMAL',
         roomId: request?.room?.id ?? null,
         assetId: request?.asset?.id ?? null,
+        bedId: request?.bed?.id ?? null,
+        vehicleId: request?.vehicle?.id ?? null,
+        area: request?.area ?? '',
         dueOn: today(),
         takesRoomOut: false,
         assigneeId: null,
@@ -232,6 +261,8 @@ function ReportDialog({ onClose }: { onClose: () => void }) {
           priority: z.string(),
           roomId: z.string().nullable(),
           assetId: z.string().nullable(),
+          bedId: z.string().nullable(),
+          area: z.string(),
         },
         maintenanceRequestSchema,
       )}
@@ -246,7 +277,9 @@ function ReportDialog({ onClose }: { onClose: () => void }) {
           options: choices(MAINTENANCE_PRIORITIES),
         },
         place.room,
+        place.bed,
         place.asset,
+        place.area,
       ]}
       defaults={{
         facilityId: place.facilityId,
@@ -255,6 +288,8 @@ function ReportDialog({ onClose }: { onClose: () => void }) {
         priority: 'NORMAL',
         roomId: null,
         assetId: null,
+        bedId: null,
+        area: '',
       }}
       onSubmit={(body) => save('POST', '/maintenance/requests', body, 'Report sent.')}
       onClose={onClose}
@@ -305,8 +340,10 @@ export function MaintenanceRequestsPage() {
                 <p className="text-muted-foreground">
                   {request.requestedBy} · {request.facility.name}
                   {request.room && ` · room ${request.room.name}`}
-                  {request.asset && ` · ${request.asset.name}`} ·{' '}
-                  {formatDateTime(request.createdAt)}
+                  {request.asset && ` · ${request.asset.name}`}
+                  {request.bed && ` · ${request.bed.name}`}
+                  {request.vehicle && ` · ${request.vehicle.name}`}
+                  {request.area && ` · ${request.area}`} · {formatDateTime(request.createdAt)}
                 </p>
                 {request.decisionNote && <p>Note: {request.decisionNote}</p>}
                 {request.workOrder && (
@@ -425,6 +462,9 @@ export function WorkOrdersPage() {
                 {humanise(order.kind)} · due {formatDay(order.dueOn)} · {order.facility.name}
                 {order.room && ` · room ${order.room.name}`}
                 {order.asset && ` · ${order.asset.name}`}
+                {order.bed && ` · ${order.bed.name}`}
+                {order.vehicle && ` · ${order.vehicle.name}`}
+                {order.area && ` · ${order.area}`}
                 {order.assignee && ` · ${order.assignee.name}`}
               </p>
             </div>
@@ -644,6 +684,9 @@ export function WorkOrderView({ order }: { order: WorkOrderDetail }) {
             ['Due', formatDay(order.dueOn)],
             ['Room', order.room?.name ?? 'None'],
             ['Asset', order.asset?.name ?? 'None'],
+            ['Bed', order.bed?.name ?? 'None'],
+            ['Vehicle', order.vehicle?.name ?? 'None'],
+            ['Building area', order.area ?? 'None'],
             ['Room out of use while working', order.takesRoomOut ? 'Yes' : 'No'],
             ['Technician', order.assignee?.name ?? 'Not assigned'],
             ['Contractor', order.contractor?.name ?? 'None'],
@@ -726,6 +769,7 @@ const assetShape = {
   warrantyExpiresOn: z.string(),
   condition: z.string(),
   note: z.string(),
+  assignedTo: z.string(),
 };
 
 function AssetDialog({ asset, onClose }: { asset?: AssetEntry; onClose: () => void }) {
@@ -746,6 +790,7 @@ function AssetDialog({ asset, onClose }: { asset?: AssetEntry; onClose: () => vo
     warrantyExpiresOn: asset?.warrantyExpiresOn ?? '',
     condition: asset?.condition ?? 'GOOD',
     note: asset?.note ?? '',
+    assignedTo: asset?.assignedTo ?? '',
   };
   return (
     <EntityDialog
@@ -770,6 +815,7 @@ function AssetDialog({ asset, onClose }: { asset?: AssetEntry; onClose: () => vo
         { name: 'serialNumber', label: 'Serial number' },
         place.room,
         { name: 'location', label: 'Other location' },
+        { name: 'assignedTo', label: 'Assigned to (person or department)' },
         {
           name: 'supplierId',
           label: 'Supplier',
@@ -899,6 +945,10 @@ export function AssetView({ asset }: { asset: AssetDetail }) {
               ['Facility', asset.facility.name],
               ['Room', asset.room?.name ?? 'None'],
               ['Location', asset.location],
+              ['Assigned to', asset.assignedTo ?? 'Nobody'],
+              ...(asset.disposalMethod
+                ? [['Disposal', humanise(asset.disposalMethod)] as [string, string]]
+                : []),
               ['Serial number', asset.serialNumber],
               ['Supplier', asset.supplier?.name],
               ['Purchased', asset.purchasedOn && formatDay(asset.purchasedOn)],
@@ -930,6 +980,12 @@ export function AssetView({ asset }: { asset: AssetDetail }) {
           </div>
         </Panel>
       </div>
+      <RecordDocuments
+        documents={asset.documents}
+        uploadPath={`/assets/${asset.id}/documents`}
+        documentPath="/assets/documents"
+        manages={can('assets.manage')}
+      />
       <Panel title="Work on this asset">
         {asset.workOrders.length === 0 ? (
           <EmptyState title="No work recorded" />
@@ -1000,8 +1056,16 @@ export function AssetView({ asset }: { asset: AssetDetail }) {
           description="The record is kept. Its routine maintenance stops."
           submitLabel="Retire asset"
           schema={retireAssetSchema}
-          fields={[{ name: 'reason', label: 'Reason', type: 'textarea' }]}
-          defaults={{ reason: '', version: asset.version }}
+          fields={[
+            {
+              name: 'disposalMethod',
+              label: 'What happens to it',
+              type: 'select',
+              options: choices(DISPOSAL_METHODS),
+            },
+            { name: 'reason', label: 'Reason', type: 'textarea' },
+          ]}
+          defaults={{ disposalMethod: 'SCRAPPED', reason: '', version: asset.version }}
           onSubmit={(body) =>
             save('POST', `/assets/${asset.id}/retirement`, body, 'Asset retired.')
           }

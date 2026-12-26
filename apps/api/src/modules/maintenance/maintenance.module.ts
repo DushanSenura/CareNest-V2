@@ -9,8 +9,9 @@ import {
   Post,
   Put,
   Query,
+  UploadedFile,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiTags, ApiConsumes } from '@nestjs/swagger';
 import {
   answerRequestSchema,
   type AnswerRequestInput,
@@ -52,11 +53,17 @@ import {
   type WorkOrderQuery,
   workOrderStepSchema,
   type WorkOrderStepInput,
+  archiveDocumentSchema,
+  type ArchiveDocumentInput,
+  recordDocumentSchema,
+  type RecordDocumentInput,
 } from '@carenest/validation';
 import { CurrentPrincipal, Meta, RequirePermission } from '../../common/security/decorators.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import { ApiZodBody, ZodPipe } from '../../common/zod.js';
 import { CareAccess } from '../care/common.js';
+import { attachment, requireFile, SingleFile } from '../../common/upload.js';
+import type { RecordFile } from '../documents/record-documents.js';
 import { StaffDirectory } from '../incidents/staff.js';
 import { AssetsService } from './assets.service.js';
 import { WorkService } from './work.service.js';
@@ -67,6 +74,43 @@ type Id = string;
 @Controller('assets')
 export class AssetsController {
   constructor(private readonly service: AssetsService) {}
+
+  @RequirePermission('assets.read', 'assets.manage')
+  @Get('documents/:id/download')
+  downloadDocument(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.downloadDocument(actor, id, meta).then(attachment);
+  }
+
+  @RequirePermission('assets.manage')
+  @Post('documents/:id/archive')
+  @HttpCode(200)
+  @ApiZodBody(archiveDocumentSchema)
+  archiveDocument(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(archiveDocumentSchema)) body: ArchiveDocumentInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.archiveDocument(actor, id, body.reason, meta);
+  }
+
+  @RequirePermission('assets.manage')
+  @Post(':id/documents')
+  @ApiConsumes('multipart/form-data')
+  @SingleFile()
+  addDocument(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: RecordFile | undefined,
+    @Body(new ZodPipe(recordDocumentSchema)) body: RecordDocumentInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.addDocument(actor, id, body.title, requireFile(file), meta);
+  }
 
   @RequirePermission('assets.read', 'assets.manage')
   @Get()

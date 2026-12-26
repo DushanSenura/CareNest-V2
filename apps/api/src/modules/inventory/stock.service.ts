@@ -2,7 +2,12 @@
  * The inventory catalogue, locations and the stock ledger. A balance changes only together with a
  * movement that explains it, and never goes below zero.
  */
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
 import type {
   CountEntry,
   InventoryMovementEntry,
@@ -28,7 +33,9 @@ import type {
   StockTransferInput,
   UpdateItemInput,
   UpdateLocationInput,
+  KitchenTransferInput,
 } from '@carenest/validation';
+import { WRITE_OFF_KINDS } from '@carenest/validation';
 import { runOnce } from '../../common/idempotency.js';
 import { contains, Page, pageArgs, versionConflict } from '../../common/pagination.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
@@ -125,6 +132,13 @@ export class StockService {
         tracksExpiry: row.tracksExpiry,
       })),
       suppliers,
+      ingredients: actor.permissions.has('inventory.manage')
+        ? await this.prisma.ingredient.findMany({
+            where: { organizationId, active: true },
+            select: { id: true, name: true, unit: true },
+            orderBy: { name: 'asc' },
+          })
+        : [],
     };
   }
 
@@ -455,6 +469,12 @@ export class StockService {
   issue(actor: Principal, key: string | undefined, input: StockIssueInput, meta: RequestMeta) {
     return runOnce(this.prisma, actor.userId, key, 'stock.issue', input, async (tx) => {
       const { row, today } = await this.lot(tx, actor, input.lotId);
+      if (WRITE_OFF_KINDS.includes(input.kind) && !actor.permissions.has('inventory.adjust')) {
+        throw new ForbiddenException('Writing stock off needs the right to adjust stock.');
+      }
+      if (input.kind === 'EXPIRED' && !(row.expiresOn && fromDate(row.expiresOn) < today)) {
+        throw rule('NOT_EXPIRED', 'That batch has not expired.');
+      }
       if (input.kind === 'ISSUED' && row.expiresOn && fromDate(row.expiresOn) < today) {
         throw rule('BATCH_EXPIRED', 'Expired stock cannot be issued.');
       }
@@ -470,6 +490,50 @@ export class StockService {
         tx,
         { kind: input.kind },
       );
+      return { id: row.id };
+    });
+  }
+
+  /** The goods leave this ledger and enter the kitchen's, so neither counts them twice. */
+  toKitchen(
+    actor: Principal,
+    key: string | undefined,
+    input: KitchenTransferInput,
+    meta: RequestMeta,
+  ) {
+    return runOnce(this.prisma, actor.userId, key, 'stock.to_kitchen', input, async (tx) => {
+      const { row, today } = await this.lot(tx, actor, input.lotId);
+      if (row.expiresOn && fromDate(row.expiresOn) < today) {
+        throw rule('BATCH_EXPIRED', 'Expired stock cannot be issued.');
+      }
+      const { facilityId, organizationId } = row.location;
+      const ingredient = await tx.ingredient.findFirst({
+        where: { id: input.ingredientId, organizationId, active: true },
+      });
+      if (!ingredient) throw invalid('ingredientId', 'Choose an ingredient.');
+      await this.move(tx, actor, row.id, new Decimal(input.quantity).mul(-1), 'ISSUED', {
+        reason: input.reason,
+        reference: 'KITCHEN',
+      });
+      await lock(tx, `kitchen.${facilityId}.${ingredient.id}`);
+      const added = new Decimal(input.kitchenQuantity);
+      const shelf = await tx.kitchenStock.upsert({
+        where: { facilityId_ingredientId: { facilityId, ingredientId: ingredient.id } },
+        create: { organizationId, facilityId, ingredientId: ingredient.id, quantity: added },
+        update: { quantity: { increment: added } },
+      });
+      await tx.kitchenMovement.create({
+        data: {
+          stockId: shelf.id,
+          kind: 'RECEIVED',
+          quantity: added,
+          balanceAfter: shelf.quantity,
+          expiresOn: row.expiresOn,
+          reason: input.reason,
+          userId: actor.userId,
+        },
+      });
+      await this.record(actor, 'stock.to_kitchen', 'stock_lot', row.id, facilityId, meta, tx);
       return { id: row.id };
     });
   }

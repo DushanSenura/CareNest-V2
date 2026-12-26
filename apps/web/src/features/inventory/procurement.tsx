@@ -476,6 +476,12 @@ export function OrdersPage() {
   const [creating, setCreating] = useState(false);
   return (
     <>
+      <Link
+        href={href('procurement-reports')}
+        className="inline-flex min-h-11 items-center justify-self-end font-medium text-primary underline"
+      >
+        Procurement report
+      </Link>
       <ResourceList<PurchaseOrderEntry>
         title="Purchase orders"
         path="procurement/orders"
@@ -761,10 +767,19 @@ const supplierShape = {
   phone: z.string(),
   address: z.string(),
   note: z.string(),
+  categories: z.string(),
 };
 
+const withCategories = (values: Record<string, unknown>) => ({
+  ...values,
+  categories: String(values.categories ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean),
+});
+
 export function SuppliersPage() {
-  const { can } = useUser();
+  const { can, href } = useUser();
   const manages = can('suppliers.manage');
   const save = useSave();
   const suppliers = useRecords<SupplierEntry[]>('procurement/suppliers');
@@ -777,6 +792,7 @@ export function SuppliersPage() {
     phone: supplier?.phone ?? '',
     address: supplier?.address ?? '',
     note: supplier?.note ?? '',
+    categories: supplier?.categories.join(', ') ?? '',
   };
   return (
     <div className="grid gap-4">
@@ -790,7 +806,13 @@ export function SuppliersPage() {
         {(row) => (
           <>
             <div className="min-w-0">
-              <p className="font-medium">{row.name}</p>
+              <Link
+                href={`${href('suppliers')}/${row.id}`}
+                className="inline-flex min-h-11 items-center font-medium text-primary underline"
+              >
+                {row.name}
+              </Link>
+              {row.categories.length > 0 && <p>{row.categories.join(', ')}</p>}
               <p className="text-muted-foreground">
                 {[row.contactName, row.email, row.phone].filter(Boolean).join(' · ') ||
                   'No contact recorded'}
@@ -827,8 +849,9 @@ export function SuppliersPage() {
               ? formSchema(
                   { ...supplierShape, active: z.boolean(), version: z.number() },
                   updateSupplierSchema,
+                  withCategories,
                 )
-              : formSchema(supplierShape, createSupplierSchema)
+              : formSchema(supplierShape, createSupplierSchema, withCategories)
           }
           fields={[
             { name: 'name', label: 'Name' },
@@ -836,6 +859,7 @@ export function SuppliersPage() {
             { name: 'email', label: 'Email', type: 'email' },
             { name: 'phone', label: 'Phone', type: 'tel' },
             { name: 'address', label: 'Address' },
+            { name: 'categories', label: 'Categories', hint: 'Separate with commas.' },
             { name: 'note', label: 'Note', type: 'textarea' },
             ...(supplier
               ? [
@@ -860,7 +884,7 @@ export function SuppliersPage() {
             save(
               supplier ? 'PUT' : 'POST',
               supplier ? `/procurement/suppliers/${supplier.id}` : '/procurement/suppliers',
-              body,
+              withCategories(body as Record<string, unknown>),
               'Supplier saved.',
             )
           }

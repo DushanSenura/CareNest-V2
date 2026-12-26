@@ -10,8 +10,9 @@ import {
   Post,
   Put,
   Query,
+  UploadedFile,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiTags, ApiConsumes } from '@nestjs/swagger';
 import {
   approveOrderSchema,
   type ApproveOrderInput,
@@ -69,11 +70,23 @@ import {
   type QuotationInput,
   supplierReturnSchema,
   type SupplierReturnInput,
+  archiveDocumentSchema,
+  type ArchiveDocumentInput,
+  supplierProductSchema,
+  type SupplierProductInput,
+  supplierContractSchema,
+  type SupplierContractInput,
+  recordDocumentSchema,
+  type RecordDocumentInput,
+  kitchenTransferSchema,
+  type KitchenTransferInput,
 } from '@carenest/validation';
 import { CurrentPrincipal, Meta, RequirePermission } from '../../common/security/decorators.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import { ApiZodBody, ZodPipe } from '../../common/zod.js';
 import { CareAccess } from '../care/common.js';
+import { attachment, requireFile, SingleFile } from '../../common/upload.js';
+import type { RecordFile } from '../documents/record-documents.js';
 import { ProcurementService } from './procurement.service.js';
 import { StockService } from './stock.service.js';
 
@@ -226,6 +239,19 @@ export class InventoryController {
     return this.service.issue(actor, key, body, meta);
   }
 
+  /** Hands stock to the kitchen, whose own ledger then holds it. */
+  @RequirePermission('inventory.manage')
+  @Post('stock/kitchen-transfers')
+  @ApiZodBody(kitchenTransferSchema)
+  toKitchen(
+    @Body(new ZodPipe(kitchenTransferSchema)) body: KitchenTransferInput,
+    @CurrentPrincipal() actor: Principal,
+    @Headers('idempotency-key') key: Key,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.toKitchen(actor, key, body, meta);
+  }
+
   @RequirePermission('inventory.manage')
   @Post('stock/transfers')
   @ApiZodBody(stockTransferSchema)
@@ -320,6 +346,104 @@ export class ProcurementController {
   @Get('suppliers')
   suppliers(@CurrentPrincipal() actor: Principal) {
     return this.service.suppliers(actor);
+  }
+
+  @RequirePermission(
+    'suppliers.manage',
+    'procurement.manage',
+    'procurement.approve',
+    'expenses.manage',
+  )
+  @Get('suppliers/:id')
+  supplierDetail(@Param('id', ParseUUIDPipe) id: Id, @CurrentPrincipal() actor: Principal) {
+    return this.service.supplierDetail(actor, id);
+  }
+
+  @RequirePermission(
+    'suppliers.manage',
+    'procurement.manage',
+    'procurement.approve',
+    'expenses.manage',
+  )
+  @Get('supplier-documents/:id/download')
+  downloadDocument(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.downloadDocument(actor, id, meta).then(attachment);
+  }
+
+  @RequirePermission('suppliers.manage')
+  @Post('suppliers/:id/products')
+  @ApiZodBody(supplierProductSchema)
+  addProduct(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(supplierProductSchema)) body: SupplierProductInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.addProduct(actor, id, body, meta);
+  }
+
+  @RequirePermission('suppliers.manage')
+  @HttpCode(200)
+  @Post('suppliers/:id/products/:productId/removal')
+  removeProduct(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Param('productId', ParseUUIDPipe) productId: Id,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.removeProduct(actor, id, productId, meta);
+  }
+
+  @RequirePermission('suppliers.manage')
+  @Post('suppliers/:id/contracts')
+  @ApiZodBody(supplierContractSchema)
+  addContract(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(supplierContractSchema)) body: SupplierContractInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.addContract(actor, id, body, meta);
+  }
+
+  @RequirePermission('suppliers.manage')
+  @Post('suppliers/:id/documents')
+  @ApiConsumes('multipart/form-data')
+  @SingleFile()
+  addDocument(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @UploadedFile() file: RecordFile | undefined,
+    @Body(new ZodPipe(recordDocumentSchema)) body: RecordDocumentInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.addDocument(actor, id, body.title, requireFile(file), meta);
+  }
+
+  @RequirePermission('suppliers.manage')
+  @HttpCode(200)
+  @Post('supplier-documents/:id/archive')
+  @ApiZodBody(archiveDocumentSchema)
+  archiveDocument(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(archiveDocumentSchema)) body: ArchiveDocumentInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.archiveDocument(actor, id, body.reason, meta);
+  }
+
+  @RequirePermission('procurement.manage', 'procurement.approve', 'expenses.manage')
+  @Get('report')
+  report(
+    @Query(new ZodPipe(dateRangeSchema)) query: DateRange,
+    @CurrentPrincipal() actor: Principal,
+  ) {
+    return this.service.report(actor, query);
   }
 
   @RequirePermission('suppliers.manage')

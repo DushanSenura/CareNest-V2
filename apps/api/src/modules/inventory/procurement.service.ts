@@ -1,3 +1,4 @@
+import { addDays } from '../accommodation/state.js';
 /**
  * Suppliers, purchase requests, purchase orders and goods received. The person who asks for or
  * prepares a purchase is never the one who approves it.
@@ -14,6 +15,8 @@ import type {
   PurchaseRequestEntry,
   QuotationEntry,
   SupplierEntry,
+  SupplierDetail,
+  ProcurementReport,
 } from '@carenest/types';
 import type {
   ChooseQuotationInput,
@@ -27,6 +30,9 @@ import type {
   SupplierReturnInput,
   UpdatePurchaseOrderInput,
   UpdateSupplierInput,
+  DateRange,
+  SupplierProductInput,
+  SupplierContractInput,
 } from '@carenest/validation';
 import { contains, Page, pageArgs, versionConflict } from '../../common/pagination.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
@@ -38,6 +44,15 @@ import { invalid } from '../hr/common.js';
 import { lock, organizationOf, ownFacilities, ownFacility } from '../residents/facility.js';
 import { fromDate, namesOf, nextReference, toDate } from '../residents/records.js';
 import { StockService } from './stock.service.js';
+import { StorageService } from '../../infrastructure/storage/storage.service.js';
+import {
+  addRecordDocument,
+  archiveRecordDocument,
+  findRecordDocument,
+  listRecordDocuments,
+  readRecordDocument,
+  type RecordFile,
+} from '../documents/record-documents.js';
 
 const Decimal = Prisma.Decimal;
 const day = (value: Date | null) => (value ? fromDate(value) : null);
@@ -74,13 +89,13 @@ function invoiceState(invoices: OrderRow['supplierInvoices']): PurchaseOrderEntr
   if (paid.isZero()) return 'APPROVED';
   return paid.gte(owed) ? 'PAID' : 'PARTLY_PAID';
 }
-
 @Injectable()
 export class ProcurementService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: CareAccess,
     private readonly stock: StockService,
+    private readonly storage: StorageService,
   ) {}
 
   private record(
@@ -140,6 +155,7 @@ export class ProcurementService {
         phone: row.phone,
         address: row.address,
         note: row.note,
+        categories: row.categories,
         active: row.active,
         performance: {
           orders: row.orders.length,
@@ -189,6 +205,282 @@ export class ProcurementService {
       if (changed.count !== 1) throw new ConflictException(versionConflict());
       await this.record(actor, 'supplier.updated', 'supplier', id, null, meta, tx);
     });
+  }
+
+  private async supplier(actor: Principal, id: string) {
+    const row = await this.prisma.supplier.findFirst({
+      where: { id, organizationId: organizationOf(actor) },
+    });
+    if (!row) throw new NotFoundException('Supplier not found.');
+    return row;
+  }
+
+  async supplierDetail(actor: Principal, id: string): Promise<SupplierDetail> {
+    const row = await this.supplier(actor, id);
+    const places = await ownFacilities(this.prisma, actor);
+    const ids = places.map((place) => place.id);
+    const today = places[0]?.today ?? fromDate(new Date());
+    const where = { supplierId: id, facilityId: { in: ids } };
+    const [products, contracts, orders, returns, invoices] = await this.prisma.$transaction([
+      this.prisma.supplierProduct.findMany({
+        where: { supplierId: id, active: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.supplierContract.findMany({
+        where: { supplierId: id },
+        orderBy: { startsOn: 'desc' },
+      }),
+      this.prisma.purchaseOrder.findMany({
+        where,
+        include: { lines: true },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+      this.prisma.supplierReturn.findMany({
+        where: { order: where },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+      this.prisma.supplierInvoice.findMany({
+        where,
+        orderBy: { invoicedOn: 'desc' },
+        take: 50,
+      }),
+    ]);
+    const history: SupplierDetail['history'] = [
+      ...orders.map((order) => ({
+        kind: 'ORDER' as const,
+        id: order.id,
+        reference: order.reference,
+        date: fromDate(order.createdAt),
+        status: order.status,
+        amount: order.lines
+          .reduce((sum, line) => sum + Number(line.quantity) * Number(line.unitPrice), 0)
+          .toFixed(2),
+        currency: order.currency,
+      })),
+      ...returns.map((item) => ({
+        kind: 'RETURN' as const,
+        id: item.id,
+        reference: item.reference,
+        date: fromDate(item.createdAt),
+        status: 'RETURNED',
+        amount: null,
+        currency: null,
+      })),
+      ...invoices.map((invoice) => ({
+        kind: 'INVOICE' as const,
+        id: invoice.id,
+        reference: invoice.number,
+        date: fromDate(invoice.invoicedOn),
+        status: invoice.status,
+        amount: invoice.amount.toFixed(2),
+        currency: invoice.currency,
+      })),
+    ].sort((a, b) => b.date.localeCompare(a.date));
+    return {
+      id: row.id,
+      name: row.name,
+      categories: row.categories,
+      products: products.map((product) => ({
+        id: product.id,
+        name: product.name,
+        supplierCode: product.supplierCode,
+        itemId: product.itemId,
+        unitPrice: product.unitPrice?.toFixed(2) ?? null,
+        currency: product.currency,
+      })),
+      contracts: contracts.map((contract) => {
+        const startsOn = fromDate(contract.startsOn);
+        const endsOn = contract.endsOn ? fromDate(contract.endsOn) : null;
+        return {
+          id: contract.id,
+          reference: contract.reference,
+          title: contract.title,
+          startsOn,
+          endsOn,
+          note: contract.note,
+          state: startsOn > today ? 'UPCOMING' : endsOn && endsOn < today ? 'ENDED' : 'CURRENT',
+        };
+      }),
+      documents: await listRecordDocuments(this.prisma, { supplierId: id }),
+      history,
+    };
+  }
+
+  async addProduct(actor: Principal, id: string, input: SupplierProductInput, meta: RequestMeta) {
+    const supplier = await this.supplier(actor, id);
+    return this.prisma.$transaction(async (tx) => {
+      if (
+        input.itemId &&
+        !(await tx.inventoryItem.count({
+          where: { id: input.itemId, organizationId: supplier.organizationId },
+        }))
+      ) {
+        throw invalid('itemId', 'Choose an item.');
+      }
+      const row = await tx.supplierProduct.create({
+        data: {
+          supplierId: id,
+          itemId: input.itemId ?? null,
+          name: input.name,
+          supplierCode: input.supplierCode ?? null,
+          unitPrice: input.unitPrice ?? null,
+          currency: typeof input.unitPrice === 'number' ? input.currency : null,
+        },
+      });
+      await this.record(actor, 'supplier.product_added', 'supplier', id, null, meta, tx);
+      return { id: row.id };
+    });
+  }
+
+  async removeProduct(actor: Principal, id: string, productId: string, meta: RequestMeta) {
+    await this.supplier(actor, id);
+    await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.supplierProduct.updateMany({
+        where: { id: productId, supplierId: id, active: true },
+        data: { active: false },
+      });
+      if (changed.count !== 1) throw new NotFoundException('Product not found.');
+      await this.record(actor, 'supplier.product_removed', 'supplier', id, null, meta, tx);
+    });
+  }
+
+  async addContract(actor: Principal, id: string, input: SupplierContractInput, meta: RequestMeta) {
+    await this.supplier(actor, id);
+    return this.prisma.$transaction(async (tx) => {
+      await lock(tx, `supplier.${id}`);
+      if (
+        await tx.supplierContract.count({ where: { supplierId: id, reference: input.reference } })
+      ) {
+        throw rule('DUPLICATE_CONTRACT', 'That reference is already recorded for this supplier.');
+      }
+      const row = await tx.supplierContract.create({
+        data: {
+          supplierId: id,
+          reference: input.reference,
+          title: input.title,
+          startsOn: toDate(input.startsOn),
+          endsOn: input.endsOn ? toDate(input.endsOn) : null,
+          note: input.note ?? null,
+        },
+      });
+      await this.record(actor, 'supplier.contract_added', 'supplier', id, null, meta, tx);
+      return { id: row.id };
+    });
+  }
+
+  async addDocument(
+    actor: Principal,
+    id: string,
+    title: string,
+    file: RecordFile,
+    meta: RequestMeta,
+  ) {
+    const supplier = await this.supplier(actor, id);
+    return addRecordDocument(
+      this.prisma,
+      this.storage,
+      { supplierId: id, organizationId: supplier.organizationId },
+      { title, file, uploadedById: actor.userId },
+      (tx, documentId) =>
+        this.record(actor, 'supplier.document_added', 'document', documentId, null, meta, tx),
+    );
+  }
+
+  private async supplierDocumentRow(actor: Principal, documentId: string) {
+    const row = await findRecordDocument(this.prisma, documentId);
+    if (!row.supplierId || row.organizationId !== organizationOf(actor)) {
+      throw new NotFoundException('Document not found.');
+    }
+    return row;
+  }
+
+  async downloadDocument(actor: Principal, documentId: string, meta: RequestMeta) {
+    const row = await this.supplierDocumentRow(actor, documentId);
+    const file = await readRecordDocument(this.storage, row);
+    await this.prisma.$transaction((tx) =>
+      this.record(actor, 'supplier.document_downloaded', 'document', row.id, null, meta, tx),
+    );
+    return file;
+  }
+
+  async archiveDocument(actor: Principal, documentId: string, reason: string, meta: RequestMeta) {
+    const row = await this.supplierDocumentRow(actor, documentId);
+    await this.prisma.$transaction(async (tx) => {
+      await archiveRecordDocument(tx, row.id, reason);
+      await this.record(actor, 'supplier.document_archived', 'document', row.id, null, meta, tx);
+    });
+  }
+
+  /** Purchasing over a period, for the caller's facilities. */
+  async report(actor: Principal, range: DateRange): Promise<ProcurementReport> {
+    const ids = await this.facilityIds(actor);
+    const created = { gte: toDate(range.from), lt: toDate(addDays(range.to, 1)) };
+    const place = { facilityId: { in: ids } };
+    const [requests, orders, deliveries, returns, invoices] = await this.prisma.$transaction([
+      this.prisma.purchaseRequest.findMany({
+        where: { ...place, createdAt: created },
+        select: { status: true },
+      }),
+      this.prisma.purchaseOrder.findMany({
+        where: { ...place, createdAt: created },
+        include: { lines: true, supplier: { select: { name: true } } },
+      }),
+      this.prisma.goodsReceipt.count({ where: { order: place, receivedAt: created } }),
+      this.prisma.supplierReturn.count({ where: { order: place, createdAt: created } }),
+      this.prisma.supplierInvoice.findMany({
+        where: {
+          ...place,
+          status: { not: 'VOID' },
+          invoicedOn: { gte: toDate(range.from), lte: toDate(range.to) },
+        },
+        include: { payments: true },
+      }),
+    ]);
+    const counts = (rows: { status: string }[]) =>
+      [...new Set(rows.map((row) => row.status))].sort().map((status) => ({
+        status,
+        count: rows.filter((row) => row.status === status).length,
+      }));
+    const bySupplier = new Map<string, ProcurementReport['bySupplier'][number]>();
+    // Drafts and cancelled orders were never placed.
+    for (const order of orders.filter((row) => !['DRAFT', 'CANCELLED'].includes(row.status))) {
+      const key = `${order.supplierId}:${order.currency}`;
+      const found = bySupplier.get(key) ?? {
+        supplier: order.supplier.name,
+        currency: order.currency,
+        orders: 0,
+        value: '0.00',
+      };
+      const value = order.lines.reduce(
+        (sum, line) => sum + Number(line.quantity) * Number(line.unitPrice),
+        0,
+      );
+      bySupplier.set(key, {
+        ...found,
+        orders: found.orders + 1,
+        value: (Number(found.value) + value).toFixed(2),
+      });
+    }
+    const money = (values: unknown[]) =>
+      values.reduce<number>((sum, value) => sum + Number(value), 0).toFixed(2);
+    return {
+      ...range,
+      requests: counts(requests),
+      orders: counts(orders),
+      deliveries,
+      returns,
+      bySupplier: [...bySupplier.values()].sort((a, b) => a.supplier.localeCompare(b.supplier)),
+      expenses: [...new Set(invoices.map((row) => row.currency))].sort().map((currency) => {
+        const rows = invoices.filter((row) => row.currency === currency);
+        return {
+          currency,
+          invoiced: money(rows.map((row) => row.amount)),
+          paid: money(rows.flatMap((row) => row.payments.map((payment) => payment.amount))),
+        };
+      }),
+    };
   }
 
   // Purchase requests

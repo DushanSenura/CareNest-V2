@@ -7,6 +7,8 @@ export interface MaintenanceOptions {
   contractors: Named[];
   staff: (Named & { facilityId: string | null })[];
   suppliers: Named[];
+  beds: (Named & { facilityId: string; roomId: string })[];
+  vehicles: (Named & { facilityId: string })[];
 }
 
 export interface AssetEntry {
@@ -27,10 +29,13 @@ export interface AssetEntry {
   underRepair: boolean;
   retiredOn: string | null;
   note: string | null;
+  assignedTo: string | null;
+  disposalMethod: string | null;
   version: number;
 }
 
 export interface AssetDetail extends AssetEntry {
+  documents: import('./inventory.js').RecordDocumentEntry[];
   /** A QR image of the asset tag, as a data URL. */
   qr: string;
   events: { id: string; kind: string; note: string; by: string; at: string }[];
@@ -46,6 +51,9 @@ export interface MaintenanceRequestEntry {
   priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
   room: Named | null;
   asset: Named | null;
+  bed: Named | null;
+  vehicle: Named | null;
+  area: string | null;
   status: 'OPEN' | 'ACCEPTED' | 'DECLINED' | 'DONE' | 'CANCELLED';
   requestedBy: string;
   requestedByMe: boolean;
@@ -64,6 +72,9 @@ export interface WorkOrderEntry {
   priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
   room: Named | null;
   asset: Named | null;
+  bed: Named | null;
+  vehicle: Named | null;
+  area: string | null;
   assignee: Named | null;
   contractor: Named | null;
   dueOn: string;

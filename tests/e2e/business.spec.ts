@@ -198,6 +198,7 @@ const PAGES: [RoleName, string, [path: string, heading: string][]][] = [
       ['purchase-orders', 'Purchase orders'],
       ['suppliers', 'Suppliers'],
       ['inventory-reports', 'Inventory reports'],
+      ['procurement-reports', 'Procurement reports'],
     ],
   ],
   [
@@ -243,6 +244,39 @@ for (const [role, slug, pages] of PAGES) {
     expect(errors).toEqual([]);
   });
 }
+
+test('a supplier record holds products, contracts and documents', async ({ page }) => {
+  const errors = collectErrors(page);
+  const stamp = unique();
+  await signInAs(page, 'Inventory Officer');
+  await openPage(page, 'Suppliers');
+  await page.getByRole('link', { name: 'Island Care Supplies' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Island Care Supplies' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add product' }).click();
+  await dialogOf(page).getByLabel('Product', { exact: true }).fill(`Test product ${stamp}`);
+  await submitDialog(page, 'Save product');
+  await expect(page.getByRole('list', { name: 'Products' })).toContainText(stamp);
+  await page.getByRole('button', { name: 'Add contract' }).click();
+  await dialogOf(page).getByLabel('Contract reference').fill(`TC-${stamp}`);
+  await dialogOf(page).getByLabel('What it covers').fill('Fictional supply');
+  await submitDialog(page, 'Save contract');
+  await expect(page.getByRole('list', { name: 'Contracts' })).toContainText(stamp);
+  await page.getByLabel('Document title').fill(`Test agreement ${stamp}`);
+  await page.getByLabel(/^Upload a PDF/).setInputFiles({
+    name: 'fictional.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4 fictional'),
+  });
+  await expect(page.getByRole('list', { name: 'Documents' })).toContainText(stamp);
+  await expectAccessibleLayout(page);
+
+  await openPage(page, 'Purchase orders');
+  await page.getByRole('link', { name: 'Procurement report' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Procurement reports' })).toBeVisible();
+  await expect(page.getByText('Deliveries received')).toBeVisible();
+  await expectAccessibleLayout(page);
+  expect(errors).toEqual([]);
+});
 
 test('an asset shows its printable tag', async ({ page }) => {
   const errors = collectErrors(page);
