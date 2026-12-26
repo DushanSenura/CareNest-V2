@@ -62,6 +62,12 @@ const ROUTES: [Method, string, Permission | Permission[]][] = [
   ['get', '/subscriptions/organizations', 'subscriptions.manage'],
   ['get', `/subscriptions/organizations/${id}`, 'subscriptions.manage'],
   ['put', `/subscriptions/organizations/${id}`, 'subscriptions.manage'],
+  ['put', '/subscriptions/grace-period', 'subscriptions.manage'],
+  ['post', `/subscriptions/organizations/${id}/renew`, 'subscriptions.manage'],
+  ['post', `/subscriptions/organizations/${id}/invoices`, 'subscriptions.manage'],
+  ['post', `/subscriptions/invoices/${id}/payments`, 'subscriptions.manage'],
+  ['post', `/subscriptions/invoices/${id}/void`, 'subscriptions.manage'],
+  ['post', `/subscriptions/payments/${id}/reversal`, 'subscriptions.manage'],
 ];
 
 describe('platform authorization', () => {
@@ -224,6 +230,39 @@ describe('subscriptions', () => {
       monthlyPrice: 49.9,
     });
     expect(price.status).toBe(400);
+  });
+
+  it('bills a month once, takes payments and renews without blocking anyone', async () => {
+    const { admin, tenant } = await subscribed({}, { endsOn: '2030-01-31' });
+    const base = `/subscriptions/organizations/${tenant.organizationId}`;
+    const raise = () =>
+      admin.browser.post(`${base}/invoices`, { periodStart: '2026-01-31', dueDays: 14 });
+    const { id: invoiceId } = (await raise()).body.data;
+    expect((await raise()).body.error.code).toBe('PERIOD_BILLED');
+    const pay = (amount: string) =>
+      admin.browser.post(`/subscriptions/invoices/${invoiceId}/payments`, {
+        amount,
+        method: 'CASH',
+        receivedOn: '2026-02-01',
+      });
+    expect((await pay('49.91')).status).toBe(409);
+    expect((await pay('49.90')).status).toBe(201);
+    let detail = (await admin.browser.get(base)).body.data;
+    expect(detail.invoices[0]).toMatchObject({
+      state: 'PAID',
+      paid: '49.90',
+      periodEnd: '2026-02-27',
+    });
+    const reversal = await admin.browser.post(
+      `/subscriptions/payments/${detail.invoices[0].payments[0].id}/reversal`,
+      { reason: 'Fictional bounce' },
+    );
+    expect(reversal.status).toBe(200);
+    expect((await admin.browser.post(`${base}/renew`, { months: 2 })).status).toBe(200);
+    detail = (await admin.browser.get(base)).body.data;
+    expect(detail.current).toMatchObject({ startsOn: '2030-02-01', endsOn: '2030-03-31' });
+    // Reversed money is owed again; it is not yet past its due date.
+    expect(detail.invoices[0]).toMatchObject({ state: 'ISSUED', paid: '0.00' });
   });
 
   it('enforces account limits, even for simultaneous requests', async () => {

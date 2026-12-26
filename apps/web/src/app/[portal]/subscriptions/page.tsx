@@ -3,10 +3,12 @@
 import type { OrganizationSubscriptionSummary, PlanSummary } from '@carenest/types';
 import { Badge, Button } from '@carenest/ui';
 import { createPlanSchema, updatePlanSchema } from '@carenest/validation';
+import Link from 'next/link';
 import { useState } from 'react';
 import { EntityDialog, type FieldConfig } from '@/components/forms/entity-dialog';
 import { ResourceList } from '@/components/tables/resource-list';
 import { RequireAccess } from '@/features/auth/require-access';
+import { useUser } from '@/features/auth/session';
 import { useSave } from '@/features/organizations/shared';
 import { SubscriptionDialog, usageText } from '@/features/platform/subscription-dialog';
 import { usePageParams } from '@/hooks/use-new-param';
@@ -41,6 +43,7 @@ const planDefaults = (plan?: PlanSummary) => ({
 
 function Subscriptions() {
   const save = useSave();
+  const { href } = useUser();
   const params = usePageParams();
   const [selected, setSelected] = useState<PlanSummary | 'new' | null>(null);
   // `?new=plan` is the dashboard's shortcut to the form.
@@ -76,6 +79,13 @@ function Subscriptions() {
               {item.expiry !== 'NONE' && (
                 <Badge tone="warning">{item.expiry === 'GRACE' ? 'Grace period' : 'Lapsed'}</Badge>
               )}
+              <Link
+                href={`${href('subscriptions')}/${item.id}`}
+                aria-label={`Billing of ${item.name}`}
+                className="inline-flex min-h-11 items-center font-medium text-primary underline"
+              >
+                Billing
+              </Link>
               <Button
                 variant="secondary"
                 size="sm"
@@ -119,7 +129,7 @@ function Subscriptions() {
         )}
       />
       <p className="text-sm text-muted-foreground">
-        Platform invoicing and payment collection are not built yet.
+        Platform invoices and payments are recorded by hand. No payment provider is connected.
       </p>
 
       {plan === 'new' && (

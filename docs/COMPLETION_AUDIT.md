@@ -93,7 +93,7 @@ screen, or that a qualified reviewer accepted it.
 | 13 Meals and nutrition                 | Completed and verified                 | Clinical rules need qualified review; [report](PHASE_13_REPORT.md)  |
 | 14 Activities, visitors, transport     | Completed and verified                 | Notifications, vehicle documents; [report](PHASE_14_REPORT.md)      |
 | 15 Inventory, procurement, maintenance | Completed and verified                 | Work-order parts not taken from stock; [report](PHASE_15_REPORT.md) |
-| 16 Finance                             | Partially implemented, gateway blocked | Taxes, invoice delivery and reminders, subscription invoices        |
+| 16 Finance                             | Built, gateway blocked                 | Payment provider and credentials, XLSX export                       |
 | 17 Communication and family            | Completed and verified                 |                                                                     |
 | 18 Reporting, security, audit          | Partially implemented                  | Retention, backup schedules, storage limit                          |
 | 19 PWA, AI, integrations               | PWA verified in Chromium; rest blocked | Offline recording needs a decision; no AI or external providers     |

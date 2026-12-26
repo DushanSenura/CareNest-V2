@@ -188,8 +188,8 @@ export class CredentialService {
     });
   }
 
-  notifyPasswordChanged(user: Recipient): Promise<void> {
-    return this.email.send({
+  async notifyPasswordChanged(user: Recipient): Promise<void> {
+    await this.email.send({
       template: 'password-changed',
       to: user.email,
       firstName: user.firstName,

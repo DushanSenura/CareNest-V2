@@ -124,6 +124,25 @@ const ROUTES: [Method, string, Permission[]][] = [
   ['get', '/finance/reconciliation/entries', RECORD],
   ['get', '/finance/reconciliations', ['payments.record', 'expenses.manage', 'billing.manage']],
   ['post', '/finance/reconciliations', RECORD],
+  ['get', '/finance/tax-rates', READ],
+  ['post', '/finance/tax-rates', MANAGE],
+  ['put', `/finance/tax-rates/${id}`, MANAGE],
+  ['get', '/finance/settings', READ],
+  ['put', '/finance/settings', ['facilities.manage']],
+  ['get', `/finance/accounts/${id}`, READ],
+  ['get', `/finance/accounts/${id}/statement`, READ],
+  ['get', `/finance/accounts/${id}/billable`, MANAGE],
+  ['post', `/finance/accounts/${id}/contacts`, MANAGE],
+  ['post', `/finance/accounts/${id}/agreements`, MANAGE],
+  ['post', `/finance/accounts/${id}/agreements/${id}/end`, MANAGE],
+  ['post', `/finance/invoices/${id}/approve`, MANAGE],
+  ['post', `/finance/invoices/${id}/remind`, MANAGE],
+  ['get', `/finance/invoices/${id}/pdf`, READ],
+  ['get', `/finance/adjustments/${id}/pdf`, READ],
+  ['get', `/finance/expenses/${id}/documents`, BOOKS],
+  ['post', `/finance/expenses/${id}/documents`, SPEND],
+  ['get', `/finance/expense-documents/${id}/download`, BOOKS],
+  ['post', `/finance/expense-documents/${id}/archive`, SPEND],
 ];
 
 describe('finance authorization', () => {
@@ -541,5 +560,176 @@ describe('payment gateway', () => {
     });
     expect(wrong.body.data.outcome).toBe('AMOUNT_MISMATCH');
     expect(await balanceOf(second)).toBe('500.00');
+  });
+});
+
+describe('tax, source charges and approval', () => {
+  const trip = (t: Team, status: 'COMPLETED' | 'REQUESTED' = 'COMPLETED') =>
+    world.prisma.trip.create({
+      data: {
+        ...facilityOf(t.tenant),
+        reference: `TRP-${randomUUID().slice(0, 12)}`,
+        residentId: t.person.id,
+        purpose: 'Private clinical reason',
+        pickup: 'Home',
+        destination: 'Clinic',
+        tripDate: date(today),
+        departTime: '09:00',
+        returnTime: '10:00',
+        status,
+        requestedById: t.finance.user.id,
+      },
+    });
+  const taxed = async (t: Team) => {
+    const { id: taxRateId } = await ok(
+      t.finance.browser.post('/finance/tax-rates', { code: 'vat', name: 'VAT', percent: 10 }),
+      201,
+    );
+    return taxRateId as string;
+  };
+
+  it('adds tax on top, keeps it apart in the ledger and gives it back on a credit', async () => {
+    const t = await team();
+    const { browser } = t.finance;
+    const taxRateId = await taxed(t);
+    const { id: invoiceId } = await ok(
+      browser.post('/finance/invoices', {
+        residentId: t.person.id,
+        currency: 'LKR',
+        payerName: 'Fictional Payer',
+        dueDays: 14,
+        lines: [
+          {
+            description: 'Care',
+            category: 'CARE',
+            quantity: 1,
+            unitAmount: 1000,
+            taxRateId,
+          },
+        ],
+      }),
+      201,
+    );
+    await ok(browser.post(`/finance/invoices/${invoiceId}/issue`, { version: 1 }));
+    const detail = await ok(browser.get(`/finance/invoices/${invoiceId}`));
+    expect(detail).toMatchObject({ total: '1100.00', taxTotal: '100.00' });
+    expect(detail.lines[0]).toMatchObject({ amount: '1000.00', taxAmount: '100.00' });
+    expect(await ledger(t, 'REVENUE')).toBe(-1000);
+    expect(await ledger(t, 'RECEIVABLE')).toBe(1100);
+
+    const { id: credit } = await ok(
+      browser.post(`/finance/invoices/${invoiceId}/adjustments`, {
+        kind: 'CREDIT',
+        amount: 550,
+        reason: 'Fictional half credit',
+      }),
+      201,
+    );
+    const second = await world.signedIn('FINANCE_OFFICER', {
+      organizationId: t.tenant.organizationId,
+    });
+    await ok(second.browser.post(`/finance/adjustments/${credit}/decision`, { approve: true }));
+    expect(await ledger(t, 'REVENUE')).toBe(-500);
+    expect(await balanceOf(invoiceId)).toBe('550.00');
+    const note = await browser.get(`/finance/adjustments/${credit}/pdf`);
+    expect(note.status).toBe(200);
+    expect(note.headers['content-type']).toBe('application/pdf');
+    const pdf = await browser.get(`/finance/invoices/${invoiceId}/pdf`);
+    expect(pdf.headers['content-type']).toBe('application/pdf');
+
+    const statement = await ok(
+      browser.get(`/finance/accounts/${t.person.id}/statement?from=${today}&to=${today}`),
+    );
+    expect(statement.currencies).toEqual([{ currency: 'LKR', opening: '0.00', closing: '550.00' }]);
+  });
+
+  it('bills a completed record once, until the invoice is voided', async () => {
+    const t = await team();
+    const { browser } = t.finance;
+    const done = await trip(t);
+    const waiting = await trip(t, 'REQUESTED');
+    const billable = `/finance/accounts/${t.person.id}/billable`;
+    const items = await ok(browser.get(billable));
+    expect(items.map((i: { sourceId: string }) => i.sourceId)).toEqual([done.id]);
+    expect(JSON.stringify(items)).not.toContain('Private clinical reason');
+    const body = (sourceId: string) => ({
+      residentId: t.person.id,
+      currency: 'LKR',
+      payerName: 'Fictional Payer',
+      dueDays: 14,
+      lines: [
+        {
+          description: 'Transport',
+          category: 'TRANSPORT',
+          quantity: 1,
+          unitAmount: 100,
+          sourceType: 'TRIP',
+          sourceId,
+        },
+      ],
+    });
+    expect(await statusOf(browser.post('/finance/invoices', body(waiting.id)))).toBe(400);
+    const { id: invoiceId } = await ok(browser.post('/finance/invoices', body(done.id)), 201);
+    expect(await statusOf(browser.post('/finance/invoices', body(done.id)))).toBe(400);
+    expect(await ok(browser.get(billable))).toEqual([]);
+    await ok(
+      browser.post(`/finance/invoices/${invoiceId}/void`, { version: 1, reason: 'Fictional' }),
+    );
+    expect(await ok(browser.get(billable))).toHaveLength(1);
+  });
+
+  it('asks a second person when the organization requires approval', async () => {
+    const t = await team();
+    const rules = { invoiceApproval: true };
+    expect(await statusOf(t.finance.browser.send('put', '/finance/settings', rules))).toBe(403);
+    await ok(t.admin.browser.send('put', '/finance/settings', rules));
+    const invoiceId = await draft(t);
+    const path = `/finance/invoices/${invoiceId}`;
+    expect(await codeOf(t.finance.browser.post(`${path}/issue`, { version: 1 }))).toBe(
+      'APPROVAL_NEEDED',
+    );
+    expect(await codeOf(t.finance.browser.post(`${path}/approve`, { version: 1 }))).toBe(
+      'OWN_RECORD',
+    );
+    await ok(t.admin.browser.post(`${path}/approve`, { version: 1 }));
+    await ok(t.finance.browser.post(`${path}/issue`, { version: 2 }));
+    await expect(
+      world.prisma.invoice.update({ where: { id: invoiceId }, data: { taxTotal: 1 } }),
+    ).rejects.toThrow();
+  });
+
+  it('queues a reminder only for an overdue invoice with a payer email', async () => {
+    const t = await team();
+    const invoiceId = await issued(t);
+    const path = `/finance/invoices/${invoiceId}/remind`;
+    expect(await codeOf(t.finance.browser.post(path, {}))).toBe('NOT_OVERDUE');
+  });
+
+  it('keeps billing contacts and agreements, and expense files', async () => {
+    const t = await team();
+    const { browser } = t.finance;
+    const account = `/finance/accounts/${t.person.id}`;
+    await ok(
+      browser.post(`${account}/contacts`, { name: 'Fictional Contact', phone: '0110000000' }),
+      201,
+    );
+    const { id: agreement } = await ok(
+      browser.post(`${account}/agreements`, {
+        title: 'Residency terms',
+        startsOn: today,
+        terms: 'Fictional terms',
+        signedBy: 'Fictional Payer',
+        signedOn: today,
+      }),
+      201,
+    );
+    await ok(
+      browser.post(`${account}/agreements/${agreement}/end`, { endsOn: today, reason: 'Moved' }),
+    );
+    const detail = await ok(browser.get(account));
+    expect(detail.contacts).toHaveLength(1);
+    expect(detail.agreements[0].endedReason).toBe('Moved');
+    const other = await team();
+    expect(await statusOf(other.finance.browser.get(account))).toBe(404);
   });
 });

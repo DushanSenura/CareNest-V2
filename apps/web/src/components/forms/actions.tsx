@@ -40,7 +40,7 @@ export function ActionButton({
   path: string;
   body?: unknown;
   message: string;
-  method?: 'POST' | 'PUT';
+  method?: 'POST' | 'PUT' | 'DELETE';
 }) {
   const save = useSave();
   const run = useMutation({

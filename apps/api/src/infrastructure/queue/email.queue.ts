@@ -18,8 +18,11 @@ export class EmailQueue implements OnModuleDestroy {
     this.queue.on('error', (error) => this.logger.warn(`Email queue: ${error.name}`));
   }
 
-  /** Never fails the caller: an unavailable queue is logged and the user can request again. */
-  async send(job: EmailJob, jobId?: string): Promise<void> {
+  /**
+   * Never fails the caller: an unavailable queue is logged and the user can request again.
+   * Says whether the message was queued, which is not the same as delivered.
+   */
+  async send(job: EmailJob, jobId?: string): Promise<boolean> {
     try {
       await this.queue.add(job.template, job, {
         jobId,
@@ -29,10 +32,12 @@ export class EmailQueue implements OnModuleDestroy {
         removeOnComplete: true,
         removeOnFail: { age: 3_600 },
       });
+      return true;
     } catch (error) {
       this.logger.error(
         `Could not queue ${job.template}: ${error instanceof Error ? error.name : 'unknown'}`,
       );
+      return false;
     }
   }
 

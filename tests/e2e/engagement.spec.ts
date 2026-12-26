@@ -131,7 +131,13 @@ test('a visit is booked, approved, checked in with a pass and checked out', asyn
   await dialogOf(page).getByLabel('Agrees to contact details being kept').selectOption('true');
   await dialogOf(page).getByLabel('Phone').fill('0000000000');
   await submitDialog(page, 'Save profile');
-  await expect(page.getByText(/^Agreed to contact details being kept on/)).toBeVisible();
+  // The other browser project's visitor may still be listed until the search narrows the list.
+  await expect(
+    page
+      .getByRole('list', { name: 'Visitors' })
+      .locator(':scope > li')
+      .filter({ hasText: visitor }),
+  ).toContainText('Agreed to contact details being kept on');
 
   await openPage(page, 'Visits');
   await page.getByRole('link', { name: 'Visitor report' }).click();

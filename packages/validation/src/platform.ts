@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { looksLikeCardNumber } from './finance.js';
 import { paginationQuerySchema } from './pagination.js';
 
 const version = z.number().int().min(1);
@@ -58,6 +59,42 @@ export const assignSubscriptionSchema = z
     path: ['endsOn'],
     message: 'The end date is before the start date',
   });
+
+export const renewSubscriptionSchema = z.strictObject({
+  months: z.coerce.number('Enter a number').int().min(1).max(60),
+});
+export const platformInvoiceSchema = z.strictObject({
+  periodStart: z.iso.date('Enter a date'),
+  dueDays: z.coerce.number('Enter a number').int().min(0).max(120),
+});
+export const platformPaymentSchema = z
+  .strictObject({
+    amount: money,
+    method: z.enum(['CASH', 'BANK_TRANSFER', 'CHEQUE', 'CARD', 'OTHER']),
+    reference: z
+      .string()
+      .trim()
+      .max(120)
+      .refine((value) => !looksLikeCardNumber(value), 'Never enter a card number.')
+      .transform((value) => value || null)
+      .nullish(),
+    receivedOn: z.iso.date('Enter a date'),
+  })
+  .refine((v) => v.method === 'CASH' || !!v.reference, {
+    path: ['reference'],
+    message: 'Enter the bank, cheque or terminal reference',
+  });
+export const platformReasonSchema = z.strictObject({
+  reason: z.string().trim().min(1, 'Required').max(300),
+});
+export const graceDaysSchema = z.strictObject({
+  days: z.coerce.number('Enter a number').int().min(0).max(180),
+});
+export type RenewSubscriptionInput = z.output<typeof renewSubscriptionSchema>;
+export type PlatformInvoiceInput = z.output<typeof platformInvoiceSchema>;
+export type PlatformPaymentInput = z.output<typeof platformPaymentSchema>;
+export type PlatformReasonInput = z.output<typeof platformReasonSchema>;
+export type GraceDaysInput = z.output<typeof graceDaysSchema>;
 
 /** Settings whose effect is implemented. Each has its own value shape. */
 export const PLATFORM_SETTING_KEYS = ['maintenance', 'announcement'] as const;

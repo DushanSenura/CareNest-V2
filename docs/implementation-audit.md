@@ -229,6 +229,10 @@ asset assignment and documents, bed and vehicle work) was added on 26 December 2
 
 ## Phase 16: Finance, billing and payments
 
+Updated 26 December 2026: tax, approval, reminders, PDFs, billing accounts, source charges and
+platform billing have since been built. See [the Phase 16 report](PHASE_16_REPORT.md). The table
+below is the earlier finding.
+
 | Requirement (brief §44, §49)                                                | Finding                                                    |
 | --------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | Billing profiles, charges, plans, room rates, discounts                     | Verified; whole months only, other charges entered by hand |

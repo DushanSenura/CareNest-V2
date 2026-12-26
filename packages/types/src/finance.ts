@@ -11,6 +11,8 @@ export interface FinanceOptions {
   residents: (Named & { reference: string; facilityId: string; current: boolean })[];
   suppliers: Named[];
   orders: { id: string; reference: string; supplierId: string; facilityId: string }[];
+  taxRates: { id: string; name: string; percent: string }[];
+  settings: { invoiceApproval: boolean };
 }
 
 export interface ChargeEntry {
@@ -22,6 +24,7 @@ export interface ChargeEntry {
   currency: string;
   active: boolean;
   version: number;
+  tax: { id: string; name: string; percent: string } | null;
 }
 
 export interface PlanEntry {
@@ -85,12 +88,26 @@ export interface InvoiceDetail extends InvoiceEntry {
   voidReason: string | null;
   createdBy: string;
   issuedBy: string | null;
+  taxTotal: string;
+  approvedBy: string | null;
+  /** Whether the organization requires approval, and whether this person may give it. */
+  approvalRequired: boolean;
+  mayApprove: boolean;
+  payerEmail: string | null;
+  reminders: { sentTo: string; balance: string; by: string; at: string }[];
+  history: { at: string; event: string; by: string | null }[];
   lines: {
     description: string;
     category: string;
     quantity: string;
     unitAmount: string;
     amount: string;
+    taxName: string | null;
+    taxPercent: string | null;
+    taxAmount: string;
+    taxRateId: string | null;
+    sourceType: string | null;
+    sourceId: string | null;
   }[];
   adjustments: {
     id: string;
@@ -98,6 +115,7 @@ export interface InvoiceDetail extends InvoiceEntry {
     amount: string;
     reason: string;
     status: 'PROPOSED' | 'APPROVED' | 'REJECTED';
+    number: string | null;
     proposedBy: string;
     proposedByMe: boolean;
     decidedBy: string | null;
@@ -264,6 +282,25 @@ export interface FinanceReport {
     aging: { current: string; days30: string; days60: string; older: string };
   }[];
   byCategory: { currency: string; category: string; amount: string }[];
+  byResident: {
+    currency: string;
+    resident: string;
+    reference: string;
+    billed: string;
+    collected: string;
+    outstanding: string;
+    overdue: string;
+  }[];
+  /** Facility and branch summaries. The branch is the resident's. */
+  byPlace: {
+    currency: string;
+    facility: string;
+    branch: string | null;
+    billed: string;
+    collected: string;
+    outstanding: string;
+  }[];
+  byExpenseCategory: { currency: string; category: string; amount: string }[];
   byMethod: { currency: string; method: string; amount: string }[];
   months: {
     month: string;
@@ -279,4 +316,64 @@ export interface GatewayStatus {
   /** Null when no payment gateway is configured. */
   provider: string | null;
   methods: string[];
+}
+
+export interface TaxRateEntry {
+  id: string;
+  code: string;
+  name: string;
+  percent: string;
+  active: boolean;
+  version: number;
+}
+
+export interface BillableItem {
+  sourceType: 'TRIP' | 'THERAPY_SESSION' | 'CONSULTATION';
+  sourceId: string;
+  date: string;
+  description: string;
+  category: string;
+}
+
+export interface BillingAccountDetail {
+  id: string;
+  resident: string;
+  reference: string;
+  contacts: {
+    id: string;
+    name: string;
+    relationship: string | null;
+    email: string | null;
+    phone: string | null;
+  }[];
+  agreements: {
+    id: string;
+    title: string;
+    startsOn: string;
+    endsOn: string | null;
+    terms: string;
+    signedBy: string;
+    signedOn: string;
+    endedReason: string | null;
+  }[];
+}
+
+export interface StatementEntry {
+  date: string;
+  kind: 'INVOICE' | 'CREDIT' | 'DEBIT' | 'WRITE_OFF' | 'PAYMENT' | 'REFUND';
+  reference: string;
+  currency: string;
+  /** Positive raises what is owed; negative lowers it. */
+  amount: string;
+  /** Owed less any money held on account, after this entry. */
+  balance: string;
+}
+
+export interface Statement {
+  resident: string;
+  reference: string;
+  from: string;
+  to: string;
+  currencies: { currency: string; opening: string; closing: string }[];
+  entries: StatementEntry[];
 }

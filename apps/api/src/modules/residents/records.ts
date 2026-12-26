@@ -26,6 +26,8 @@ export async function nextReference(
     | 'MR'
     | 'WO'
     | 'INV'
+    | 'CN'
+    | 'SUB'
     | 'RCT'
     | 'EXP',
   now = new Date(),

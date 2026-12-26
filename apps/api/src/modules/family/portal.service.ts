@@ -235,10 +235,16 @@ export class FamilyPortalService {
                 currency: row.currency,
                 total: money(row.total),
                 balance: money(row.balance),
-                lines: row.lines.map((line) => ({
-                  description: line.description,
-                  amount: money(line.amount),
-                })),
+                lines: [
+                  ...row.lines.map((line) => ({
+                    description: line.description,
+                    amount: money(line.amount),
+                  })),
+                  // Line amounts are before tax, so the tax is shown for them to add up.
+                  ...(row.taxTotal.isZero()
+                    ? []
+                    : [{ description: 'Tax', amount: money(row.taxTotal) }]),
+                ],
               })),
               receipts: payments.map((row) => ({
                 number: row.receiptNumber,

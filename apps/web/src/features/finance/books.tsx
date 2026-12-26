@@ -7,6 +7,7 @@ import type {
   ReconciliationEntry,
   SupplierInvoiceEntry,
   UnreconciledEntry,
+  RecordDocumentEntry,
 } from '@carenest/types';
 import { Alert, Button, CheckboxField, EmptyState, TextField } from '@carenest/ui';
 import {
@@ -28,6 +29,7 @@ import { ActionButton, formSchema } from '@/components/forms/actions';
 import { EntityDialog } from '@/components/forms/entity-dialog';
 import { RecordList, useRecords } from '@/components/forms/record-list';
 import { Tabs } from '@/components/navigation/tabs';
+import { RecordDocuments } from '@/components/forms/record-documents';
 import { ResourceList } from '@/components/tables/resource-list';
 import { useUser } from '@/features/auth/session';
 import { State } from '@/features/clinical/shared';
@@ -364,6 +366,23 @@ function ExpenseDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+function ExpenseFiles({ expense, manages }: { expense: ExpenseEntry; manages: boolean }) {
+  const documents = useRecords<RecordDocumentEntry[]>(`finance/expenses/${expense.id}/documents`);
+  return (
+    <section aria-label={`Files of ${expense.reference}`} className="grid gap-2">
+      <h2 className="text-sm font-medium">Files of {expense.reference}</h2>
+      {documents.data && (
+        <RecordDocuments
+          documents={documents.data}
+          uploadPath={`/finance/expenses/${expense.id}/documents`}
+          documentPath="/finance/expense-documents"
+          manages={manages}
+        />
+      )}
+    </section>
+  );
+}
+
 export function ExpensesPage() {
   const { can } = useUser();
   const save = useSave();
@@ -373,6 +392,7 @@ export function ExpensesPage() {
   >(null);
   const close = () => setOpen(null);
   const spends = can('expenses.manage');
+  const [files, setFiles] = useState<ExpenseEntry | null>(null);
   return (
     <>
       <ResourceList<ExpenseEntry>
@@ -411,6 +431,13 @@ export function ExpensesPage() {
               <State value={expense.status} />
             </div>
             <div className="flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                aria-label={`Files: ${expense.reference}`}
+                onClick={() => setFiles(expense)}
+              >
+                Files
+              </Button>
               {expense.status === 'RECORDED' && !expense.recordedByMe && (
                 <>
                   <ActionButton
@@ -442,6 +469,7 @@ export function ExpensesPage() {
           </div>
         )}
       />
+      {files && <ExpenseFiles expense={files} manages={spends} />}
       {open === 'new' && <ExpenseDialog onClose={close} />}
       {open && open !== 'new' && open.kind === 'refuse' && (
         <EntityDialog

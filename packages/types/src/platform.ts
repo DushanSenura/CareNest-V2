@@ -162,4 +162,27 @@ export interface OrganizationSubscriptionSummary {
 
 export interface OrganizationSubscriptionDetail extends OrganizationSubscriptionSummary {
   history: SubscriptionRecord[];
+  invoices: PlatformInvoiceEntry[];
+  graceDays: number;
+}
+
+export interface PlatformInvoiceEntry {
+  id: string;
+  number: string;
+  plan: string;
+  periodStart: string;
+  periodEnd: string;
+  amount: string;
+  paid: string;
+  currency: string;
+  state: 'ISSUED' | 'OVERDUE' | 'PAID' | 'VOID';
+  dueOn: string;
+  payments: {
+    id: string;
+    amount: string;
+    method: string;
+    reference: string | null;
+    receivedOn: string;
+    reversedReason: string | null;
+  }[];
 }

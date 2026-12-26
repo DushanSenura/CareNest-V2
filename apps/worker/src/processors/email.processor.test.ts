@@ -26,3 +26,20 @@ describe('email processor', () => {
     expect(() => renderEmail('f', { ...job, template: 'unknown' })).toThrow();
   });
 });
+
+describe('payment reminder', () => {
+  const reminder = { template: 'invoice-reminder', to: 'p@example.test', firstName: 'Pat' };
+
+  it('says what is owed and nothing about the resident', () => {
+    const message = renderEmail('f', {
+      ...reminder,
+      invoice: { number: 'INV-2026-0001', balance: '10.00', currency: 'LKR', dueOn: '2026-01-02' },
+    });
+    expect(message.subject).toContain('INV-2026-0001');
+    expect(message.text).toContain('LKR 10.00');
+  });
+
+  it('is not sent without its invoice', () => {
+    expect(() => renderEmail('f', reminder)).toThrow('needs its invoice');
+  });
+});

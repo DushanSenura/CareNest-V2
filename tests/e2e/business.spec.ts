@@ -185,6 +185,52 @@ test('an invoice is issued, part paid and credited by two people', async ({ page
   await admin.context().close();
 });
 
+test('tax, billing accounts, statements and platform billing have usable screens', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const errors = collectErrors(page);
+  const code = `T${unique()}`;
+
+  await signInAs(page, 'Finance Officer');
+  await openPage(page, 'Billing plans');
+  await page.getByRole('tab', { name: 'Tax and rules' }).click();
+  await page.getByRole('button', { name: 'Add tax rate' }).click();
+  await dialogOf(page).getByLabel('Code').fill(code);
+  await dialogOf(page).getByLabel('Name on the invoice').fill('Fictional tax');
+  await dialogOf(page).getByLabel('Rate (%)').fill('5');
+  await submitDialog(page, 'Save tax rate');
+  await expect(page.getByRole('list', { name: 'Tax rates' })).toContainText(code.toUpperCase());
+  await expectAccessibleLayout(page);
+
+  await openPage(page, 'Resident billing');
+  await page.getByRole('link', { name: /^Account and statement: Sunil/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Account of Sunil/ })).toBeVisible();
+  const contact = `Fictional Contact ${unique()}`;
+  await page.getByRole('button', { name: 'Add contact' }).click();
+  await dialogOf(page).getByLabel('Name', { exact: true }).fill(contact);
+  await dialogOf(page).getByLabel('Telephone').fill('0110000000');
+  await submitDialog(page, 'Save contact');
+  await expect(page.getByRole('list', { name: 'Billing contacts' })).toContainText(contact);
+  await expectAccessibleLayout(page);
+
+  await openPage(page, 'Financial reports');
+  await expect(page.getByRole('button', { name: 'Export by resident' })).toBeVisible();
+  await expectAccessibleLayout(page);
+  expect(errors).toEqual([]);
+
+  const platform = await as(browser, 'Super Admin');
+  await openPage(platform, 'Plans & subscriptions');
+  await platform
+    .getByRole('link', { name: /^Billing of / })
+    .first()
+    .click();
+  await expect(platform.getByRole('button', { name: /^Grace period/ })).toBeVisible();
+  await expectAccessibleLayout(platform);
+  await platform.context().close();
+});
+
 const PAGES: [RoleName, string, [path: string, heading: string][]][] = [
   [
     'Inventory Officer',

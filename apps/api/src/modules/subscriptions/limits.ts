@@ -7,11 +7,11 @@ const DAY = 86_400_000;
 export type Expiry = 'NONE' | 'GRACE' | 'LAPSED';
 
 /** `endsOn` is the last day covered. */
-export function expiryOf(endsOn: Date | null, now = new Date()): Expiry {
+export function expiryOf(endsOn: Date | null, now = new Date(), graceDays = GRACE_DAYS): Expiry {
   if (!endsOn) return 'NONE';
   const overdue = Math.floor((now.getTime() - endsOn.getTime()) / DAY);
   if (overdue < 1) return 'NONE';
-  return overdue <= GRACE_DAYS ? 'GRACE' : 'LAPSED';
+  return overdue <= graceDays ? 'GRACE' : 'LAPSED';
 }
 
 export async function countUsage(tx: Prisma.TransactionClient, organizationId: string) {

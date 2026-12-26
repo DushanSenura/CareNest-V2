@@ -114,6 +114,7 @@ export function useSave() {
         'assets',
         'maintenance',
         'finance',
+        'subscriptions',
         'family',
         'family-access',
         'family-requests',

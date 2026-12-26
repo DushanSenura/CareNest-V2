@@ -32,6 +32,7 @@ export type EmailTemplate =
   | 'email-changed'
   | 'password-changed'
   | 'test-message'
+  | 'invoice-reminder'
   | 'notification';
 
 /** Payload of a job on the email queue. */
@@ -41,6 +42,8 @@ export interface EmailJob {
   firstName: string;
   /** Contains a single-use token for reset and verification messages. */
   link?: string;
+  /** Only for reminders: what is owed. No resident details travel by email. */
+  invoice?: { number: string; balance: string; currency: string; dueOn: string };
 }
 
 /** Payload of a job on the push queue. The message itself says nothing but that one waits. */

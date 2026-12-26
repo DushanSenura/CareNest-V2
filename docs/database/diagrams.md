@@ -332,6 +332,7 @@ erDiagram
 ```mermaid
 erDiagram
   Organization ||--o{ ServiceCharge : "organizationId"
+  TaxRate |o--o{ ServiceCharge : "taxRateId"
   Organization ||--o{ BillingPlan : "organizationId"
   BillingPlan ||--o{ BillingPlanLine : "planId"
   ServiceCharge ||--o{ BillingPlanLine : "chargeId"
@@ -526,4 +527,21 @@ erDiagram
   Supplier ||--o{ SupplierContract : "supplierId"
   Supplier |o--o{ RecordDocument : "supplierId"
   Asset |o--o{ RecordDocument : "assetId"
+  Expense |o--o{ RecordDocument : "expenseId"
+```
+
+## Finance completion
+
+```mermaid
+erDiagram
+  Organization ||--o{ TaxRate : "organizationId"
+  TaxRate |o--o{ FinanceSettings : "roomTaxRateId"
+  Organization ||--o{ FinanceSettings : "organizationId"
+  Invoice ||--o{ InvoiceSource : "invoiceId"
+  Invoice ||--o{ InvoiceReminder : "invoiceId"
+  Resident ||--o{ BillingContact : "residentId"
+  Resident ||--o{ BillingAgreement : "residentId"
+  Organization ||--o{ PlatformInvoice : "organizationId"
+  SubscriptionPlan ||--o{ PlatformInvoice : "planId"
+  PlatformInvoice ||--o{ PlatformPayment : "invoiceId"
 ```

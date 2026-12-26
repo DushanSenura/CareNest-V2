@@ -62,8 +62,85 @@ export class FinanceReportsService {
   private async outstanding(actor: Principal) {
     return this.prisma.invoice.findMany({
       where: { ...this.access.billing(actor), status: 'ISSUED', balance: { gt: 0 } },
-      select: { currency: true, balance: true, dueOn: true },
+      select: { currency: true, balance: true, dueOn: true, residentId: true, facilityId: true },
     });
+  }
+
+  /** What was billed, collected and is still owed, by resident and by facility and branch. */
+  private async breakdowns(
+    today: string,
+    invoices: { currency: string; residentId: string; facilityId: string; total: Amount }[],
+    payments: { currency: string; residentId: string; facilityId: string; amount: Amount }[],
+    open: {
+      currency: string;
+      residentId: string;
+      facilityId: string;
+      balance: Amount;
+      dueOn: Date | null;
+    }[],
+  ) {
+    const all = [...invoices, ...payments, ...open];
+    const residents = await this.prisma.resident.findMany({
+      where: { id: { in: unique(all.map((row) => row.residentId)) } },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        reference: true,
+        branch: { select: { name: true } },
+      },
+    });
+    const facilities = await this.prisma.facility.findMany({
+      where: { id: { in: unique(all.map((row) => row.facilityId)) } },
+      select: { id: true, name: true },
+    });
+    const byId = new Map(residents.map((row) => [row.id, row]));
+    const facilityName = new Map(facilities.map((row) => [row.id, row.name]));
+    const totals = <K extends (row: { residentId: string; facilityId: string }) => string>(
+      key: K,
+    ) =>
+      unique(all.map((row) => `${row.currency}|${key(row)}`)).map((value) => {
+        const mine = <T extends { currency: string; residentId: string; facilityId: string }>(
+          rows: T[],
+        ) => rows.filter((row) => `${row.currency}|${key(row)}` === value);
+        const [currency = '', id = ''] = value.split(/\|(.*)/s);
+        const owed = mine(open);
+        return {
+          currency,
+          id,
+          billed: money(sum(mine(invoices).map((row) => row.total))),
+          collected: money(sum(mine(payments).map((row) => row.amount))),
+          outstanding: money(sum(owed.map((row) => row.balance))),
+          overdue: money(
+            sum(owed.filter((row) => fromDate(row.dueOn!) < today).map((row) => row.balance)),
+          ),
+        };
+      });
+    return {
+      byResident: totals((row) => row.residentId)
+        .map(({ id, ...figures }) => {
+          const resident = byId.get(id)!;
+          return {
+            ...figures,
+            resident: `${resident.firstName} ${resident.lastName}`,
+            reference: resident.reference,
+          };
+        })
+        .sort((a, b) => a.resident.localeCompare(b.resident)),
+      byPlace: totals((row) => `${row.facilityId}|${byId.get(row.residentId)?.branch?.name ?? ''}`)
+        .map(({ id, currency, billed, collected, outstanding }) => {
+          const [facilityId = '', branch = ''] = id.split('|');
+          return {
+            currency,
+            facility: facilityName.get(facilityId)!,
+            branch: branch || null,
+            billed,
+            collected,
+            outstanding,
+          };
+        })
+        .sort((a, b) => a.facility.localeCompare(b.facility)),
+    };
   }
 
   async summary(actor: Principal): Promise<FinanceSummary> {
@@ -176,12 +253,20 @@ export class FinanceReportsService {
         select: {
           currency: true,
           total: true,
+          residentId: true,
+          facilityId: true,
           lines: { select: { category: true, amount: true } },
         },
       }),
       this.prisma.payment.findMany({
         where: { ...billing, status: 'RECORDED', receivedOn: dates },
-        select: { currency: true, amount: true, method: true },
+        select: {
+          currency: true,
+          amount: true,
+          method: true,
+          residentId: true,
+          facilityId: true,
+        },
       }),
       this.outstanding(actor),
       books ? this.ledger(actor, range.from, range.to) : [],
@@ -204,8 +289,26 @@ export class FinanceReportsService {
         value,
         rows: rows.filter((row) => key(row) === value),
       }));
+    const spent = books
+      ? await this.prisma.expense.findMany({
+          where: {
+            ...this.access.place(actor),
+            status: { in: ['APPROVED', 'PAID'] },
+            spentOn: dates,
+          },
+          select: { currency: true, category: true, amount: true },
+        })
+      : [];
     return {
       ...range,
+      ...(await this.breakdowns(today, invoices, payments, open)),
+      byExpenseCategory: groups(spent, (row) => `${row.currency} ${row.category}`).map(
+        ({ rows }) => ({
+          currency: rows[0]!.currency,
+          category: rows[0]!.category,
+          amount: money(sum(rows.map((row) => row.amount))),
+        }),
+      ),
       currencies: currencies.map((currency) => {
         const mine = this.figures(lines.filter((line) => line.journal.currency === currency));
         const owed = open.filter((row) => row.currency === currency);
@@ -284,7 +387,7 @@ export class FinanceReportsService {
   }
 
   /** Invoices issued and payments received in the period. */
-  async export(actor: Principal, range: FinanceRange, meta: RequestMeta) {
+  async export(actor: Principal, range: FinanceRange, meta: RequestMeta, view?: string) {
     const billing = this.access.billing(actor);
     const dates = { gte: toDate(range.from), lte: toDate(range.to) };
     const [invoices, payments] = await this.prisma.$transaction([
@@ -299,7 +402,39 @@ export class FinanceReportsService {
         orderBy: { receiptNumber: 'asc' },
       }),
     ]);
-    const rows = [
+    const summary = view ? await this.report(actor, range) : null;
+    const views: Record<string, (string | null)[][]> = summary
+      ? {
+          residents: [
+            ['Resident', 'Reference', 'Currency', 'Billed', 'Collected', 'Owed', 'Overdue'],
+            ...summary.byResident.map((r) => [
+              r.resident,
+              r.reference,
+              r.currency,
+              r.billed,
+              r.collected,
+              r.outstanding,
+              r.overdue,
+            ]),
+          ],
+          places: [
+            ['Facility', 'Branch', 'Currency', 'Billed', 'Collected', 'Owed'],
+            ...summary.byPlace.map((r) => [
+              r.facility,
+              r.branch ?? '',
+              r.currency,
+              r.billed,
+              r.collected,
+              r.outstanding,
+            ]),
+          ],
+          expenses: [
+            ['Category', 'Currency', 'Amount'],
+            ...summary.byExpenseCategory.map((r) => [r.category, r.currency, r.amount]),
+          ],
+        }
+      : {};
+    const rows = views[view ?? ''] ?? [
       ['Type', 'Number', 'Date', 'Resident reference', 'Currency', 'Amount', 'Owed', 'Status'],
       ...invoices.map((row) => [
         'Invoice',

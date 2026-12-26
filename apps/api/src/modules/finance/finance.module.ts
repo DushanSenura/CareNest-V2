@@ -12,8 +12,9 @@ import {
   Put,
   Query,
   Req,
+  UploadedFile,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiTags, ApiConsumes } from '@nestjs/swagger';
 import {
   adjustmentSchema,
   type AdjustmentInput,
@@ -81,6 +82,10 @@ import {
   type VoidInvoiceInput,
   voidPayableSchema,
   type VoidPayableInput,
+  archiveDocumentSchema,
+  type ArchiveDocumentInput,
+  recordDocumentSchema,
+  type RecordDocumentInput,
 } from '@carenest/validation';
 import {
   CurrentPrincipal,
@@ -94,9 +99,14 @@ import {
   type Principal,
   type RequestMeta,
 } from '../../common/security/principal.js';
+import { attachment, requireFile, SingleFile } from '../../common/upload.js';
 import { ApiZodBody, ZodPipe } from '../../common/zod.js';
+import type { RecordFile } from '../documents/record-documents.js';
 import { CareAccess } from '../care/common.js';
 import { FinanceAccess } from './access.js';
+import { AccountsController } from './accounts.controller.js';
+import { AccountsService } from './accounts.service.js';
+import { FinanceDocumentsService } from './documents.service.js';
 import { BillingService } from './billing.service.js';
 import { PaymentProviders } from './gateway.js';
 import { PayablesService } from './payables.service.js';
@@ -144,11 +154,12 @@ export class BillingController {
     @Body(new ZodPipe(financeRangeSchema)) body: FinanceRange,
     @CurrentPrincipal() actor: Principal,
     @Meta() meta: RequestMeta,
+    @Query('view') view?: string,
   ) {
     if (!actor.permissions.has('billing.read')) {
       throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Billing access is required.' });
     }
-    return this.reports.export(actor, body, meta);
+    return this.reports.export(actor, body, meta, view);
   }
 
   @RequirePermission('billing.read')
@@ -568,6 +579,49 @@ export class PayablesController {
     return this.service.expenses(actor, query);
   }
 
+  @RequirePermission('expenses.manage', 'billing.manage')
+  @Get('expenses/:id/documents')
+  expenseDocuments(@Param('id', ParseUUIDPipe) id: Id, @CurrentPrincipal() actor: Principal) {
+    return this.service.expenseDocuments(actor, id);
+  }
+
+  @RequirePermission('expenses.manage')
+  @Post('expenses/:id/documents')
+  @ApiConsumes('multipart/form-data')
+  @SingleFile()
+  addExpenseDocument(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @UploadedFile() file: RecordFile | undefined,
+    @Body(new ZodPipe(recordDocumentSchema)) body: RecordDocumentInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.addExpenseDocument(actor, id, body.title, requireFile(file), meta);
+  }
+
+  @RequirePermission('expenses.manage', 'billing.manage')
+  @Get('expense-documents/:id/download')
+  downloadExpenseDocument(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.downloadExpenseDocument(actor, id, meta).then(attachment);
+  }
+
+  @RequirePermission('expenses.manage')
+  @HttpCode(200)
+  @Post('expense-documents/:id/archive')
+  @ApiZodBody(archiveDocumentSchema)
+  archiveExpenseDocument(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(archiveDocumentSchema)) body: ArchiveDocumentInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.archiveExpenseDocument(actor, id, body.reason, meta);
+  }
+
   @RequirePermission('expenses.manage')
   @Post('expenses')
   @ApiZodBody(expenseSchema)
@@ -647,6 +701,7 @@ export class PayablesController {
     PaymentsController,
     PaymentNotificationsController,
     PayablesController,
+    AccountsController,
   ],
   providers: [
     CareAccess,
@@ -656,6 +711,8 @@ export class PayablesController {
     PaymentsService,
     PayablesService,
     FinanceReportsService,
+    AccountsService,
+    FinanceDocumentsService,
   ],
   exports: [PaymentProviders],
 })

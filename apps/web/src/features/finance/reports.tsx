@@ -14,23 +14,38 @@ import { downloadText } from '@/lib/download';
 import { humanise } from '@/lib/format';
 import { cash, figure } from './shared';
 
+const EXPORTS = [
+  ['', 'Export invoices and payments'],
+  ['residents', 'Export by resident'],
+  ['places', 'Export by facility and branch'],
+  ['expenses', 'Export expenses'],
+] as const;
+
 function Export({ from, to }: { from: string; to: string }) {
   const run = useMutation({
-    mutationFn: async () => {
-      const file = await send<{ fileName: string; csv: string }>('POST', '/finance/report/export', {
-        from,
-        to,
-      });
+    mutationFn: async (view: string) => {
+      const file = await send<{ fileName: string; csv: string }>(
+        'POST',
+        `/finance/report/export${view ? `?view=${view}` : ''}`,
+        { from, to },
+      );
       downloadText(file.fileName, file.csv, 'text/csv;charset=utf-8');
     },
     onError: (error) => toast.error(errorMessage(error)),
   });
   return (
     <>
-      <Button variant="secondary" loading={run.isPending} onClick={() => run.mutate()}>
-        <Download aria-hidden />
-        Export invoices and payments
-      </Button>
+      {EXPORTS.map(([view, label]) => (
+        <Button
+          key={view}
+          variant="secondary"
+          loading={run.isPending && run.variables === view}
+          onClick={() => run.mutate(view)}
+        >
+          <Download aria-hidden />
+          {label}
+        </Button>
+      ))}
       <Button variant="secondary" onClick={() => window.print()}>
         Print
       </Button>
@@ -45,8 +60,8 @@ function Rows({ label, rows }: { label: string; rows: { name: string; value: str
         <EmptyState title="Nothing in this period" />
       ) : (
         <ul aria-label={label} className="divide-y text-sm">
-          {rows.map((row) => (
-            <li key={row.name} className="flex flex-wrap justify-between gap-2 py-2">
+          {rows.map((row, index) => (
+            <li key={`${row.name}${index}`} className="flex flex-wrap justify-between gap-2 py-2">
               <span>{row.name}</span>
               <span className="font-medium">{row.value}</span>
             </li>
@@ -112,6 +127,27 @@ export function FinanceReportPage() {
             rows={data.byMethod.map((row) => ({
               name: humanise(row.method),
               value: cash(row.currency, row.amount),
+            }))}
+          />
+          <Rows
+            label="Expenses by category"
+            rows={data.byExpenseCategory.map((row) => ({
+              name: humanise(row.category),
+              value: cash(row.currency, row.amount),
+            }))}
+          />
+          <Rows
+            label="By facility and branch"
+            rows={data.byPlace.map((row) => ({
+              name: `${row.facility}${row.branch ? ` · ${row.branch}` : ''}`,
+              value: `billed ${cash(row.currency, row.billed)} · collected ${figure(row.collected)} · owing ${figure(row.outstanding)}`,
+            }))}
+          />
+          <Rows
+            label="By resident"
+            rows={data.byResident.map((row) => ({
+              name: `${row.resident} · ${row.reference}`,
+              value: `billed ${cash(row.currency, row.billed)} · collected ${figure(row.collected)} · owing ${figure(row.outstanding)} · overdue ${figure(row.overdue)}`,
             }))}
           />
           {data.months.length > 0 && (

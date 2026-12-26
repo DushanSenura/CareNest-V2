@@ -9,11 +9,20 @@ const jobSchema = z.object({
     'email-changed',
     'password-changed',
     'test-message',
+    'invoice-reminder',
     'notification',
   ]),
   to: z.email(),
   firstName: z.string().max(80),
   link: z.url({ protocol: /^https?$/ }).optional(),
+  invoice: z
+    .object({
+      number: z.string().max(24),
+      balance: z.string().max(20),
+      currency: z.string().length(3),
+      dueOn: z.iso.date(),
+    })
+    .optional(),
 });
 
 type Job = z.infer<typeof jobSchema>;
@@ -37,6 +46,17 @@ function requireLink(job: Job): string {
 }
 
 const templates: Record<Job['template'], (job: Job) => { subject: string; lines: string[] }> = {
+  'invoice-reminder': ({ invoice }) => {
+    if (!invoice) throw new Error('A reminder needs its invoice');
+    return {
+      subject: `Payment reminder: invoice ${invoice.number}`,
+      lines: [
+        `Invoice ${invoice.number} was due on ${invoice.dueOn}.`,
+        `${invoice.currency} ${invoice.balance} is still owed.`,
+        'If you have already paid, please disregard this message.',
+      ],
+    };
+  },
   'password-reset': (job) => ({
     subject: `Reset your ${APP.name} password`,
     lines: [

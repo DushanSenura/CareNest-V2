@@ -15,7 +15,9 @@ import { contains, Page, pageArgs, versionConflict } from '../../common/paginati
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { addDays } from '../accommodation/state.js';
 import { AuditService } from '../audit-logs/audit.service.js';
+import { periodEnd, PlatformBillingService } from './billing.service.js';
 import { countUsage, expiryOf } from './limits.js';
 
 const planInclude = {
@@ -62,6 +64,7 @@ export class SubscriptionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly billing: PlatformBillingService,
   ) {}
 
   async listPlans(query: PaginationQuery) {
@@ -135,7 +138,37 @@ export class SubscriptionsService {
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
-    return { ...summary, history: history.map(toRecord) };
+    return {
+      ...summary,
+      history: history.map(toRecord),
+      invoices: await this.billing.invoices(organizationId),
+      graceDays: await this.billing.graceDays(),
+    };
+  }
+
+  /** Extends the current agreement from where it ends, or from today if it has no end. */
+  async renew(actor: Principal, organizationId: string, months: number, meta: RequestMeta) {
+    const { current } = await this.summary(organizationId);
+    if (!current || current.status === 'CANCELLED' || !current.endsOn) {
+      throw new ConflictException({
+        code: 'NOTHING_TO_RENEW',
+        message: 'There is no subscription with an end date to renew.',
+      });
+    }
+    let start = addDays(current.endsOn, 1);
+    const startsOn = start;
+    for (let i = 0; i < months; i += 1) start = addDays(periodEnd(start), 1);
+    return this.assign(
+      actor,
+      organizationId,
+      {
+        planId: current.plan.id,
+        status: current.status,
+        startsOn,
+        endsOn: addDays(start, -1),
+      },
+      meta,
+    );
   }
 
   /** Supersedes the current agreement and records the new one; history is never rewritten. */
@@ -194,7 +227,7 @@ export class SubscriptionsService {
       id: organization.id,
       name: organization.name,
       current: current ? toRecord(current) : null,
-      expiry: expiryOf(live?.endsOn ?? null),
+      expiry: expiryOf(live?.endsOn ?? null, new Date(), await this.billing.graceDays()),
       usage: await countUsage(this.prisma, organizationId),
       limits: {
         facilities: live?.plan.maxFacilities ?? null,

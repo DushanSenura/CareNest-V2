@@ -66,8 +66,12 @@ export const CHARGE_CATEGORIES = [
   'THERAPY',
   'MEAL',
   'TRANSPORT',
+  'NURSING',
+  'CONSULTATION',
   'OTHER',
 ] as const;
+/** Records a charge can be raised from. */
+export const BILLABLE_SOURCES = ['TRIP', 'THERAPY_SESSION', 'CONSULTATION'] as const;
 export const PAYMENT_METHODS = ['CASH', 'BANK_TRANSFER', 'CHEQUE', 'CARD', 'OTHER'] as const;
 export const ADJUSTMENT_KINDS = ['CREDIT', 'DEBIT', 'WRITE_OFF'] as const;
 export const EXPENSE_CATEGORIES = [
@@ -88,6 +92,7 @@ const chargeShape = {
   category: z.enum(CHARGE_CATEGORIES),
   unitAmount: money,
   currency,
+  taxRateId: optionalId,
 };
 export const createChargeSchema = z.strictObject(chargeShape);
 export const updateChargeSchema = z.strictObject({
@@ -132,12 +137,20 @@ export const billingProfileSchema = z.strictObject({
 
 const invoiceLines = z
   .array(
-    z.strictObject({
-      description: required(200),
-      category: z.enum(CHARGE_CATEGORIES),
-      quantity: money,
-      unitAmount: signedMoney,
-    }),
+    z
+      .strictObject({
+        description: required(200),
+        category: z.enum(CHARGE_CATEGORIES),
+        quantity: money,
+        unitAmount: signedMoney,
+        taxRateId: optionalId,
+        sourceType: z.enum(BILLABLE_SOURCES).nullish(),
+        sourceId: z.uuid().nullish(),
+      })
+      .refine((line) => !line.sourceType === !line.sourceId, {
+        path: ['sourceId'],
+        message: 'Choose the record again',
+      }),
   )
   .min(1, 'Add at least one line')
   .max(100);
@@ -304,6 +317,49 @@ export const financeRangeSchema = z
     message: 'Choose at most a year',
   });
 
+const percent = z.coerce
+  .number('Enter a percentage')
+  .positive('Enter more than zero')
+  .max(100)
+  .refine(twoDecimals, 'Use at most two decimal places');
+const taxRateShape = { code: required(32), name: required(60), percent };
+export const createTaxRateSchema = z.strictObject(taxRateShape);
+export const updateTaxRateSchema = z.strictObject({
+  ...taxRateShape,
+  active: z.boolean(),
+  version,
+});
+export const financeSettingsSchema = z.strictObject({
+  invoiceApproval: z.boolean(),
+  roomTaxRateId: optionalId,
+});
+export const billingContactSchema = z
+  .strictObject({
+    name: required(160),
+    relationship: optionalText(60),
+    email,
+    phone: optionalText(40),
+  })
+  .refine((v) => !!v.email || !!v.phone, {
+    path: ['email'],
+    message: 'Enter an email or a telephone number',
+  });
+export const billingAgreementSchema = z
+  .strictObject({
+    title: required(160),
+    startsOn: date,
+    endsOn: z.union([z.literal('').transform(() => null), date]).nullish(),
+    terms: required(4000),
+    signedBy: required(160),
+    signedOn: date,
+  })
+  .refine((v) => !v.endsOn || v.endsOn >= v.startsOn, {
+    path: ['endsOn'],
+    message: 'End after the start',
+  });
+export const endAgreementSchema = z.strictObject({ endsOn: date, reason: required(300) });
+export const billableQuerySchema = z.strictObject({ residentId: id });
+
 export const checkoutSchema = z.strictObject({ amount: money });
 
 export type CreateChargeInput = z.output<typeof createChargeSchema>;
@@ -338,3 +394,9 @@ export type ReconciliationQuery = z.output<typeof reconciliationQuerySchema>;
 export type ReconciliationInput = z.output<typeof reconciliationSchema>;
 export type FinanceRange = z.output<typeof financeRangeSchema>;
 export type CheckoutInput = z.output<typeof checkoutSchema>;
+export type CreateTaxRateInput = z.output<typeof createTaxRateSchema>;
+export type UpdateTaxRateInput = z.output<typeof updateTaxRateSchema>;
+export type FinanceSettingsInput = z.output<typeof financeSettingsSchema>;
+export type BillingContactInput = z.output<typeof billingContactSchema>;
+export type BillingAgreementInput = z.output<typeof billingAgreementSchema>;
+export type EndAgreementInput = z.output<typeof endAgreementSchema>;

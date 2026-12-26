@@ -29,6 +29,15 @@ import { contains, Page, pageArgs, versionConflict } from '../../common/paginati
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { ExpenseStatus, PayableStatus } from '../../generated/prisma/enums.js';
+import { StorageService } from '../../infrastructure/storage/storage.service.js';
+import {
+  addRecordDocument,
+  archiveRecordDocument,
+  findRecordDocument,
+  listRecordDocuments,
+  readRecordDocument,
+  type RecordFile,
+} from '../documents/record-documents.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { rule } from '../care/common.js';
 import { invalid } from '../hr/common.js';
@@ -56,6 +65,7 @@ export class PayablesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: FinanceAccess,
+    private readonly storage: StorageService,
   ) {}
 
   // Supplier invoices
@@ -665,6 +675,92 @@ export class PayablesService {
         tx,
       );
       return { id: row.id };
+    });
+  }
+
+  // Expense attachments
+
+  private async ownExpense(actor: Principal, id: string) {
+    const row = await this.prisma.expense.findFirst({
+      where: { id, ...this.access.place(actor) },
+    });
+    if (!row) throw new NotFoundException('Expense not found.');
+    return row;
+  }
+
+  async expenseDocuments(actor: Principal, id: string) {
+    await this.ownExpense(actor, id);
+    return listRecordDocuments(this.prisma, { expenseId: id });
+  }
+
+  async addExpenseDocument(
+    actor: Principal,
+    id: string,
+    title: string,
+    file: RecordFile,
+    meta: RequestMeta,
+  ) {
+    const expense = await this.ownExpense(actor, id);
+    return addRecordDocument(
+      this.prisma,
+      this.storage,
+      { expenseId: id, organizationId: expense.organizationId },
+      { title, file, uploadedById: actor.userId },
+      (tx, documentId) =>
+        this.access.record(
+          actor,
+          'expense.document_added',
+          'document',
+          documentId,
+          expense.facilityId,
+          meta,
+          tx,
+        ),
+    );
+  }
+
+  private async expenseDocument(actor: Principal, documentId: string) {
+    const row = await findRecordDocument(this.prisma, documentId);
+    if (!row.expenseId) throw new NotFoundException('Document not found.');
+    const expense = await this.ownExpense(actor, row.expenseId);
+    return { row, expense };
+  }
+
+  async downloadExpenseDocument(actor: Principal, documentId: string, meta: RequestMeta) {
+    const { row, expense } = await this.expenseDocument(actor, documentId);
+    const file = await readRecordDocument(this.storage, row);
+    await this.prisma.$transaction((tx) =>
+      this.access.record(
+        actor,
+        'expense.document_downloaded',
+        'document',
+        documentId,
+        expense.facilityId,
+        meta,
+        tx,
+      ),
+    );
+    return file;
+  }
+
+  async archiveExpenseDocument(
+    actor: Principal,
+    documentId: string,
+    reason: string,
+    meta: RequestMeta,
+  ) {
+    const { expense } = await this.expenseDocument(actor, documentId);
+    await this.prisma.$transaction(async (tx) => {
+      await archiveRecordDocument(tx, documentId, reason);
+      await this.access.record(
+        actor,
+        'expense.document_archived',
+        'document',
+        documentId,
+        expense.facilityId,
+        meta,
+        tx,
+      );
     });
   }
 }

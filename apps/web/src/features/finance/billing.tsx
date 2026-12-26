@@ -1,6 +1,7 @@
 'use client';
 
 import type {
+  BillableItem,
   BillingProfileEntry,
   ChargeEntry,
   GatewayStatus,
@@ -43,8 +44,9 @@ import { PageTitle, Panel } from '@/features/platform/section';
 import { choices, Facts, FilterSelect, formatDay, today } from '@/features/residents/shared';
 import { useOwnFacility } from '@/features/schedule/shared';
 import { send } from '@/lib/api';
-import { humanise } from '@/lib/format';
+import { formatDateTime, humanise } from '@/lib/format';
 import { RecordPaymentDialog } from './payments';
+import { BillingRules, TaxRates } from './tax';
 import { cash, cashList, MoneyState, typed, useFinanceOptions } from './shared';
 
 const yesNo = [
@@ -132,7 +134,7 @@ function ProfileDialog({
 }
 
 export function AccountsPage() {
-  const { can } = useUser();
+  const { can, href } = useUser();
   const [open, setOpen] = useState<BillingProfileEntry | null>(null);
   return (
     <>
@@ -160,6 +162,13 @@ export function AccountsPage() {
             <span className="flex flex-wrap items-center gap-2">
               {!account.current && <Badge>Residency ended</Badge>}
               {account.profile && !account.profile.active && <Badge>Billing paused</Badge>}
+              <Link
+                href={`${href('billing')}/${account.id}`}
+                aria-label={`Account and statement: ${account.resident.name}`}
+                className="inline-flex min-h-11 items-center font-medium text-primary underline"
+              >
+                Account and statement
+              </Link>
               {can('billing.manage') && (
                 <Button
                   variant="secondary"
@@ -183,6 +192,7 @@ function Charges() {
   const manages = can('billing.manage');
   const save = useSave();
   const charges = useRecords<ChargeEntry[]>('finance/charges');
+  const options = useFinanceOptions();
   const [open, setOpen] = useState<{ charge?: ChargeEntry } | null>(null);
   const charge = open?.charge;
   const shape = {
@@ -191,8 +201,10 @@ function Charges() {
     category: z.string(),
     unitAmount: z.number().nullable(),
     currency: z.string(),
+    taxRateId: z.string().nullable(),
   };
   const defaults = {
+    taxRateId: charge?.tax?.id ?? null,
     code: charge?.code ?? '',
     name: charge?.name ?? '',
     category: charge?.category ?? 'CARE',
@@ -215,6 +227,7 @@ function Charges() {
               </p>
               <p className="text-muted-foreground">
                 {humanise(row.category)} · {cash(row.currency, row.unitAmount)}
+                {row.tax && ` · plus ${row.tax.name} ${row.tax.percent}%`}
               </p>
             </div>
             <span className="flex items-center gap-2">
@@ -256,6 +269,18 @@ function Charges() {
             },
             { name: 'unitAmount', label: 'Amount', type: 'number' },
             { name: 'currency', label: 'Currency' },
+            {
+              name: 'taxRateId',
+              label: 'Tax added',
+              type: 'select',
+              placeholder: 'No tax',
+              options: [
+                ...(options.data?.taxRates ?? []),
+                ...(charge?.tax && !options.data?.taxRates.some((r) => r.id === charge.tax!.id)
+                  ? [charge.tax]
+                  : []),
+              ].map((r) => ({ value: r.id, label: `${r.name} ${r.percent}%` })),
+            },
             ...(charge
               ? [{ name: 'active', label: 'Offered', type: 'boolean' as const, options: yesNo }]
               : []),
@@ -390,19 +415,32 @@ export function PlansPage() {
         tabs={[
           { key: 'plans', label: 'Plans', content: <Plans /> },
           { key: 'charges', label: 'Charges', content: <Charges /> },
+          {
+            key: 'tax',
+            label: 'Tax and rules',
+            content: (
+              <div className="grid gap-4">
+                <TaxRates />
+                <BillingRules />
+              </div>
+            ),
+          },
         ]}
       />
     </div>
   );
 }
 
-function InvoiceDialog({
+export function InvoiceDialog({
   invoice,
   residentId,
+  billed,
   onClose,
 }: {
   invoice?: InvoiceDetail;
   residentId?: string;
+  /** Completed work to start the draft from; the officer enters each price. */
+  billed?: BillableItem[];
   onClose: () => void;
 }) {
   const save = useSave();
@@ -448,6 +486,16 @@ function InvoiceDialog({
         { name: 'category', label: 'Kind', type: 'select', options: choices(CHARGE_CATEGORIES) },
         { name: 'quantity', label: 'Quantity', type: 'number' },
         { name: 'unitAmount', label: 'Amount each', type: 'number' },
+        {
+          name: 'taxRateId',
+          label: 'Tax added',
+          type: 'select',
+          placeholder: 'No tax',
+          options: options.data.taxRates.map((r) => ({
+            value: r.id,
+            label: `${r.name} ${r.percent}%`,
+          })),
+        },
       ]}
       rows={
         invoice?.lines.map((l): Values => ({
@@ -455,6 +503,16 @@ function InvoiceDialog({
           category: l.category,
           quantity: l.quantity,
           unitAmount: l.unitAmount,
+          taxRateId: l.taxRateId ?? '',
+          sourceType: l.sourceType ?? '',
+          sourceId: l.sourceId ?? '',
+        })) ??
+        billed?.map((item): Values => ({
+          description: item.description,
+          category: item.category,
+          quantity: '1',
+          sourceType: item.sourceType,
+          sourceId: item.sourceId,
         })) ?? [{ category: 'RESIDENCE', quantity: '1' }]
       }
       newRow={{ category: 'OTHER', quantity: '1' }}
@@ -472,6 +530,9 @@ function InvoiceDialog({
           category: row.category ?? '',
           quantity: typed(row.quantity),
           unitAmount: typed(row.unitAmount),
+          taxRateId: row.taxRateId || null,
+          sourceType: row.sourceType || null,
+          sourceId: row.sourceId || null,
         })),
       })}
       onSubmit={(body) =>
@@ -631,12 +692,22 @@ export function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
       <div className="flex flex-wrap gap-2 print:hidden">
         {manages && draft && (
           <>
-            <ActionButton
-              label="Issue invoice"
-              path={`/finance/invoices/${invoice.id}/issue`}
-              body={{ version: invoice.version }}
-              message="Invoice issued."
-            />
+            {invoice.mayApprove && (
+              <ActionButton
+                label="Approve invoice"
+                path={`/finance/invoices/${invoice.id}/approve`}
+                body={{ version: invoice.version }}
+                message="Invoice approved."
+              />
+            )}
+            {(!invoice.approvalRequired || invoice.approvedBy) && (
+              <ActionButton
+                label="Issue invoice"
+                path={`/finance/invoices/${invoice.id}/issue`}
+                body={{ version: invoice.version }}
+                message="Invoice issued."
+              />
+            )}
             <Button variant="secondary" onClick={() => setStep('edit')}>
               Edit draft
             </Button>
@@ -656,12 +727,32 @@ export function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
             {draft ? 'Discard draft' : 'Void invoice'}
           </Button>
         )}
+        {manages && invoice.state === 'OVERDUE' && invoice.payerEmail && (
+          <ActionButton
+            label="Send reminder"
+            path={`/finance/invoices/${invoice.id}/remind`}
+            body={{}}
+            message="Reminder queued for sending."
+          />
+        )}
         {live && (
-          <Button variant="secondary" onClick={() => window.print()}>
-            Print
-          </Button>
+          <>
+            <a
+              className="inline-flex min-h-11 items-center font-medium text-primary underline"
+              href={`/api/v1/finance/invoices/${invoice.id}/pdf`}
+              download
+            >
+              Download PDF
+            </a>
+            <Button variant="secondary" onClick={() => window.print()}>
+              Print
+            </Button>
+          </>
         )}
       </div>
+      {draft && invoice.approvalRequired && !invoice.approvedBy && (
+        <Alert>Another person must approve this draft before it can be issued.</Alert>
+      )}
       {invoice.voidReason && <Alert>Void: {invoice.voidReason}</Alert>}
       <Panel title="Invoice">
         <Facts
@@ -674,7 +765,18 @@ export function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
               'Due',
               invoice.dueOn ? formatDay(invoice.dueOn) : `${invoice.dueDays} days after issue`,
             ],
+            ...(Number(invoice.taxTotal)
+              ? [
+                  ['Tax included in total', cash(invoice.currency, invoice.taxTotal)] as [
+                    string,
+                    string,
+                  ],
+                ]
+              : []),
             ['Total', cash(invoice.currency, invoice.total)],
+            ...(invoice.approvedBy
+              ? [['Approved by', invoice.approvedBy] as [string, string]]
+              : []),
             ['Still owing', live ? cash(invoice.currency, invoice.balance) : 'Nothing'],
             ['Note', invoice.note],
           ]}
@@ -687,6 +789,8 @@ export function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
                 <span className="text-muted-foreground">
                   {' '}
                   · {line.quantity} × {cash(invoice.currency, line.unitAmount)}
+                  {line.taxName &&
+                    ` · plus ${line.taxName} ${line.taxPercent}%: ${cash(invoice.currency, line.taxAmount)}`}
                 </span>
               </span>
               <span className="font-medium">{cash(invoice.currency, line.amount)}</span>
@@ -710,6 +814,15 @@ export function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
                   Proposed by {a.proposedBy}
                   {a.decidedBy && ` · decided by ${a.decidedBy}`}
                 </p>
+                {a.kind === 'CREDIT' && a.status === 'APPROVED' && (
+                  <a
+                    className="inline-flex min-h-11 items-center justify-self-start font-medium text-primary underline"
+                    href={`/api/v1/finance/adjustments/${a.id}/pdf`}
+                    download
+                  >
+                    Download credit note {a.number}
+                  </a>
+                )}
                 {a.status === 'PROPOSED' && manages && !a.proposedByMe && (
                   <div className="flex flex-wrap gap-2">
                     <ActionButton
@@ -747,6 +860,28 @@ export function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
             ))}
           </ul>
         )}
+      </Panel>
+      {invoice.reminders.length > 0 && (
+        <Panel title="Reminders">
+          <ul aria-label="Reminders" className="divide-y text-sm">
+            {invoice.reminders.map((r) => (
+              <li key={r.at} className="py-2">
+                {formatDateTime(r.at)} · queued to {r.sentTo} by {r.by}, owing{' '}
+                {cash(invoice.currency, r.balance)}
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+      <Panel title="History">
+        <ul aria-label="History" className="divide-y text-sm">
+          {invoice.history.map((h, index) => (
+            <li key={index} className="py-2">
+              {formatDateTime(h.at)} · {humanise(h.event)}
+              {h.by && ` · ${h.by}`}
+            </li>
+          ))}
+        </ul>
       </Panel>
       {step === 'edit' && <InvoiceDialog invoice={invoice} onClose={close} />}
       {step === 'pay' && (
