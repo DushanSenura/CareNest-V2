@@ -188,3 +188,10 @@ test('shows content immediately when motion is reduced', async ({ page }) => {
     '0s',
   );
 });
+
+test('a production build offers no development login', async ({ page, request }) => {
+  await page.goto('/login');
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Development login' })).toHaveCount(0);
+  expect((await request.get('/api/v1/auth/development-login')).status()).toBe(404);
+});

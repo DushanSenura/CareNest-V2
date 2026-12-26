@@ -1,4 +1,5 @@
-import { Alert } from '@carenest/ui';
+import { Alert, cn } from '@carenest/ui';
+import { DevelopmentLogin } from '@/features/auth/development-login';
 import { LoginForm } from '@/features/auth/login-form';
 import { LoginBrand } from './login-brand';
 import { ResidenceIllustration } from './residence-illustration';
@@ -25,8 +26,16 @@ export function LoginCard({ sessionExpired }: { sessionExpired: boolean }) {
         </div>
         {sessionExpired && <Alert>Your session ended. Sign in again to continue.</Alert>}
         <LoginForm />
+        {/* Left out of production builds; the API also has no such route there. */}
+        {process.env.NODE_ENV === 'development' && <DevelopmentLogin />}
       </div>
-      <ResidenceIllustration className="mt-4 h-[clamp(5.5rem,17vh,11.5rem)] compact:mt-2 compact:h-[clamp(3.5rem,11vh,6rem)]" />
+      <ResidenceIllustration
+        className={cn(
+          'mt-4 h-[clamp(5.5rem,17vh,11.5rem)] compact:mt-2 compact:h-[clamp(3.5rem,11vh,6rem)]',
+          // The extra section needs the room on a laptop-height screen.
+          process.env.NODE_ENV === 'development' && 'compact:mt-0 compact:h-10',
+        )}
+      />
     </section>
   );
 }

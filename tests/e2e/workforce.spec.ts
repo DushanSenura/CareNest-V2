@@ -175,6 +175,8 @@ test('pay is prepared, approved and authorized by three people', async ({ page, 
   const nurse = await as(browser, 'Nurse');
   await openPage(nurse, 'My work');
   await nurse.getByRole('link', { name: label }).click();
+  // The list already shows the amount, so wait for the payslip itself.
+  await expect(nurse.getByRole('heading', { level: 1, name: 'Payslip' })).toBeVisible();
   await expect(nurse.getByText('LKR 102200.00')).toBeVisible();
   await expectAccessibleLayout(nurse);
   expect(errors).toEqual([]);

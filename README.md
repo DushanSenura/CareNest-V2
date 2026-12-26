@@ -96,6 +96,11 @@ each of the twenty roles, named `<role>@carenest.com`, and lists the sign-in det
 `docs/test-accounts.md` (not committed). Their password is `DEMO_PASSWORD` in `.env`. They sign in
 through the normal form, and the seed refuses to run in production.
 
+**Development login (local development only).** With `DEV_LOGIN_ENABLED=true`, `pnpm dev` shows
+**Development login** under the Sign in button: choose a role and continue to enter that role's
+test account without a password. Run `pnpm db:seed` first. It needs `NODE_ENV=development` and
+localhost web addresses; a production server refuses to start with the setting.
+
 **Testing roles as Super Admin (development and test only).** With `ROLE_TESTING_ENABLED=true`,
 open **Role and location** at the foot of the sidebar, choose **Add roles and locations**, add one
 role or all nineteen at a branch, then switch to any of them to use its dashboard. Switch back the

@@ -49,6 +49,11 @@ const envSchema = z
      * development and test installations; refused in production.
      */
     ROLE_TESTING_ENABLED: flag.default(false),
+    /**
+     * Adds sign-in as a seeded test account without a password. Honoured only in development on a
+     * local address; refused in production.
+     */
+    DEV_LOGIN_ENABLED: flag.default(false),
     /** Enables `/metrics` for a monitoring system that presents this value. */
     METRICS_TOKEN: z
       .string()
@@ -78,6 +83,9 @@ const envSchema = z
     if (env.ROLE_TESTING_ENABLED) {
       reject('ROLE_TESTING_ENABLED', 'Role testing must be off in production');
     }
+    if (env.DEV_LOGIN_ENABLED) {
+      reject('DEV_LOGIN_ENABLED', 'Development login must be off in production');
+    }
     if (env.COOKIE_SECURE === false) {
       reject('COOKIE_SECURE', 'Cookies must be secure in production');
     }
@@ -90,6 +98,20 @@ const envSchema = z
 export type Env = z.infer<typeof envSchema>;
 
 export const ENV = Symbol('ENV');
+
+const isLocalAddress = (url: string) => {
+  const { hostname } = new URL(url);
+  return ['localhost', '127.0.0.1', '[::1]'].includes(hostname) || hostname.endsWith('.localhost');
+};
+
+/**
+ * All of it must hold: asked for, development mode (not merely "not production") and every web
+ * address local, so a server that forgot `NODE_ENV` on a real domain still has no such door.
+ */
+export const developmentLoginEnabled = (env: Env): boolean =>
+  env.DEV_LOGIN_ENABLED &&
+  env.NODE_ENV === 'development' &&
+  [env.APP_URL, ...env.WEB_ORIGINS].every(isLocalAddress);
 
 export function parseEnv(source: Record<string, string | undefined>): Env {
   const result = envSchema.safeParse(source);

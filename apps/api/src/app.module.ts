@@ -7,7 +7,7 @@ import { ResponseEnvelopeInterceptor } from './common/interceptors/response-enve
 import { assignRequestId } from './common/request-id.js';
 import { SENSITIVE_RATE_LIMIT } from './common/security/decorators.js';
 import { ConfigModule } from './config/config.module.js';
-import type { Env } from './config/env.js';
+import { developmentLoginEnabled, type Env } from './config/env.js';
 import { InfrastructureModule } from './infrastructure/infrastructure.module.js';
 import { RedisService } from './infrastructure/redis/redis.service.js';
 import { RedisThrottlerStorage } from './infrastructure/redis/throttler.storage.js';
@@ -41,6 +41,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { ReportingModule } from './modules/reporting/reporting.module.js';
 import { SecurityAdminModule } from './modules/security-admin/security-admin.module.js';
 import { SupportModule } from './modules/support/support.module.js';
+import { DevelopmentLoginModule } from './modules/auth/development-login.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { AuthGuard, OriginGuard, PermissionsGuard } from './modules/auth/guards.js';
 import { HealthModule } from './modules/health/health.module.js';
@@ -101,6 +102,7 @@ export class AppModule {
         NotificationsModule,
         HealthModule,
         AuthModule,
+        ...(developmentLoginEnabled(env) ? [DevelopmentLoginModule] : []),
         OrganizationsModule,
         UsersModule,
         RolesModule,

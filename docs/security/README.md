@@ -237,6 +237,21 @@
 ignored wherever the setting is off, audited as critical, and excluded from account management,
 plan limits and access reviews. Keep it off on any installation holding real data.
 
+## Development login
+
+`DEV_LOGIN_ENABLED` adds password-less sign-in to the seeded test accounts, for local development.
+
+- The routes are registered only when the setting is on, `NODE_ENV` is `development` and every
+  configured web address is local; anywhere else they answer 404. Production start-up refuses the
+  setting, and production web builds do not render the section.
+- The browser sends only a role name. The server picks the account, so the choice grants nothing
+  beyond that account's own assignment. An account with a second factor, a different first role or
+  another organization is refused.
+- The session is an ordinary one: same cookies, CSRF, permission checks, rate limit and audit
+  entry (method `development`).
+- Anyone who can reach a development server with the setting on can sign in as any role, Super
+  Admin included. Keep such a server on its own machine and its database free of real data.
+
 ## Monitoring
 
 `/metrics` is off without a token, returns counts only and is blocked at the proxy.

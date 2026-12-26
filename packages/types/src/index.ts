@@ -73,3 +73,9 @@ export * from './reporting.js';
 export * from './integrations.js';
 export * from './daily-reports.js';
 export * from './support-plan.js';
+
+/** A role offered by the local development login. */
+export interface DevelopmentRole {
+  role: string;
+  label: string;
+}

@@ -2,12 +2,18 @@
  * Creates fictional tenants and one test account per role, for development and test databases,
  * and writes their sign-in details to `docs/test-accounts.md` (ignored by version control).
  * Safe to run repeatedly: the accounts are reset to the configured password. They sign in through
- * the normal form; there is no shortcut. Refuses to run in production.
+ * the normal form, or without a password through the development login where that is switched on. Refuses to run in production.
  */
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ROLE_DETAILS, ROLES, type Role } from '@carenest/permissions';
 import { PrismaService } from '../infrastructure/database/prisma.service.js';
+import {
+  DEMO_DOMAIN as DOMAIN,
+  DEMO_ORGANIZATION,
+  demoEmail as testEmail,
+  demoLocalPart as localPart,
+} from '../modules/auth/development-accounts.js';
 import { PasswordService } from '../modules/auth/password.service.js';
 import { withApplication } from './context.js';
 import { seedBusiness } from './seed-business.js';
@@ -16,12 +22,8 @@ import { seedFamily } from './seed-family.js';
 import { seedResidents } from './seed-residents.js';
 import { seedWorkforce } from './seed-workforce.js';
 
-const DOMAIN = 'carenest.com';
 /** Used by earlier versions of this script; such accounts are renamed, not duplicated. */
 const FORMER_DOMAIN = 'demo.carenest.example';
-
-const localPart = (role: Role) => role.toLowerCase().replaceAll('_', '-');
-const testEmail = (role: Role) => `${localPart(role)}@${DOMAIN}`;
 
 function accountsDocument(password: string): string {
   const rows = ROLES.map((role, index) => {
@@ -58,8 +60,8 @@ await withApplication(async (app, env) => {
   const passwordHash = await app.get(PasswordService).hash(env.DEMO_PASSWORD);
 
   const organization = await prisma.organization.upsert({
-    where: { slug: 'demo-care-group' },
-    create: { slug: 'demo-care-group', name: 'Demo Care Group (fictional)' },
+    where: { slug: DEMO_ORGANIZATION },
+    create: { slug: DEMO_ORGANIZATION, name: 'Demo Care Group (fictional)' },
     update: {},
   });
   const facility = await prisma.facility.upsert({
