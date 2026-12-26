@@ -5,11 +5,14 @@ export interface ReportDefinition {
   title: string;
   group: string;
   description: string;
+  /** Whether it can be narrowed to one branch. */
+  byBranch: boolean;
 }
 
 export interface ReportCatalogue {
   reports: ReportDefinition[];
   facilities: Named[];
+  branches: (Named & { facilityId: string })[];
   mayExport: boolean;
 }
 
@@ -129,4 +132,12 @@ export interface BackupOverview {
     verifyResult: string | null;
     error: string | null;
   }[];
+}
+
+export interface TrendSeries {
+  key: string;
+  title: string;
+  /** The report that breaks the figures down, when the reader may run reports. */
+  report: string | null;
+  points: { month: string; value: number }[];
 }

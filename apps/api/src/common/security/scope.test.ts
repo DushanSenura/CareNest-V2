@@ -11,6 +11,7 @@ function principal(role: Principal['role'], scope: Partial<Principal['scope']> =
     permissions: new Set(),
     scope: { organizationId: null, facilityId: null, branchId: null, ...scope },
     mustChangePassword: false,
+    mustEnableMfa: false,
     idleExpiresAt: new Date(),
   };
 }

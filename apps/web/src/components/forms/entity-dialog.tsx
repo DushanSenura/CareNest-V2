@@ -59,6 +59,8 @@ export interface EntityDialogProps {
   /** Must contain exactly the keys the schema accepts. */
   defaults: FieldValues;
   onSubmit: (values: unknown) => Promise<unknown>;
+  /** The submit handler copes with having no connection itself. */
+  offlineCapable?: boolean;
   /** For choices that must be loaded according to what has been entered. */
   onValuesChange?: (values: FieldValues) => void;
   /**
@@ -85,6 +87,7 @@ function EntityForm({
   fields,
   defaults,
   onSubmit,
+  offlineCapable,
   onClose,
   submitLabel,
   onValuesChange,
@@ -98,6 +101,7 @@ function EntityForm({
   useEffect(() => onValuesChange?.(values));
   const save = useMutation({
     mutationFn: onSubmit,
+    networkMode: offlineCapable ? 'always' : 'online',
     onSuccess: onClose,
     onError: (error) => {
       if (!(error instanceof ApiError) || !Array.isArray(error.details)) return;

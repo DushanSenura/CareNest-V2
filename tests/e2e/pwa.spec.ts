@@ -157,3 +157,43 @@ test('AI assistance says plainly that it is unavailable', async ({ page }) => {
   await expectAccessibleLayout(page);
   expect(errors).toEqual([]);
 });
+
+test('a round tick made without a connection is kept and sent later', async ({ page, browser }) => {
+  test.skip(test.info().project.name === 'mobile', 'The organization setting is shared.');
+  test.slow();
+  const errors: string[] = [];
+  const context = await browser.newContext({ ...test.info().project.use });
+  const admin = await context.newPage();
+  await signInAs(admin, 'Admin');
+  await admin.goto('/admin/organization');
+  const allow = admin.getByLabel('Allow offline care drafts on staff devices');
+  const save = async (on: boolean) => {
+    await allow.setChecked(on);
+    await admin.getByRole('button', { name: 'Save settings' }).click();
+    await expect(admin.getByText('Settings saved.').first()).toBeVisible();
+  };
+  await expectAccessibleLayout(admin);
+  await save(true);
+  try {
+    page.on('pageerror', (error) => errors.push(error.message));
+    await signInAs(page, 'Caregiver');
+    await page.goto('/caregiver/daily-care');
+    await page.getByRole('tab', { name: 'Care rounds' }).click();
+    await expect(page.getByRole('group', { name: 'Care rounds' })).toBeVisible();
+    await page
+      .getByRole('button', { name: /^Record( again)?: / })
+      .first()
+      .click();
+    await page.context().setOffline(true);
+    await page.getByRole('button', { name: 'Save record' }).click();
+    const waiting = page.getByRole('region', { name: 'Offline entries' });
+    await expect(waiting).toContainText('1 entry is waiting');
+    await page.context().setOffline(false);
+    await expect(page.getByText('1 offline entry sent.')).toBeVisible();
+    await expect(waiting).toHaveCount(0);
+  } finally {
+    await save(false);
+    await context.close();
+  }
+  expect(errors).toEqual([]);
+});

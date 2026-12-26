@@ -562,6 +562,7 @@ export class EmployeesService {
   ) {
     const row = await this.editable(actor, id);
     const { mimeType } = inspectFile(file.buffer, file.originalname);
+    await this.storage.assertClean(file.buffer);
     if (!mimeType.startsWith('image/')) throw invalid('file', 'Choose a PNG or JPEG picture.');
     const key = `staff-photos/${row.organizationId}/${randomUUID()}`;
     await this.storage.put(key, file.buffer, mimeType).catch(() => {

@@ -23,10 +23,14 @@ version takes over. Unit tests check these rules; a browser test checks what is 
 
 ## Offline behaviour
 
-CareNest is **online only**. There is no offline record keeping and nothing is queued to send
-later. A banner says when the device is offline. If a connection fails during a save, the message
-says the operation was **not confirmed**: open the record and check before trying again. Actions
-that must not happen twice carry an idempotency key.
+CareNest is **online** by default: nothing is queued, a banner says when the device is offline, and
+a save whose connection fails says it was **not confirmed**.
+
+An organization administrator can turn on **offline care drafts**. Then unsent daily-round ticks,
+checklist ticks and short care notes wait on the device, encrypted, for up to 24 hours and are sent
+when the connection returns while the application is open. Nothing else works offline, pages are
+not stored, and there is no background sync (iOS does not offer it). The full policy and threat
+model are in [security/offline-data.md](security/offline-data.md).
 
 ## Updates
 

@@ -24,6 +24,7 @@ import type {
 import { Page, pageArgs } from '../../common/pagination.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { runOnce } from '../../common/idempotency.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { allergyWarnings } from '../clinical/allergy-warnings.js';
 import { addDays } from '../accommodation/state.js';
@@ -172,7 +173,7 @@ export class DailyCareService {
     };
   }
 
-  async create(actor: Principal, input: RecordCareInput, meta: RequestMeta) {
+  async create(actor: Principal, input: RecordCareInput, meta: RequestMeta, key?: string) {
     const resident = await this.access.current(actor, input.residentId);
     if (resident.status === 'PENDING_ADMISSION') {
       throw rule('NOT_ADMITTED', 'The resident has not been admitted.');
@@ -193,7 +194,7 @@ export class DailyCareService {
       ({ category, title } = slot.activity);
     }
     const { activityId, dueTime, careDate, residentId, outcome, note, amount, followUp } = input;
-    return this.prisma.$transaction(async (tx) => {
+    const write = async (tx: Prisma.TransactionClient) => {
       // The database refuses a second entry for the same slot.
       const row = await tx.careRecord.create({
         data: {
@@ -215,7 +216,11 @@ export class DailyCareService {
         outcome,
       });
       return { id: row.id };
-    });
+    };
+    // A device sending an offline draft gives a key, so a lost answer never records care twice.
+    return key
+      ? runOnce(this.prisma, actor.userId, key, 'care.record', input, write)
+      : this.prisma.$transaction(write);
   }
 
   /** Writes a new entry that replaces an earlier one, which stays visible in its history. */

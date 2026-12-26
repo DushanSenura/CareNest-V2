@@ -62,11 +62,21 @@ export const updateOrganizationSchema = z.strictObject({
   version,
 });
 
+export const FACILITY_KINDS = [
+  'RESIDENTIAL_CARE',
+  'NURSING_HOME',
+  'ASSISTED_LIVING',
+  'MEMORY_CARE',
+  'REHABILITATION',
+  'DAY_CARE',
+] as const;
+
 export const createFacilitySchema = z.strictObject({
   organizationId: id,
   code,
   name,
   timezone: timezoneSchema,
+  kind: z.enum(FACILITY_KINDS).nullish(),
   capacity,
   ...contact,
 });
@@ -74,6 +84,7 @@ export const createFacilitySchema = z.strictObject({
 export const updateFacilitySchema = z.strictObject({
   name: name.optional(),
   timezone: timezoneSchema.optional(),
+  kind: z.enum(FACILITY_KINDS).nullish(),
   capacity,
   status: status.optional(),
   ...contact,

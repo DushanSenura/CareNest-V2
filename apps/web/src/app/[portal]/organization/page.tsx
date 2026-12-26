@@ -14,12 +14,13 @@ import {
   StatusBadge,
   useSave,
 } from '@/features/organizations/shared';
+import { OrganizationSettingsPanel } from '@/features/organizations/settings';
 import { Loaded, PageTitle, Panel } from '@/features/platform/section';
 import { Facts } from '@/features/residents/shared';
 import { getData } from '@/lib/api';
 
 function Profile() {
-  const { user } = useUser();
+  const { user, can } = useUser();
   const save = useSave();
   const [editing, setEditing] = useState(false);
   const organization = useQuery({
@@ -69,6 +70,7 @@ function Profile() {
           </Panel>
         )}
       </Loaded>
+      {can('facilities.manage') && !user.assignment.facility && <OrganizationSettingsPanel />}
     </div>
   );
 }

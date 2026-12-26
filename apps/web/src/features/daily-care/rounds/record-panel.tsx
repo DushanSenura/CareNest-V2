@@ -9,9 +9,9 @@ import {
   type RoundRecordInput,
 } from '@carenest/validation';
 import { useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { CategoryField, type FieldValue } from '@/features/daily-reports/fields';
-import { errorMessage, send } from '@/lib/api';
+import { useCareSave } from '@/features/offline/offline';
+import { errorMessage } from '@/lib/api';
 import { clockNow } from '@/lib/clock';
 
 type Values = Record<string, FieldValue>;
@@ -57,6 +57,7 @@ export function RecordPanel({
   const [saving, setSaving] = useState(false);
   // The same content keeps its key, so that a retry after a lost answer records it once.
   const sent = useRef<{ body: string; key: string }>(undefined);
+  const careSave = useCareSave();
   const given = ['COMPLETED', 'PARTIALLY_COMPLETED'].includes(String(values.status));
   const set = (field: string) => (value: FieldValue) =>
     setValues((current) => ({ ...current, [field]: value }));
@@ -89,10 +90,12 @@ export function RecordPanel({
       sent.current = { body: content, key: crypto.randomUUID() };
     }
     try {
-      await send('POST', `/daily-reports/rounds/residents/${residentId}/records`, body, {
-        'idempotency-key': sent.current.key,
-      });
-      toast.success(`${activity.title} recorded.`);
+      await careSave(
+        `/daily-reports/rounds/residents/${residentId}/records`,
+        body,
+        `${activity.title} recorded.`,
+        sent.current.key,
+      );
       onSaved();
     } catch (error) {
       setFailure(errorMessage(error));

@@ -184,16 +184,33 @@ function SaveDialog({
 }
 
 function Run({ catalogue }: { catalogue: ReportCatalogue }) {
-  const [key, setKey] = useState(catalogue.reports[0]?.key ?? '');
+  // A dashboard link may name the report to open.
+  const [key, setKey] = useState(() => {
+    const wanted = new URLSearchParams(window.location.search).get('report');
+    return catalogue.reports.find((r) => r.key === wanted)?.key ?? catalogue.reports[0]?.key ?? '';
+  });
   const [from, setFrom] = useState(() =>
     new Date(Date.now() - 29 * 86_400_000).toISOString().slice(0, 10),
   );
   const [to, setTo] = useState(today);
   const [facilityId, setFacility] = useState('');
+  const [branch, setBranch] = useState('');
   const [saving, setSaving] = useState(false);
   const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
   const valid = days >= 1 && days <= 366;
-  const query = new URLSearchParams({ from, to, ...(facilityId ? { facilityId } : {}) });
+  const byBranch = !!catalogue.reports.find((r) => r.key === key)?.byBranch;
+  const chosenFacility =
+    facilityId || (catalogue.facilities.length === 1 ? catalogue.facilities[0]!.id : '');
+  const branches = byBranch
+    ? catalogue.branches.filter((b) => b.facilityId === chosenFacility)
+    : [];
+  // A branch counts only while its facility is chosen and the report is divided into branches.
+  const branchId = branches.some((b) => b.id === branch) ? branch : '';
+  const place = {
+    ...(facilityId ? { facilityId } : {}),
+    ...(branchId ? { branchId } : {}),
+  };
+  const query = new URLSearchParams({ from, to, ...place });
   const report = useQuery({
     queryKey: ['reports', key, query.toString()],
     enabled: valid && !!key,
@@ -205,7 +222,7 @@ function Run({ catalogue }: { catalogue: ReportCatalogue }) {
         from,
         to,
         format,
-        ...(facilityId ? { facilityId } : {}),
+        ...place,
       }),
     onSuccess: (file) => {
       downloadBase64(file.fileName, file.content, file.mimeType);
@@ -254,6 +271,16 @@ function Run({ catalogue }: { catalogue: ReportCatalogue }) {
             {catalogue.facilities.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.name}
+              </option>
+            ))}
+          </SelectField>
+        )}
+        {branches.length > 1 && (
+          <SelectField label="Branch" value={branchId} onChange={(e) => setBranch(e.target.value)}>
+            <option value="">All branches</option>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
               </option>
             ))}
           </SelectField>

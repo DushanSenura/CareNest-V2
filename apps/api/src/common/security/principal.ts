@@ -19,6 +19,8 @@ export interface Principal {
   /** The role's scope, narrowed to the chosen facility or branch. */
   scope: TenantScope;
   mustChangePassword: boolean;
+  /** The policy requires two-step verification and this account has not turned it on. */
+  mustEnableMfa: boolean;
   idleExpiresAt: Date;
 }
 

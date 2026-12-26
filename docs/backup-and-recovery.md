@@ -31,9 +31,15 @@ Files are written to `infrastructure/backups` (not committed), encrypted when
 
 ## Production
 
-The `backup` service in the deployment runs all three once a day, starting when it starts. The
+The `backup` service in the deployment runs all three as often as the schedule under **Backups**
+says (daily by default), looking every 15 minutes and retrying a failure at the next look. The
 database backup is restored into a temporary database, which is then dropped. Results appear under
-**Backups** and in the metrics.
+**Backups** and in the metrics, and platform administrators are notified when the last backup
+failed or none has succeeded for two periods.
+
+The same page sets how many days database backups are kept (0, the default, keeps all). Nothing is
+removed until there are seven verified backups, and the newest seven verified ones are never
+removed. Copied stored files are never removed.
 
 Run one now:
 
@@ -42,9 +48,9 @@ docker compose --env-file infrastructure/deploy/.env -f infrastructure/deploy/co
   run --rm backup node dist/scripts/backup.js
 ```
 
-**CareNest does not copy backups off the server, delete old ones or alert on failure.** Set up a
-copy to another site, a retention period and monitoring. Encrypted files use AES-256-GCM and are
-refused if changed or if the key is wrong.
+**CareNest does not copy backups off the server.** Set up a copy to another site and independent
+monitoring: if the whole server is lost, so is the application's own alert. Encrypted files use
+AES-256-GCM and are refused if changed or if the key is wrong.
 
 ## Restoring
 

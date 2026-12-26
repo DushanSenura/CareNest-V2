@@ -6,6 +6,12 @@ packages:
 overrides:
   # GHSA-7589-6fvf-x4pw (via the Prisma CLI)
   effect: ^3.22.1
+  # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f
+  'cross-spawn@>=7.0.0 <7.1.1': ^7.1.1
+  # GHSA-f763-mv98-7rv9 (via the Prisma CLI)
+  'mysql2@<3.25.0': ^3.25.0
+  # GHSA-3924-r96c-gp9w (via the lint tooling)
+  'minimatch@>=11.0.0 <11.0.10': ^11.0.10
 
 # Only these packages may run install scripts.
 onlyBuiltDependencies:

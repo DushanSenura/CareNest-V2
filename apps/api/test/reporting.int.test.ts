@@ -150,6 +150,35 @@ describe('reports', () => {
     expect(await statusOf(browser.get(`/reports/resident.census?${range}&sql=select`))).toBe(400);
   });
 
+  it('narrows to a branch of the caller’s own tenant', async () => {
+    const [mine, theirs] = await Promise.all([world.tenant(), world.tenant()]);
+    await resident(mine);
+    const { browser } = await world.signedIn('ADMIN', { organizationId: mine.organizationId });
+    const census = (branch: string) =>
+      browser.get(`/reports/resident.census?${range}&branchId=${branch}`);
+    // The fixture resident belongs to no branch.
+    expect((await ok(census(mine.branchId))).rows).toEqual([]);
+    expect(await statusOf(census(theirs.branchId))).toBe(404);
+    expect(
+      (await browser.get(`/reports/finance.expenses?${range}&branchId=${mine.branchId}`)).body.error
+        ?.code,
+    ).toBe('NOT_BY_BRANCH');
+  });
+
+  it('gives trends only for what the role may read', async () => {
+    const tenant = await world.tenant();
+    const place = facilityOf(tenant);
+    const nurse = await world.signedIn('NURSE', place);
+    const keys = (await ok(nurse.browser.get('/dashboard/trends'))).map(
+      (series: { key: string }) => series.key,
+    );
+    expect(keys).toContain('incidents');
+    expect(keys).not.toContain('leave');
+    expect(keys).not.toContain('maintenance');
+    const guest = await world.signedIn('GUEST', place);
+    expect((await guest.browser.get('/dashboard/trends')).status).toBe(403);
+  });
+
   it('exports each format and records it', async () => {
     const tenant = await world.tenant();
     await resident(tenant);

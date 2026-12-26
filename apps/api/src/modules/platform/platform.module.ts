@@ -31,6 +31,8 @@ import { ApiZodBody, ZodPipe } from '../../common/zod.js';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module.js';
 import { HealthModule } from '../health/health.module.js';
 import { PlatformService } from './platform.service.js';
+import { PolicyService } from './policy.service.js';
+import { securityPolicySchema, type SecurityPolicyInput } from '@carenest/validation';
 import { SettingsService } from './settings.service.js';
 
 const settingKey = new ZodPipe(z.enum(PLATFORM_SETTING_KEYS));
@@ -42,6 +44,7 @@ export class PlatformController {
   constructor(
     private readonly platform: PlatformService,
     private readonly settings: SettingsService,
+    private readonly policy: PolicyService,
   ) {}
 
   /** The announcement and maintenance message every signed-in person may see. */
@@ -97,6 +100,23 @@ export class PlatformController {
   @Get('settings')
   listSettings() {
     return this.settings.list();
+  }
+
+  @RequirePermission('platform_settings.manage')
+  @Get('security-policy')
+  securityPolicy() {
+    return this.policy.read();
+  }
+
+  @RequirePermission('platform_settings.manage')
+  @Put('security-policy')
+  @ApiZodBody(securityPolicySchema)
+  updateSecurityPolicy(
+    @Body(new ZodPipe(securityPolicySchema)) body: SecurityPolicyInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.policy.update(actor, body, meta);
   }
 
   @RequirePermission('platform_settings.manage')

@@ -1,3 +1,5 @@
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { PolicyService } from '../platform/policy.service.js';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { LOCKOUT_POLICY, TOKEN_LIFETIME_MINUTES } from '@carenest/constants';
 import { passwordContainsEmail } from '@carenest/validation';
@@ -29,6 +31,8 @@ export class CredentialService {
     private readonly audit: AuditService,
     private readonly email: EmailQueue,
     @Inject(ENV) private readonly env: Env,
+    private readonly policy: PolicyService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Counts a failed password or code. Locking also ends the account's sessions. */
@@ -70,10 +74,46 @@ export class CredentialService {
         to: user.email,
         firstName: user.firstName,
       });
+      await this.tellAdministrators(user.id);
     }
   }
 
-  assertAcceptable(password: string, email: string): void {
+  /** Whoever watches security where the locked account works is told, without naming it. */
+  private async tellAdministrators(userId: string) {
+    const places = await this.prisma.userRole.findMany({
+      where: { userId },
+      select: { organizationId: true },
+    });
+    const watchers = await this.prisma.user.findMany({
+      where: {
+        id: { not: userId },
+        status: 'ACTIVE',
+        assignments: {
+          some: {
+            organizationId: { in: places.flatMap((row) => row.organizationId ?? []) },
+            facilityId: null,
+            role: { permissions: { some: { permissionKey: 'security.monitor' } } },
+          },
+        },
+      },
+      select: { id: true },
+    });
+    await this.notifications.send({
+      userIds: watchers.map((row) => row.id),
+      category: 'ALERT',
+      title: 'An account was locked after repeated sign-in failures',
+      path: 'security-events',
+    });
+  }
+
+  async assertAcceptable(password: string, email: string): Promise<void> {
+    const { passwordMinLength } = await this.policy.current();
+    if (password.length < passwordMinLength) {
+      throw new BadRequestException({
+        code: 'WEAK_PASSWORD',
+        message: `Use at least ${passwordMinLength} characters.`,
+      });
+    }
     if (passwordContainsEmail(password, email)) {
       throw new BadRequestException({
         code: 'WEAK_PASSWORD',
@@ -133,7 +173,7 @@ export class CredentialService {
 
   async resetPassword(token: string, password: string, meta: RequestMeta): Promise<void> {
     const record = await this.findLink(token, 'PASSWORD_RESET');
-    this.assertAcceptable(password, record.user.email);
+    await this.assertAcceptable(password, record.user.email);
     const passwordHash = await this.passwords.hash(password);
 
     await this.prisma.$transaction(async (tx) => {

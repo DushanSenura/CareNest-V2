@@ -10,6 +10,7 @@ import {
   recordCareSchema,
 } from '@carenest/validation';
 import { EntityDialog, type FieldConfig } from '@/components/forms/entity-dialog';
+import { useCareSave } from '@/features/offline/offline';
 import { useSave } from '@/features/organizations/shared';
 import { choices } from '@/features/residents/shared';
 
@@ -42,7 +43,7 @@ export function RecordSlotDialog({
   slot: ChecklistSlot;
   onClose: () => void;
 }) {
-  const save = useSave();
+  const save = useCareSave();
   return (
     <EntityDialog
       title={`${slot.title}, ${slot.dueTime}`}
@@ -60,7 +61,8 @@ export function RecordSlotDialog({
         note: '',
         followUp: '',
       }}
-      onSubmit={(body) => save('POST', '/care/records', body, 'Care recorded.')}
+      onSubmit={(body) => save('/care/records', body, 'Care recorded.')}
+      offlineCapable
       onClose={onClose}
     />
   );
@@ -77,7 +79,7 @@ export function RecordOtherDialog({
   date: string;
   onClose: () => void;
 }) {
-  const save = useSave();
+  const save = useCareSave();
   return (
     <EntityDialog
       title="Record other care"
@@ -100,7 +102,8 @@ export function RecordOtherDialog({
         note: '',
         followUp: '',
       }}
-      onSubmit={(body) => save('POST', '/care/records', body, 'Care recorded.')}
+      onSubmit={(body) => save('/care/records', body, 'Care recorded.')}
+      offlineCapable
       onClose={onClose}
     />
   );

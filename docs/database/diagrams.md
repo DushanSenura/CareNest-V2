@@ -553,3 +553,10 @@ erDiagram
   Organization ||--o{ AlertRule : "organizationId"
   Organization ||--o{ Alert : "organizationId"
 ```
+
+## Platform configuration
+
+```mermaid
+erDiagram
+  Organization ||--o{ OrganizationSettings : "organizationId"
+```

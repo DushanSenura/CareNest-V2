@@ -23,7 +23,8 @@
     "db:backup": "node dist/scripts/backup.js",
     "db:backup:verify": "node dist/scripts/backup.js verify",
     "db:backup:objects": "node dist/scripts/backup.js objects",
-    "admin:create": "node dist/scripts/create-super-admin.js"
+    "admin:create": "node dist/scripts/create-super-admin.js",
+    "test:performance": "vitest run --config vitest.performance.config.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1178.0",

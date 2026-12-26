@@ -57,6 +57,13 @@ services:
       timeout: 5s
       retries: 30
 
+  # Optional: `docker compose --profile scan up -d clamav`, then set CLAMAV_HOST=127.0.0.1.
+  clamav:
+    image: clamav/clamav:1.4
+    profiles: [scan]
+    ports: ['127.0.0.1:${CLAMAV_PORT:-3310}:3310']
+    volumes: ['clamav-data:/var/lib/clamav']
+
   # Captures outgoing email locally; nothing is delivered.
   mail:
     image: axllent/mailpit:latest
@@ -76,3 +83,4 @@ volumes:
   postgres-data:
   redis-data:
   storage-data:
+  clamav-data:

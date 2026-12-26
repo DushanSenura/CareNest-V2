@@ -31,11 +31,26 @@ import { HrModule } from '../hr/hr.module.js';
 import { MessagingModule } from '../messaging/messaging.module.js';
 import { ReportsService } from './reports.service.js';
 import { SchedulingModule } from '../scheduling/scheduling.module.js';
+import { ConfigurationModule } from '../configuration/configuration.module.js';
 import { AlertsModule } from '../alerts/alerts.module.js';
+import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { TREND_READERS, trends } from './trends.js';
 import { SchedulerService } from './scheduler.service.js';
 
 type Id = string;
 const key = new ZodPipe(z.string().regex(/^[a-z]+\.[a-z]+$/));
+
+@ApiTags('dashboard')
+@Controller('dashboard')
+export class DashboardController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  @RequirePermission(...TREND_READERS)
+  @Get('trends')
+  trends(@CurrentPrincipal() actor: Principal) {
+    return trends(this.prisma, actor);
+  }
+}
 
 @ApiTags('reports')
 @RequirePermission('reports.read')
@@ -125,8 +140,15 @@ export class ReportsController {
 }
 
 @Module({
-  imports: [AlertsModule, MessagingModule, HrModule, CareModule, SchedulingModule],
-  controllers: [ReportsController],
+  imports: [
+    AlertsModule,
+    ConfigurationModule,
+    MessagingModule,
+    HrModule,
+    CareModule,
+    SchedulingModule,
+  ],
+  controllers: [DashboardController, ReportsController],
   providers: [ReportsService, SchedulerService],
   exports: [ReportsService],
 })

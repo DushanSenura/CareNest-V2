@@ -33,6 +33,7 @@ import { OCCUPYING, residentScope } from '../residents/access.js';
 import { lock, organizationOf, ownFacilities, ownFacility } from '../residents/facility.js';
 import { fromDate, namesOf, nextReference, toDate } from '../residents/records.js';
 import { localParts } from '../scheduling/time.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { FleetService } from './fleet.service.js';
 import { assignmentRefusal } from './rules.js';
 
@@ -51,7 +52,24 @@ export class TripsService {
     private readonly prisma: PrismaService,
     private readonly access: CareAccess,
     private readonly fleet: FleetService,
+    private readonly notifications: NotificationsService,
   ) {}
+
+  /** Says only that something changed: where and who is inside the application. */
+  private async tell(actor: Principal, id: string, title: string, also: (string | null)[] = []) {
+    const trip = await this.prisma.trip.findUniqueOrThrow({
+      where: { id },
+      select: { driver: { select: { userId: true } } },
+    });
+    await this.notifications.send({
+      userIds: [trip.driver?.userId, ...also].filter(
+        (user): user is string => !!user && user !== actor.userId,
+      ),
+      category: 'STAFF',
+      title,
+      path: 'trips',
+    });
+  }
 
   private operates(actor: Principal) {
     return (
@@ -481,6 +499,7 @@ export class TripsService {
         meta,
       );
     });
+    await this.tell(actor, id, 'You have been assigned to a trip');
   }
 
   async start(actor: Principal, id: string, input: StartTripInput, meta: RequestMeta) {
@@ -543,7 +562,7 @@ export class TripsService {
 
   /** The requester may withdraw a request nobody has acted on; transport staff may cancel. */
   async cancel(actor: Principal, id: string, version: number, reason: string, meta: RequestMeta) {
-    await this.prisma.$transaction(async (tx) => {
+    const requester = await this.prisma.$transaction(async (tx) => {
       const manages = actor.permissions.has('transportation.manage');
       const row = await this.find(
         tx,
@@ -556,7 +575,9 @@ export class TripsService {
         throw new NotFoundException('Trip not found.');
       }
       await this.move(tx, actor, row, 'CANCELLED', { outcome: reason }, reason, meta);
+      return row.requestedById;
     });
+    await this.tell(actor, id, 'A trip was cancelled', [requester]);
   }
 
   async summary(actor: Principal): Promise<TransportSummary> {

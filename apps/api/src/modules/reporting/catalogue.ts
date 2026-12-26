@@ -83,6 +83,15 @@ export function tally<T>(
   );
 }
 
+/** Ten-year bands; no one is identified by an exact age. */
+export function ageBand(born: Date, on: Date): string {
+  const age = Math.floor((on.getTime() - born.getTime()) / (365.25 * 86_400_000));
+  if (age < 60) return 'Under 60';
+  if (age >= 100) return '100 and over';
+  const low = Math.floor(age / 10) * 10;
+  return `${low}-${low + 9}`;
+}
+
 async function facilityNames(c: ReportContext) {
   const rows = await c.db.facility.findMany({
     where: { organizationId: c.place.organizationId, id: c.place.facilityId },
@@ -810,6 +819,357 @@ export const REPORTS: readonly Report[] = [
           }),
           (row) => ({ expenses: 1, amount: Number(row.amount) }),
         ),
+      };
+    },
+  },
+  {
+    key: 'resident.demographics',
+    title: 'Resident demographics',
+    group: 'Resident',
+    description: 'Current residents by age band and gender, as of now.',
+    needs: 'residents.read',
+    level: 'branch',
+    async run(c) {
+      const facility = await facilityNames(c);
+      const rows = await c.db.resident.findMany({
+        where: { ...c.place, status: { in: ['ACTIVE', 'TEMPORARILY_ABSENT', 'HOSPITALIZED'] } },
+        select: { facilityId: true, gender: true, dateOfBirth: true },
+      });
+      return {
+        columns: [
+          column('facility', 'Facility'),
+          column('age', 'Age'),
+          column('gender', 'Gender'),
+          count('residents', 'Residents'),
+        ],
+        rows: tally(
+          rows,
+          (row) => ({
+            facility: facility(row.facilityId),
+            age: ageBand(row.dateOfBirth, new Date()),
+            gender: words(row.gender),
+          }),
+          () => ({ residents: 1 }),
+        ),
+      };
+    },
+  },
+  {
+    key: 'resident.rooms',
+    title: 'Room and bed availability',
+    group: 'Resident',
+    description: 'Rooms and their beds by facility and room type, as of now.',
+    needs: 'rooms.read',
+    level: 'branch',
+    async run(c) {
+      const facility = await facilityNames(c);
+      const rooms = await c.db.room.findMany({
+        where: c.place,
+        select: {
+          facilityId: true,
+          inService: true,
+          roomType: { select: { name: true } },
+          beds: {
+            where: { archivedAt: null },
+            select: {
+              condition: true,
+              allocations: { where: { endsOn: null }, select: { id: true } },
+            },
+          },
+        },
+      });
+      return {
+        columns: [
+          column('facility', 'Facility'),
+          column('type', 'Room type'),
+          count('rooms', 'Rooms'),
+          count('beds', 'Beds'),
+          count('occupied', 'Occupied'),
+          count('available', 'Free and usable'),
+        ],
+        rows: tally(
+          rooms,
+          (room) => ({
+            facility: facility(room.facilityId),
+            type: room.roomType?.name ?? 'No type',
+          }),
+          (room) => ({
+            rooms: 1,
+            beds: room.beds.length,
+            occupied: room.beds.filter((bed) => bed.allocations.length).length,
+            available: room.inService
+              ? room.beds.filter((bed) => !bed.allocations.length && bed.condition === 'IN_SERVICE')
+                  .length
+              : 0,
+          }),
+        ),
+      };
+    },
+  },
+  {
+    key: 'care.plans',
+    title: 'Care plan progress',
+    group: 'Clinical and care',
+    description: 'Progress notes recorded against care goals in the period, by rating.',
+    needs: 'care_plans.read',
+    level: 'branch',
+    async run(c) {
+      const facility = await facilityNames(c);
+      const rows = await c.db.careGoalProgress.findMany({
+        where: { createdAt: instants(c), goal: { plan: { resident: c.place } } },
+        select: {
+          rating: true,
+          goalId: true,
+          goal: { select: { plan: { select: { resident: { select: { facilityId: true } } } } } },
+        },
+      });
+      return {
+        columns: [
+          column('facility', 'Facility'),
+          column('rating', 'Progress'),
+          count('notes', 'Progress notes'),
+        ],
+        rows: tally(
+          rows,
+          (row) => ({
+            facility: facility(row.goal.plan.resident.facilityId),
+            rating: words(row.rating),
+          }),
+          () => ({ notes: 1 }),
+        ),
+      };
+    },
+  },
+  {
+    key: 'care.daily',
+    title: 'Daily care completion',
+    group: 'Clinical and care',
+    description: 'Daily resident reports for the dates, with missed checks.',
+    needs: 'daily_reports.read',
+    level: 'branch',
+    async run(c) {
+      const facility = await facilityNames(c);
+      const rows = await c.db.dailyResidentReport.findMany({
+        where: { ...c.place, reportDate: days(c) },
+        select: { facilityId: true, status: true, missedCount: true },
+      });
+      return {
+        columns: [
+          column('facility', 'Facility'),
+          column('status', 'State'),
+          count('reports', 'Reports'),
+          count('withMissed', 'With missed checks'),
+          count('missed', 'Checks missed'),
+        ],
+        rows: tally(
+          rows,
+          (row) => ({ facility: facility(row.facilityId), status: words(row.status) }),
+          (row) => ({
+            reports: 1,
+            withMissed: row.missedCount ? 1 : 0,
+            missed: row.missedCount ?? 0,
+          }),
+        ),
+        note: 'Missed checks are counted once a report is finalized.',
+      };
+    },
+  },
+  {
+    key: 'care.observations',
+    title: 'Clinical observations',
+    group: 'Clinical and care',
+    description: 'Vital sign sets taken in the period, and how many were outside limits.',
+    needs: 'vitals.read',
+    level: 'branch',
+    async run(c) {
+      const facility = await facilityNames(c);
+      const rows = await c.db.vitalSet.findMany({
+        where: { resident: c.place, takenAt: instants(c), correctedBy: null },
+        select: { flagged: true, resident: { select: { facilityId: true } } },
+      });
+      return {
+        columns: [
+          column('facility', 'Facility'),
+          count('sets', 'Sets recorded'),
+          count('flagged', 'Outside approved limits'),
+        ],
+        rows: tally(
+          rows,
+          (row) => ({ facility: facility(row.resident.facilityId) }),
+          (row) => ({ sets: 1, flagged: row.flagged ? 1 : 0 }),
+        ),
+      };
+    },
+  },
+  {
+    key: 'care.pharmacy',
+    title: 'Pharmacy stock',
+    group: 'Clinical and care',
+    description: 'Medicine held by facility, with expired batches, as of now.',
+    needs: 'medication_stock.read',
+    level: 'facility',
+    async run(c) {
+      const facility = await facilityNames(c);
+      const rows = await c.db.medicationBatch.findMany({
+        where: { ...site(c), quantity: { gt: 0 } },
+        select: {
+          facilityId: true,
+          quantity: true,
+          expiresOn: true,
+          medication: { select: { name: true, strength: true, unit: true } },
+        },
+      });
+      const today = toDate(new Date().toISOString().slice(0, 10));
+      return {
+        columns: [
+          column('facility', 'Facility'),
+          column('medicine', 'Medicine'),
+          column('unit', 'Unit'),
+          count('held', 'In date'),
+          count('expired', 'Expired'),
+        ],
+        rows: tally(
+          rows,
+          (row) => ({
+            facility: facility(row.facilityId),
+            medicine: `${row.medication.name} ${row.medication.strength}`,
+            unit: row.medication.unit,
+          }),
+          (row) => ({
+            held: row.expiresOn >= today ? Number(row.quantity) : 0,
+            expired: row.expiresOn < today ? Number(row.quantity) : 0,
+          }),
+        ),
+      };
+    },
+  },
+  {
+    key: 'operations.meals',
+    title: 'Meals and intake',
+    group: 'Operations',
+    description: 'Meal orders for the dates, by period and outcome.',
+    needs: 'nutrition.read',
+    level: 'facility',
+    async run(c) {
+      const facility = await facilityNames(c);
+      const rows = await c.db.mealOrder.findMany({
+        where: { ...site(c), mealDate: days(c) },
+        select: { facilityId: true, period: true, status: true, refused: true },
+      });
+      return {
+        columns: [
+          column('facility', 'Facility'),
+          column('period', 'Meal'),
+          column('status', 'State'),
+          count('orders', 'Orders'),
+          count('refused', 'Refused'),
+        ],
+        rows: tally(
+          rows,
+          (row) => ({
+            facility: facility(row.facilityId),
+            period: words(row.period),
+            status: words(row.status),
+          }),
+          (row) => ({ orders: 1, refused: row.refused ? 1 : 0 }),
+        ),
+      };
+    },
+  },
+  {
+    key: 'operations.procurement',
+    title: 'Procurement',
+    group: 'Operations',
+    description: 'Purchase orders raised in the period, by supplier and state.',
+    needs: 'inventory.read',
+    level: 'facility',
+    async run(c) {
+      const rows = await c.db.purchaseOrder.findMany({
+        where: { ...site(c), createdAt: instants(c) },
+        select: {
+          status: true,
+          currency: true,
+          supplier: { select: { name: true } },
+          lines: { select: { quantity: true, unitPrice: true } },
+        },
+      });
+      return {
+        columns: [
+          column('supplier', 'Supplier'),
+          column('status', 'State'),
+          column('currency', 'Currency'),
+          count('orders', 'Orders'),
+          count('value', 'Ordered value'),
+        ],
+        rows: tally(
+          rows,
+          (row) => ({
+            supplier: row.supplier.name,
+            status: words(row.status),
+            currency: row.currency,
+          }),
+          (row) => ({
+            orders: 1,
+            value: row.lines.reduce(
+              (total, line) => total + Number(line.quantity) * Number(line.unitPrice),
+              0,
+            ),
+          }),
+        ),
+      };
+    },
+  },
+  {
+    key: 'finance.performance',
+    title: 'Financial performance',
+    group: 'Financial',
+    description: 'Invoiced, received and approved expenses for each month and currency.',
+    needs: 'billing.read',
+    level: 'facility',
+    async run(c) {
+      const [invoices, payments, expenses] = await Promise.all([
+        c.db.invoice.findMany({
+          where: { ...site(c), status: 'ISSUED', issuedOn: days(c) },
+          select: { issuedOn: true, currency: true, total: true },
+        }),
+        c.db.payment.findMany({
+          where: { ...site(c), status: 'RECORDED', receivedOn: days(c) },
+          select: { receivedOn: true, currency: true, amount: true },
+        }),
+        c.db.expense.findMany({
+          where: { ...site(c), status: 'APPROVED', spentOn: days(c) },
+          select: { spentOn: true, currency: true, amount: true },
+        }),
+      ]);
+      const entry = (on: Date, currency: string, values: [number, number, number]) => ({
+        month: on.toISOString().slice(0, 7),
+        currency,
+        values,
+      });
+      return {
+        columns: [
+          column('month', 'Month'),
+          column('currency', 'Currency'),
+          count('invoiced', 'Invoiced'),
+          count('received', 'Received'),
+          count('expenses', 'Approved expenses'),
+          count('net', 'Received less expenses'),
+        ],
+        rows: tally(
+          [
+            ...invoices.map((r) => entry(r.issuedOn!, r.currency, [Number(r.total), 0, 0])),
+            ...payments.map((r) => entry(r.receivedOn, r.currency, [0, Number(r.amount), 0])),
+            ...expenses.map((r) => entry(r.spentOn, r.currency, [0, 0, Number(r.amount)])),
+          ],
+          (row) => ({ month: row.month, currency: row.currency }),
+          ({ values: [invoiced, received, spent] }) => ({
+            invoiced,
+            received,
+            expenses: spent,
+            net: received - spent,
+          }),
+        ),
+        note: 'A cash view, not an accounting statement: refunds and payroll are not deducted.',
       };
     },
   },

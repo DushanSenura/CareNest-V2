@@ -1,30 +1,30 @@
 # Development roadmap
 
-| Phase | Scope                                         | Status                                                  |
-| ----- | --------------------------------------------- | ------------------------------------------------------- |
-| 1     | Project foundation                            | Verified; CI and source control open                    |
-| 2     | Authentication, access control, organizations | Verified for twenty roles                               |
-| 3     | Design system and application shell           | Verified; see open items                                |
-| 4     | Super Admin portal                            | Verified for the pages built; see open items            |
-| 5     | Admin, facility and branch management         | Verified; see open items                                |
-| 6     | Residents and admissions                      | Verified; see open items                                |
-| 7     | Rooms and beds                                | Verified; see open items                                |
-| 8     | Care plans and daily care                     | Verified; see open items                                |
-| 9     | Clinical and health                           | Verified; see open items                                |
-| 10    | Medication and pharmacy                       | Verified; see open items                                |
-| 11    | Staff, HR and payroll                         | Verified; see open items                                |
-| 12    | Tasks, shifts and appointments                | Verified; see open items                                |
-| 13    | Meals, nutrition and kitchen                  | Verified; see open items                                |
-| 14    | Activities, visitors and transportation       | Verified; see open items                                |
-| 15    | Inventory, procurement and maintenance        | Verified; see open items                                |
-| 16    | Finance, billing and payments                 | Verified except a live payment gateway                  |
-| 17    | Communication and family portal               | Verified except web push and live delivery              |
-| 18    | Reporting, security and audit management      | Verified; see open items                                |
-| 19    | PWA, AI and integrations                      | Verified; AI, video and payments disabled — no provider |
-| 20    | Testing, optimisation and deployment          | Built and run locally; external reviews open            |
-| 2.1   | Daily Resident Report                         | Built and run locally; clinical review open             |
-| 2.1   | Resident registration                         | Built; gaps in resident-registration.md                 |
-| 2.1   | Access control                                | Built; see the completion audit                         |
+| Phase | Scope                                         | Status                                          |
+| ----- | --------------------------------------------- | ----------------------------------------------- |
+| 1     | Project foundation                            | Verified; CI and source control open            |
+| 2     | Authentication, access control, organizations | Verified for twenty roles                       |
+| 3     | Design system and application shell           | Verified; see open items                        |
+| 4     | Super Admin portal                            | Verified for the pages built; see open items    |
+| 5     | Admin, facility and branch management         | Verified; see open items                        |
+| 6     | Residents and admissions                      | Verified; see open items                        |
+| 7     | Rooms and beds                                | Verified; see open items                        |
+| 8     | Care plans and daily care                     | Verified; see open items                        |
+| 9     | Clinical and health                           | Verified; see open items                        |
+| 10    | Medication and pharmacy                       | Verified; see open items                        |
+| 11    | Staff, HR and payroll                         | Verified; see open items                        |
+| 12    | Tasks, shifts and appointments                | Verified; see open items                        |
+| 13    | Meals, nutrition and kitchen                  | Verified; see open items                        |
+| 14    | Activities, visitors and transportation       | Verified; see open items                        |
+| 15    | Inventory, procurement and maintenance        | Verified; see open items                        |
+| 16    | Finance, billing and payments                 | Verified except a live payment gateway          |
+| 17    | Communication and family portal               | Verified except web push and live delivery      |
+| 18    | Reporting, security and platform settings     | Built                                           |
+| 19    | PWA, offline drafts, push, AI, integrations   | Built; external providers not connected         |
+| 20    | Testing, documentation and release readiness  | Partly: external reviews and CI run outstanding |
+| 2.1   | Daily Resident Report                         | Built and run locally; clinical review open     |
+| 2.1   | Resident registration                         | Built; gaps in resident-registration.md         |
+| 2.1   | Access control                                | Built; see the completion audit                 |
 
 ## Open items carried forward
 

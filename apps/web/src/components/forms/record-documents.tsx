@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { EntityDialog } from '@/components/forms/entity-dialog';
 import { useSave } from '@/features/organizations/shared';
 import { Panel } from '@/features/platform/section';
+import { PreviewButton } from '@/components/forms/preview';
 import { errorMessage } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 
@@ -60,6 +61,11 @@ export function RecordDocuments({
                     {item.archivedReason && ` · archived: ${item.archivedReason}`}
                   </p>
                 </div>
+                <PreviewButton
+                  href={`/api/v1${documentPath}/${item.id}/download`}
+                  title={item.title}
+                  mimeType={item.mimeType}
+                />
                 {manages && !item.archivedReason && (
                   <Button
                     variant="secondary"

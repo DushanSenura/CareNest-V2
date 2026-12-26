@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import type { CurrentUser, LoginHistoryEntry, SessionSummary } from '@carenest/types';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
@@ -42,6 +43,7 @@ export class AuthService {
     private readonly mfa: MfaService,
     private readonly audit: AuditService,
     @Inject(ENV) private readonly env: Env,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async login(
@@ -91,7 +93,15 @@ export class AuthService {
     meta: RequestMeta,
     method = 'password',
   ): Promise<IssuedSession> {
-    return this.prisma.$transaction(async (tx) => {
+    // New means: this account has signed in before, but never from this browser and address.
+    const [earlier, familiar] = await Promise.all([
+      this.prisma.userSession.count({ where: { userId: user.id } }),
+      this.prisma.userSession.count({
+        where: { userId: user.id, userAgent: meta.userAgent, ipAddress: meta.ipAddress },
+      }),
+    ]);
+    const unfamiliar = earlier > 0 && familiar === 0;
+    const issued = await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: user.id },
         data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() },
@@ -109,8 +119,31 @@ export class AuthService {
         meta,
         tx,
       );
+      if (unfamiliar) {
+        await this.audit.record(
+          {
+            category: 'SECURITY',
+            action: 'auth.new_device',
+            resourceType: 'session',
+            resourceId: session.sessionId,
+            actorId: user.id,
+            severity: 'WARNING',
+          },
+          meta,
+          tx,
+        );
+      }
       return session;
     });
+    if (unfamiliar) {
+      await this.notifications.send({
+        userIds: [user.id],
+        category: 'ALERT',
+        title: 'A new browser or address signed in to your account',
+        path: 'account',
+      });
+    }
+    return issued;
   }
 
   findForSignIn(where: { id: string } | { email: string }) {
@@ -138,7 +171,10 @@ export class AuthService {
     const active = user.assignments.find((item) => item.id === principal.assignmentId);
     if (!active || !session) throw unauthenticated();
 
-    const { facilityId, branchId } = principal.scope;
+    const { organizationId, facilityId, branchId } = principal.scope;
+    const settings = organizationId
+      ? await this.prisma.organizationSettings.findUnique({ where: { organizationId } })
+      : null;
     const named = { id: true, name: true } as const;
     const [facility, branch] = await Promise.all([
       facilityId
@@ -159,6 +195,12 @@ export class AuthService {
       context: { facility, branch },
       permissions: [...principal.permissions].sort(),
       mustChangePassword: user.mustChangePassword,
+      mustEnableMfa: principal.mustEnableMfa,
+      offlineCare: settings?.offlineCare ?? false,
+      brand: settings && {
+        name: settings.displayName,
+        logo: settings.logoKey ? settings.version : null,
+      },
       emailVerified: !!user.emailVerifiedAt,
       mfaEnabled: !!user.mfaEnabledAt,
       session: {
@@ -269,7 +311,7 @@ export class AuthService {
         message: 'The new password must differ from the current one.',
       });
     }
-    this.credentials.assertAcceptable(input.newPassword, user.email);
+    await this.credentials.assertAcceptable(input.newPassword, user.email);
     const passwordHash = await this.passwords.hash(input.newPassword);
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({

@@ -63,5 +63,5 @@ RUN apk add --no-cache postgresql17-client && mkdir -p /backups && chown node:no
 USER node
 ENV BACKUP_MODE=direct BACKUP_DIR=/backups
 HEALTHCHECK NONE
-# Daily: database, restore check, then stored files. A failure is recorded and tried again.
-CMD ["sh", "-c", "while true; do node dist/scripts/backup.js && node dist/scripts/backup.js verify; node dist/scripts/backup.js objects; sleep 86400; done"]
+# Database, restore check, then stored files, as often as the backup policy says (daily by default).
+CMD ["node", "dist/scripts/backup.js", "schedule"]

@@ -79,7 +79,8 @@ export class Browser {
   }
 
   get = (path: string): Promise<Response> => this.send('get', path);
-  post = (path: string, body?: object): Promise<Response> => this.send('post', path, body);
+  post = (path: string, body?: object, headers?: Record<string, string>): Promise<Response> =>
+    this.send('post', path, body, headers);
   put = (path: string, body?: object): Promise<Response> => this.send('put', path, body);
   patch = (path: string, body?: object): Promise<Response> => this.send('patch', path, body);
   delete = (path: string): Promise<Response> => this.send('delete', path);

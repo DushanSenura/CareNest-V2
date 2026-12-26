@@ -64,6 +64,7 @@ const toFacility = (row: FacilityRow): FacilitySummary => ({
   code: row.code,
   name: row.name,
   timezone: row.timezone,
+  kind: row.kind,
   capacity: row.capacity,
   branchCount: row._count.branches,
   userCount: row._count.userRoles,

@@ -6,6 +6,7 @@ import { CredentialService } from './auth/credential.service.js';
 import { PasswordService } from './auth/password.service.js';
 import { SessionService } from './auth/session.service.js';
 import { TokenService } from './auth/token.service.js';
+import { PolicyService } from './platform/policy.service.js';
 import { SettingsService } from './platform/settings.service.js';
 import { RequestCounters } from './monitoring/counters.js';
 import { RoleSyncService } from './roles/role-sync.service.js';
@@ -16,6 +17,7 @@ const providers = [
   CredentialService,
   EmailQueue,
   PasswordService,
+  PolicyService,
   PushQueue,
   RequestCounters,
   RoleSyncService,

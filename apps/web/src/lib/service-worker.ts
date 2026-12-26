@@ -1,7 +1,8 @@
 /**
  * The service worker, as the text the browser downloads. It keeps only the application's own
  * public files and an offline page. Nothing from the API and no page with a person's information
- * is ever stored, and nothing is queued to be sent later.
+ * is ever stored. Offline care drafts are
+ * kept by the application itself, not here: see docs/security/offline-data.md.
  */
 export function serviceWorkerSource(version: string): string {
   return `'use strict';

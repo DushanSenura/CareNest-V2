@@ -25,7 +25,8 @@ const UNSAFE = /[\p{Cc}<>:"/\\|?*]+/gu;
 
 /**
  * Accepts a file by what its content starts with, never by the name or type the client claims.
- * This is not malware scanning: no scanner is installed.
+ * Malware scanning is a separate step, `StorageService.assertClean`, and runs only where a
+ * scanner is configured.
  */
 export function inspectFile(buffer: Buffer, originalName: string) {
   if (buffer.length === 0) throw refused('The file is empty.');

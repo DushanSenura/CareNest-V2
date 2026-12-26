@@ -37,6 +37,7 @@ export async function listRecordDocuments(
     id: row.id,
     title: row.title,
     fileName: row.fileName,
+    mimeType: row.mimeType,
     uploadedBy: names(row.uploadedById),
     at: row.createdAt.toISOString(),
     archivedReason: row.archivedReason,
@@ -51,6 +52,7 @@ export async function addRecordDocument(
   audit: (tx: Prisma.TransactionClient, id: string) => Promise<unknown>,
 ) {
   const { mimeType, fileName } = inspectFile(input.file.buffer, input.file.originalname);
+  await storage.assertClean(input.file.buffer);
   const storageKey = `records/${owner.organizationId}/${randomUUID()}`;
   await storage.put(storageKey, input.file.buffer, mimeType).catch(unavailable);
   try {

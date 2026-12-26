@@ -303,3 +303,9 @@ plan limits and access reviews. Keep it off on any installation holding real dat
 - Keep `API_DOCS_ENABLED=false` unless access is restricted.
 
 No regulatory or privacy compliance is claimed.
+
+## Platform policy, uploads and offline data
+
+A platform administrator sets the sign-in policy (second factor for privileged roles, password
+length, session limits). With `CLAMAV_HOST` set, every upload is virus-scanned and refused when it
+cannot be. Offline care drafts are optional per organization: see [offline-data.md](offline-data.md).

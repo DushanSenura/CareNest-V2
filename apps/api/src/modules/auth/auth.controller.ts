@@ -246,6 +246,7 @@ export class AuthController {
     return { changed: true };
   }
 
+  @AllowPendingPasswordChange()
   @SensitiveRateLimit()
   @Post('mfa/setup')
   @HttpCode(200)
@@ -259,6 +260,7 @@ export class AuthController {
     return this.mfa.begin(user);
   }
 
+  @AllowPendingPasswordChange()
   @SensitiveRateLimit()
   @Post('mfa/enable')
   @HttpCode(200)

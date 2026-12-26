@@ -197,11 +197,23 @@ export function SidebarContent({
           collapsed && 'justify-center px-2',
         )}
       >
-        <CareNestMark className="h-11 w-auto shrink-0" />
+        {user.brand?.logo ? (
+          // Served by the API under the session, which the image optimiser cannot fetch.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={`/api/v1/organization-settings/logo?v=${user.brand.logo}`}
+            alt=""
+            className="size-11 shrink-0 rounded-md bg-white object-contain"
+          />
+        ) : (
+          <CareNestMark className="h-11 w-auto shrink-0" />
+        )}
         {!collapsed && (
           <div className="min-w-0 leading-tight">
             <p className="text-lg font-bold">{APP.name}</p>
-            <p className="truncate text-xs text-sidebar-muted">Senior Residence Management</p>
+            <p className="truncate text-xs text-sidebar-muted">
+              {user.brand?.name ?? 'Senior Residence Management'}
+            </p>
           </div>
         )}
       </div>

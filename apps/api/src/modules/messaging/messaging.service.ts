@@ -466,6 +466,7 @@ export class MessagingService {
   async attach(actor: Principal, id: string, body: string, file: Attachment) {
     await this.find(actor, id);
     const { fileName, mimeType } = inspectFile(file.buffer, file.originalname);
+    await this.storage.assertClean(file.buffer);
     const storageKey = `messages/${organizationOf(actor)}/${randomUUID()}`;
     await this.store(() => this.storage.put(storageKey, file.buffer, mimeType));
     try {

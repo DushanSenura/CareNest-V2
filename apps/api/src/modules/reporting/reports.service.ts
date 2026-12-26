@@ -98,9 +98,26 @@ export class ReportsService {
           orderBy: { name: 'asc' },
         })
       : [];
+    const branches = facilities.length
+      ? await this.prisma.branch.findMany({
+          where: {
+            facilityId: { in: facilities.map((row) => row.id) },
+            id: actor.scope.branchId ?? undefined,
+          },
+          select: { id: true, name: true, facilityId: true },
+          orderBy: { name: 'asc' },
+        })
+      : [];
     return {
+      branches,
       reports: REPORTS.filter((report) => mayRun(actor, report)).map(
-        ({ key, title, group, description }) => ({ key, title, group, description }),
+        ({ key, title, group, description, level }) => ({
+          key,
+          title,
+          group,
+          description,
+          byBranch: level === 'branch',
+        }),
       ),
       facilities,
       mayExport: actor.permissions.has('reports.export'),
@@ -119,6 +136,21 @@ export class ReportsService {
         }));
       if (!within) throw new NotFoundException('Facility not found.');
     }
+    if (query.branchId) {
+      // Figures that are not divided into branches cannot be narrowed to one.
+      if (report.level !== 'branch') {
+        throw rule('NOT_BY_BRANCH', 'This report is not divided into branches.');
+      }
+      const within = await this.prisma.branch.count({
+        where: {
+          id: query.branchId,
+          organizationId: organizationId ?? '',
+          facilityId: facilityId ?? query.facilityId,
+          ...(branchId ? { AND: { id: branchId } } : {}),
+        },
+      });
+      if (!within) throw new NotFoundException('Branch not found.');
+    }
     const data = await report.run({
       db: this.prisma,
       from: query.from,
@@ -126,7 +158,7 @@ export class ReportsService {
       place: {
         organizationId: organizationId ?? '',
         facilityId: facilityId ?? query.facilityId,
-        branchId: branchId ?? undefined,
+        branchId: branchId ?? query.branchId,
       },
     });
     return {

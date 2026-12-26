@@ -92,6 +92,16 @@ export class AuthGuard implements CanActivate {
         message: 'Replace your temporary password before continuing.',
       });
     }
+    // The same few account routes stay open while two-step verification is being set up.
+    if (
+      principal.mustEnableMfa &&
+      !this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_PASSWORD, targets)
+    ) {
+      throw new ForbiddenException({
+        code: 'MFA_REQUIRED',
+        message: 'Turn on two-step verification to continue.',
+      });
+    }
     // Maintenance pauses changes; reading stays possible and platform administrators continue.
     if (
       !SAFE_METHODS.has(request.method) &&

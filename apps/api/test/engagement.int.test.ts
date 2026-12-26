@@ -542,7 +542,22 @@ describe('transportation', () => {
     const t = await team();
     const pair = await fleet(t);
     const path = await scheduled(t);
+    // A driver with an account is told of the trip; the notice names nobody.
+    const account = await world.signedIn('CAREGIVER', {
+      organizationId: t.tenant.organizationId,
+      facilityId: t.tenant.facilityId,
+    });
+    await world.prisma.driver.update({
+      where: { id: pair.driverId },
+      data: { userId: account.user.id },
+    });
     await ok(t.driver.browser.post(`${path}/assignment`, { ...pair, version: 3 }));
+    expect(
+      await world.prisma.notification.findMany({
+        where: { userId: account.user.id },
+        select: { title: true, path: true },
+      }),
+    ).toEqual([{ title: 'You have been assigned to a trip', path: 'trips' }]);
     const board = (stage: string, version: number) =>
       t.driver.browser.post(`${path}/boarding`, { stage, version });
     expect(await codeOf(board('PICKED_UP', 4))).toBe('INVALID_STATE');

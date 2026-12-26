@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext } from 'react';
 import { portalPath } from '@/features/navigation/config';
+import { wipeDrafts } from '@/features/offline/drafts';
 import { api, getData, send } from '@/lib/api';
 
 export const ME_KEY = ['auth', 'me'] as const;
@@ -66,6 +67,8 @@ export function useSignOut() {
   return async (everywhere = false) => {
     // Failure is reported to the caller: the user must not believe they are signed out.
     await send('POST', everywhere ? '/auth/logout-all' : '/auth/logout');
+    // Signing out removes what was waiting on this device.
+    await wipeDrafts().catch(() => undefined);
     announce('signed-out');
     leave();
   };

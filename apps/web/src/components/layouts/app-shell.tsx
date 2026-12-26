@@ -12,6 +12,7 @@ import { ThemeSwitcher } from '@/components/navigation/theme-switcher';
 import { TopBar } from '@/components/navigation/top-bar';
 import { useUser } from '@/features/auth/session';
 import { bottomNavigation } from '@/features/navigation/config';
+import { OfflineDrafts } from '@/features/offline/offline';
 import { OfflineBanner } from '@/features/pwa/pwa';
 import { ContextDialog } from '@/features/navigation/context-dialog';
 import { GlobalSearch } from '@/features/navigation/global-search';
@@ -132,6 +133,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           className="mx-auto w-full max-w-[100rem] px-4 py-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(5.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] sm:px-5 sm:py-5 lg:pb-6"
         >
           <OfflineBanner />
+          <OfflineDrafts />
           <NoticeBanner />
           <EmergencyBanner />
           <PageEntrance key={pathname}>{children}</PageEntrance>

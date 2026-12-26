@@ -97,6 +97,7 @@ export class DocumentsService {
     }
     this.assertCategory(target, input.category);
     const { fileName, mimeType } = inspectFile(file.buffer, file.originalname);
+    await this.storage.assertClean(file.buffer);
     // The key reveals nothing about the person or the file.
     const storageKey = `documents/${target.organizationId}/${randomUUID()}`;
     await this.store(() => this.storage.put(storageKey, file.buffer, mimeType));

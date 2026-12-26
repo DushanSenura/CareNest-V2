@@ -27,6 +27,12 @@ const envSchema = z
     S3_SECRET_KEY: z.string().min(8),
     S3_BUCKET: z.string().min(3).max(63),
     S3_FORCE_PATH_STYLE: flag.default(true),
+    /** A ClamAV daemon. When set, uploads are scanned and refused if they cannot be. */
+    CLAMAV_HOST: z
+      .string()
+      .optional()
+      .transform((value) => value || undefined),
+    CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
     JWT_ACCESS_SECRET: z.string().min(32),
     CSRF_SECRET: z.string().min(32),
     MFA_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i, 'Must be 64 hexadecimal characters'),

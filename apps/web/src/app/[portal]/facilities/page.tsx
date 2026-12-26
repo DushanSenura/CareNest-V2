@@ -1,12 +1,19 @@
 'use client';
 
-import type { BranchSummary, FacilitySummary, OrganizationSummary } from '@carenest/types';
+import type {
+  BranchSummary,
+  FacilitySummary,
+  OrganizationSettingsView,
+  OrganizationSummary,
+} from '@carenest/types';
+import { useQuery } from '@tanstack/react-query';
 import { Button, SelectField } from '@carenest/ui';
 import {
   createBranchSchema,
   createFacilitySchema,
   updateBranchSchema,
   updateFacilitySchema,
+  FACILITY_KINDS,
 } from '@carenest/validation';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -22,10 +29,19 @@ import {
   statusField,
   useSave,
 } from '@/features/organizations/shared';
+import { getData } from '@/lib/api';
+import { humanise } from '@/lib/format';
 
 const facilityFields: FieldConfig[] = [
   { name: 'name', label: 'Name' },
   { name: 'timezone', label: 'Time zone', hint: 'For example Asia/Colombo.' },
+  {
+    name: 'kind',
+    label: 'Type of facility',
+    type: 'select',
+    placeholder: 'Not stated',
+    options: FACILITY_KINDS.map((value) => ({ value, label: humanise(value) })),
+  },
   { name: 'capacity', label: 'Resident capacity', type: 'number' },
   ...contactFields,
 ];
@@ -41,6 +57,11 @@ export default function FacilitiesPage() {
 function Facilities() {
   const { user, can, href } = useUser();
   const save = useSave();
+  const settings = useQuery({
+    queryKey: ['organization-settings'],
+    queryFn: ({ signal }) => getData<OrganizationSettingsView>('/organization-settings', signal),
+    enabled: can('facilities.manage') && !!user.assignment.organization,
+  });
   const params = usePageParams();
   const [selectedFacility, selectFacility] = useState<FacilitySummary | 'new' | null>(null);
   const [selectedBranch, selectBranch] = useState<BranchSummary | 'new' | null>(null);
@@ -88,6 +109,7 @@ function Facilities() {
                 <p className="font-medium">{item.name}</p>
                 <p className="text-muted-foreground">
                   {item.code} · {item.organizationName} · {item.timezone}
+                  {item.kind ? ` · ${humanise(item.kind)}` : ''}
                 </p>
                 <p className="text-muted-foreground">
                   {item.branchCount} branches · {item.userCount} role assignments
@@ -194,7 +216,9 @@ function Facilities() {
             organizationId: ownOrganization?.id ?? null,
             code: '',
             name: '',
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            timezone:
+              settings.data?.defaultTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+            kind: null,
             capacity: null,
             ...contactDefaults(),
           }}
@@ -212,6 +236,7 @@ function Facilities() {
             name: facility.name,
             timezone: facility.timezone,
             capacity: facility.capacity,
+            kind: facility.kind,
             ...(organizationWide ? { status: facility.status } : {}),
             version: facility.version,
             ...contactDefaults(facility),

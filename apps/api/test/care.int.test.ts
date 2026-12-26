@@ -1,9 +1,10 @@
+import request from 'supertest';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { hasPermission, type Permission, ROLES } from '@carenest/permissions';
 import { randomUUID } from 'node:crypto';
 import type { Response } from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { type Browser, createTestApp, type Tenant, testEnv, World } from './support.js';
+import { type Browser, createTestApp, type Tenant, testEnv, World, ORIGIN } from './support.js';
 
 let app: NestExpressApplication;
 let world: World;
@@ -108,6 +109,62 @@ async function activePlan(manager: Browser, residentId: string, extra: object = 
   await ok(manager.post(`${path}/approve`, { version: 3 }));
   return ok(manager.get(path));
 }
+
+describe('second reviewer and resident photographs', () => {
+  it('needs another person to approve a plan once the organization asks for it', async () => {
+    const { tenant, manager, admin, person } = await team();
+    await world.prisma.organizationSettings.create({
+      data: {
+        organizationId: tenant.organizationId,
+        carePlanSecondReview: true,
+        updatedById: admin.user.id,
+      },
+    });
+    const { id } = await ok(
+      manager.browser.post('/care/plans', {
+        residentId: person.id,
+        title: 'Everyday care',
+        startsOn: today,
+        reviewOn: dayFromNow(60),
+      }),
+      201,
+    );
+    const path = `/care/plans/${id}`;
+    await ok(manager.browser.put(path, content(1)));
+    await ok(manager.browser.post(`${path}/submit`, { version: 2 }));
+    expect(await codeOf(manager.browser.post(`${path}/approve`, { version: 3 }))).toBe(
+      'SECOND_REVIEWER',
+    );
+    const second = await world.signedIn('CARE_MANAGER', facilityOf(tenant));
+    await ok(second.browser.post(`${path}/approve`, { version: 3 }));
+  });
+
+  it('keeps a photograph inside the resident’s own facility', async () => {
+    const { tenant, manager, carer } = await team();
+    const elsewhere = await team();
+    const person = await resident(tenant);
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const upload = (browser: Browser, file: Buffer, name: string) =>
+      request(app.getHttpServer())
+        .post(`/api/v1/residents/${person.id}/photo`)
+        .set({
+          origin: ORIGIN,
+          cookie: [...browser.cookies].map(([k, v]) => `${k}=${v}`).join('; '),
+          'x-csrf-token': browser.cookies.get('cn_csrf') ?? '',
+        })
+        .attach('file', file, name);
+    const nurse = await world.signedIn('NURSE', facilityOf(tenant));
+    const admin = await world.signedIn('ADMIN', { organizationId: tenant.organizationId });
+    expect((await upload(admin.browser, Buffer.from('%PDF- x'), 'x.pdf')).body.error.code).toBe(
+      'FILE_REFUSED',
+    );
+    expect((await upload(admin.browser, png, 'face.png')).status).toBe(201);
+    expect((await nurse.browser.get(`/residents/${person.id}/photo`)).status).toBe(200);
+    expect((await elsewhere.manager.browser.get(`/residents/${person.id}/photo`)).status).toBe(404);
+    expect((await upload(carer.browser, png, 'face.png')).status).toBe(403);
+    expect((await ok(manager.browser.get(`/residents/${person.id}`))).hasPhoto).toBe(true);
+  });
+});
 
 const checklist = async (browser: Browser, query = '') =>
   ok(browser.get(`/care/checklist${query}`));
@@ -311,6 +368,42 @@ describe('daily care', () => {
     outcome: 'DONE',
     amount: 150,
     ...extra,
+  });
+
+  it('records an offline draft once however often it is sent, and only if still allowed', async () => {
+    const { tenant, carer, admin, person } = await team();
+    const body = {
+      residentId: person.id,
+      careDate: today,
+      category: 'WELLBEING',
+      title: 'Sat together',
+      outcome: 'DONE',
+    };
+    const key = { 'Idempotency-Key': randomUUID() };
+    const first = await carer.browser.post('/care/records', body, key);
+    const again = await carer.browser.post('/care/records', body, key);
+    expect([first.status, again.status]).toEqual([201, 201]);
+    expect(again.body.data.id).toBe(first.body.data.id);
+    expect(await world.prisma.careRecord.count({ where: { residentId: person.id } })).toBe(1);
+    expect(
+      await codeOf(carer.browser.post('/care/records', { ...body, title: 'Other' }, key)),
+    ).toBe('IDEMPOTENCY_MISMATCH');
+
+    expect((await ok(carer.browser.get('/auth/me'))).offlineCare).toBe(false);
+    await world.prisma.organizationSettings.create({
+      data: {
+        organizationId: tenant.organizationId,
+        offlineCare: true,
+        updatedById: admin.user.id,
+      },
+    });
+    expect((await ok(carer.browser.get('/auth/me'))).offlineCare).toBe(true);
+
+    // What was allowed when it was written is checked again when it arrives.
+    await world.prisma.residentAssignment.deleteMany({ where: { userId: carer.user.id } });
+    expect(
+      (await carer.browser.post('/care/records', body, { 'Idempotency-Key': randomUUID() })).status,
+    ).toBe(404);
   });
 
   it('records each scheduled slot once, and corrects without erasing', async () => {

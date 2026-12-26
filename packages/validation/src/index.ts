@@ -27,3 +27,5 @@ export * from './integrations.js';
 export * from './daily-reports.js';
 export * from './registration.js';
 export * from './support-plan.js';
+export * from './security-policy.js';
+export * from './configuration.js';

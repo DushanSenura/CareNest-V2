@@ -25,6 +25,7 @@ import {
 import { RequireAccess } from '@/features/auth/require-access';
 import { ResidentDailyReports } from '@/features/daily-reports/resident-panel';
 import { useUser } from '@/features/auth/session';
+import { ResidentPhoto } from '@/features/residents/photo';
 import { ResidentActivation } from '@/features/residents/activation';
 import { useSave } from '@/features/organizations/shared';
 import { Loaded, PageTitle, Panel } from '@/features/platform/section';
@@ -430,6 +431,7 @@ function Profile({ resident }: { resident: ResidentDetail }) {
           <Actions resident={resident} />
         </div>
       </div>
+      <ResidentPhoto resident={resident} closed={closed} />
       {resident.status === 'PENDING_ADMISSION' && (
         <Alert>
           Awaiting admission. Record the care consent, then confirm the admission on the

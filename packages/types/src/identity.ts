@@ -34,6 +34,12 @@ export interface CurrentUser {
   context: { facility: NamedRef | null; branch: NamedRef | null };
   permissions: string[];
   mustChangePassword: boolean;
+  /** Two-step verification must be turned on before anything else can be used. */
+  mustEnableMfa: boolean;
+  /** The organization lets care drafts wait on this device while there is no connection. */
+  offlineCare: boolean;
+  /** The organization's own name and logo version, when it has set them. */
+  brand: { name: string | null; logo: number | null } | null;
   emailVerified: boolean;
   mfaEnabled: boolean;
   session: { id: string; rememberMe: boolean; idleExpiresAt: string; absoluteExpiresAt: string };
@@ -93,6 +99,7 @@ export interface FacilitySummary extends ContactFields {
   code: string;
   name: string;
   timezone: string;
+  kind: string | null;
   capacity: number | null;
   branchCount: number;
   userCount: number;

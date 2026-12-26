@@ -372,6 +372,14 @@ export class PlansService {
     if (resident.status === 'PENDING_ADMISSION') {
       throw rule('NOT_ADMITTED', 'Admit the resident before the plan takes effect.');
     }
+    if ([plan.createdById, plan.submittedById].includes(actor.userId)) {
+      const required = await this.prisma.organizationSettings.count({
+        where: { organizationId: resident.organizationId, carePlanSecondReview: true },
+      });
+      if (required) {
+        throw rule('SECOND_REVIEWER', 'Someone other than its writer must approve this plan.');
+      }
+    }
     const today = nowIn(resident.timezone).date;
     const startsOn = fromDate(plan.startsOn);
     const activatedOn = toDate(startsOn > today ? startsOn : today);

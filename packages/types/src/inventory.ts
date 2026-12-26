@@ -227,6 +227,7 @@ export interface RecordDocumentEntry {
   id: string;
   title: string;
   fileName: string;
+  mimeType: string;
   uploadedBy: string;
   at: string;
   archivedReason: string | null;

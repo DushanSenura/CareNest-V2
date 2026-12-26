@@ -27,10 +27,11 @@ reporting, for twenty roles.
 
 ### What is not included
 
-No payment gateway, video service or AI provider is connected. No SMS, offline record keeping,
-live (WebSocket) messaging, malware scanning, migration from the original CareNest, or automatic
-alerting. CareNest records money but never moves it, calculates no tax, compares allergy and diet
-warnings by name only, and its emergency alerts stay inside the application. The
+No payment gateway, video service or AI provider is connected. No SMS, live (WebSocket) messaging
+or migration from the original CareNest. Offline use is limited to unsent care ticks and short
+notes, and only when an organization turns it on. Virus scanning of uploads needs the optional
+ClamAV service. CareNest records money but never moves it, calculates no tax, compares allergy and
+diet warnings by name only, and its alerts stay inside the application. The
 [feature matrix](docs/feature-matrix.md) and [roadmap](docs/development-roadmap.md) give the
 detail.
 
@@ -175,14 +176,14 @@ Container images and a single-server Compose installation with HTTPS are in
 
 ## Documentation
 
-| Subject      | Documents                                                                                                                                                                                                   |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status       | [Completion tracker](docs/FINAL_COMPLETION_TRACKER.md), [acceptance](docs/acceptance.md), [features](docs/feature-matrix.md), [roadmap](docs/development-roadmap.md), [audit](docs/implementation-audit.md) |
-| Design       | [Architecture](docs/architecture/README.md), [decisions](docs/architecture-decisions.md), [interface](docs/ui-design-system.md)                                                                             |
-| Reference    | [API](docs/api-reference.md), [database](docs/database/README.md), [diagrams](docs/database/diagrams.md), [permissions](docs/permissions/README.md)                                                         |
-| Using it     | [User guides](docs/user-guides.md), [workflows](docs/workflows.md), [daily reports](docs/daily-resident-reports.md), [installing the app](docs/pwa.md)                                                      |
-| Operating it | [Deployment](docs/deployment.md), [backups](docs/backup-and-recovery.md), [incidents](docs/incident-response.md), [integrations](docs/integrations.md)                                                      |
-| Trust        | [Security](docs/security/README.md), [privacy](docs/privacy.md), [AI limitations](docs/ai.md)                                                                                                               |
+| Subject      | Documents                                                                                                                                                                                                                                                                                                       |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status       | [Completion tracker](docs/FINAL_COMPLETION_TRACKER.md), [acceptance](docs/acceptance.md), [features](docs/feature-matrix.md), [roadmap](docs/development-roadmap.md), [audit](docs/implementation-audit.md), [tests](docs/TEST_REPORT.md), [performance](docs/PERFORMANCE_REPORT.md), [changelog](CHANGELOG.md) |
+| Design       | [Architecture](docs/architecture/README.md), [decisions](docs/architecture-decisions.md), [interface](docs/ui-design-system.md)                                                                                                                                                                                 |
+| Reference    | [API](docs/api-reference.md), [database](docs/database/README.md), [diagrams](docs/database/diagrams.md), [permissions](docs/permissions/README.md)                                                                                                                                                             |
+| Using it     | [User guides](docs/user-guides.md), [workflows](docs/workflows.md), [daily reports](docs/daily-resident-reports.md), [installing the app](docs/pwa.md)                                                                                                                                                          |
+| Operating it | [Deployment](docs/deployment.md), [backups](docs/backup-and-recovery.md), [incidents](docs/incident-response.md), [integrations](docs/integrations.md), [administrator guide](docs/ADMIN_GUIDE.md), [release checklist](docs/RELEASE_CHECKLIST.md)                                                              |
+| Trust        | [Security](docs/security/README.md), [privacy](docs/privacy.md), [AI limitations](docs/ai.md), [clinical safety](docs/CLINICAL_SAFETY_REVIEW.md)                                                                                                                                                                |
 
 ## Screenshots
 

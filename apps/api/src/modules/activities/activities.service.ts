@@ -23,6 +23,7 @@ import type { Principal, RequestMeta } from '../../common/security/principal.js'
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { ActivityCategory } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { CareAccess, named, residentName, rule } from '../care/common.js';
 import { invalid } from '../hr/common.js';
 import { OCCUPYING, placeFilter, residentScope, resolvePlace } from '../residents/access.js';
@@ -43,7 +44,24 @@ export class ActivitiesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: CareAccess,
+    private readonly notifications: NotificationsService,
   ) {}
+
+  /** Tells whoever leads or supports an activity that it changed, without naming residents. */
+  private async tellStaff(actor: Principal, id: string, title: string) {
+    const row = await this.prisma.activity.findUniqueOrThrow({
+      where: { id },
+      select: { leaderId: true, assistantIds: true },
+    });
+    await this.notifications.send({
+      userIds: [row.leaderId, ...row.assistantIds].filter(
+        (user): user is string => !!user && user !== actor.userId,
+      ),
+      category: 'STAFF',
+      title,
+      path: 'activities',
+    });
+  }
 
   private record(
     actor: Principal,
@@ -338,6 +356,7 @@ export class ActivitiesService {
       if (changed.count !== 1) throw new ConflictException(versionConflict());
       await this.record(actor, 'activity.updated', id, row, meta, tx);
     });
+    await this.tellStaff(actor, id, 'An activity you lead or support was changed');
   }
 
   async close(
@@ -364,6 +383,9 @@ export class ActivitiesService {
       if (changed.count !== 1) throw new ConflictException(versionConflict());
       await this.record(actor, 'activity.closed', id, row, meta, tx, { status });
     });
+    if (status === 'CANCELLED') {
+      await this.tellStaff(actor, id, 'An activity you lead or support was cancelled');
+    }
   }
 
   private async assertAllowed(

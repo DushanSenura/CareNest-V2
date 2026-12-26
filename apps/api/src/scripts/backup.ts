@@ -7,13 +7,17 @@
  *   backup.js decrypt <file> <out>    decrypt a backup, for a real restore
  *   backup.js objects                 copy stored files that have not been copied yet, and check
  *   backup.js objects-restore         upload copied files that storage no longer holds
+ *   backup.js schedule                run backup, verify and objects whenever the platform's
+ *                                     backup policy says they are due; never returns
  *
  * With BACKUP_ENCRYPTION_KEY set, everything written is encrypted; production requires it.
  * BACKUP_MODE=compose (default) uses the PostgreSQL tools in the Compose database container;
  * `direct` uses tools installed beside this script. BACKUP_DIR changes where files are written.
  *
  * Nothing here writes to or removes the live database, and no stored file is overwritten or
- * deleted: the restore check creates its own database and drops only that one.
+ * deleted: the restore check creates its own database and drops only that one. Old database
+ * backups are removed only when the policy sets a number of days to keep them, and never below
+ * a minimum of verified ones.
  */
 import { spawn } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -24,11 +28,13 @@ import { pipeline } from 'node:stream/promises';
 import { buffer } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { HeadObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
+import { backupPolicyDefaults } from '@carenest/validation';
 import type { Env } from '../config/env.js';
 import { sha256 } from '../common/security/crypto.js';
 import { PrismaService } from '../infrastructure/database/prisma.service.js';
 import { StorageService } from '../infrastructure/storage/storage.service.js';
 import { decrypted, digest, encryptor } from './backup-crypto.js';
+import { prunable } from './backup-retention.js';
 import { withApplication } from './context.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -277,6 +283,43 @@ async function restoreObjects(storage: StorageService): Promise<void> {
   say(`Restored ${restored} missing files; existing files were left alone.`);
 }
 
+async function prune(prisma: PrismaService, keepDays: number): Promise<void> {
+  const jobs = await prisma.backupJob.findMany({
+    select: { id: true, fileName: true, startedAt: true, verifiedAt: true },
+  });
+  for (const fileName of prunable(jobs, keepDays))
+    await rm(join(folder, fileName), { force: true });
+}
+
+const PAUSE_MS = 15 * 60_000;
+
+async function schedule(env: Env, prisma: PrismaService, storage: StorageService): Promise<void> {
+  for (;;) {
+    const row = await prisma.platformSetting.findUnique({ where: { key: 'backup_policy' } });
+    const policy = {
+      ...backupPolicyDefaults,
+      ...(row?.value as Partial<typeof backupPolicyDefaults> | undefined),
+    };
+    const last = await prisma.backupJob.findFirst({ orderBy: { startedAt: 'desc' } });
+    // A failure is tried again at the next look rather than after a whole period.
+    const due =
+      !last ||
+      last.status === 'FAILED' ||
+      Date.now() - last.startedAt.getTime() >= policy.everyHours * 3_600_000;
+    if (due) {
+      for (const step of [
+        () => backup(env, prisma),
+        () => verify(env, prisma),
+        () => objects(storage),
+        () => prune(prisma, policy.keepDays),
+      ]) {
+        await step().catch((error: unknown) => say(`Backup step failed: ${reason(error)}`));
+      }
+    }
+    await new Promise((done) => setTimeout(done, PAUSE_MS));
+  }
+}
+
 const [task = 'backup', ...rest] = process.argv.slice(2);
 
 await withApplication(async (app, env) => {
@@ -308,6 +351,7 @@ await withApplication(async (app, env) => {
     verify: () => verify(env, prisma),
     objects: () => objects(storage),
     'objects-restore': () => restoreObjects(storage),
+    schedule: () => schedule(env, prisma, storage),
   };
   if (!Object.hasOwn(tasks, task)) throw new Error(`Unknown task: ${task}`);
   await tasks[task]!();

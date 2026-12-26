@@ -1,3 +1,6 @@
+import { PRIVILEGED_ROLES } from '@carenest/permissions';
+import type { SecurityPolicyValues } from '@carenest/validation';
+import { PolicyService } from '../platform/policy.service.js';
 import { ConflictException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { SESSION_POLICY } from '@carenest/constants';
 import { isRole, type Permission } from '@carenest/permissions';
@@ -50,9 +53,26 @@ const sessionInclude = {
   },
 } satisfies Prisma.UserSessionInclude;
 
-function idleExpiry(rememberMe: boolean, absolute: Date, now: number): Date {
-  const policy = rememberMe ? SESSION_POLICY.remembered : SESSION_POLICY.standard;
-  return new Date(Math.min(now + policy.idleMinutes * 60_000, absolute.getTime()));
+/** The built-in limits, shortened by the platform policy. */
+function limits(rememberMe: boolean, policy: SecurityPolicyValues) {
+  const built = rememberMe ? SESSION_POLICY.remembered : SESSION_POLICY.standard;
+  return {
+    idleMinutes: rememberMe ? built.idleMinutes : Math.min(built.idleMinutes, policy.idleMinutes),
+    absoluteHours: Math.min(
+      built.absoluteHours,
+      rememberMe ? policy.rememberedDays * 24 : policy.absoluteHours,
+    ),
+  };
+}
+
+function idleExpiry(
+  rememberMe: boolean,
+  absolute: Date,
+  now: number,
+  policy: SecurityPolicyValues,
+): Date {
+  const { idleMinutes } = limits(rememberMe, policy);
+  return new Date(Math.min(now + idleMinutes * 60_000, absolute.getTime()));
 }
 
 export function unauthenticated(): UnauthorizedException {
@@ -62,6 +82,8 @@ export function unauthenticated(): UnauthorizedException {
   });
 }
 
+const isPrivileged = (role: string) => (PRIVILEGED_ROLES as readonly string[]).includes(role);
+
 @Injectable()
 export class SessionService {
   constructor(
@@ -69,6 +91,7 @@ export class SessionService {
     private readonly tokens: TokenService,
     private readonly audit: AuditService,
     @Inject(ENV) private readonly env: Env,
+    private readonly policy: PolicyService,
   ) {}
 
   async create(
@@ -78,8 +101,8 @@ export class SessionService {
     tx: Prisma.TransactionClient,
   ): Promise<IssuedSession> {
     const now = Date.now();
-    const policy = rememberMe ? SESSION_POLICY.remembered : SESSION_POLICY.standard;
-    const absoluteExpiresAt = new Date(now + policy.absoluteHours * 3_600_000);
+    const policy = await this.policy.current();
+    const absoluteExpiresAt = new Date(now + limits(rememberMe, policy).absoluteHours * 3_600_000);
     const refreshToken = randomToken();
     const session = await tx.userSession.create({
       data: {
@@ -87,7 +110,7 @@ export class SessionService {
         rememberMe,
         ipAddress: meta.ipAddress,
         userAgent: meta.userAgent,
-        idleExpiresAt: idleExpiry(rememberMe, absoluteExpiresAt, now),
+        idleExpiresAt: idleExpiry(rememberMe, absoluteExpiresAt, now, policy),
         absoluteExpiresAt,
         refreshTokens: { create: { tokenHash: sha256(refreshToken) } },
       },
@@ -123,7 +146,12 @@ export class SessionService {
 
     let { idleExpiresAt } = session;
     if (now - session.lastActivityAt.getTime() >= TOUCH_INTERVAL_MS) {
-      idleExpiresAt = idleExpiry(session.rememberMe, session.absoluteExpiresAt, now);
+      idleExpiresAt = idleExpiry(
+        session.rememberMe,
+        session.absoluteExpiresAt,
+        now,
+        await this.policy.current(),
+      );
       await this.prisma.userSession.updateMany({
         where: { id: sessionId, revokedAt: null },
         data: { lastActivityAt: new Date(now), idleExpiresAt },
@@ -138,6 +166,8 @@ export class SessionService {
       permissions: await this.permissionsOf(userId, assignment),
       scope: await this.narrowedScope(assignment, session),
       mustChangePassword: user.mustChangePassword,
+      mustEnableMfa:
+        !user.mfaEnabledAt && isPrivileged(role) && (await this.policy.current()).mfaForPrivileged,
       idleExpiresAt,
     };
   }
@@ -166,6 +196,7 @@ export class SessionService {
         branchId: assignment.branchId,
       },
       mustChangePassword: user.mustChangePassword,
+      mustEnableMfa: false,
       idleExpiresAt: new Date(),
     };
   }

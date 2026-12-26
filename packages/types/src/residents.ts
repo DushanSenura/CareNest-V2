@@ -177,6 +177,7 @@ export interface TimelineEntry {
 }
 
 export interface ResidentDetail extends ResidentSummary {
+  hasPhoto: boolean;
   dateOfBirth: string;
   gender: Gender;
   /** Present only for people who may edit resident records. */

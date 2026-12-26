@@ -30,6 +30,8 @@ x-app-env: &app-env
   S3_SECRET_KEY: ${S3_SECRET_KEY:?set}
   S3_BUCKET: ${S3_BUCKET:-carenest-private}
   S3_FORCE_PATH_STYLE: 'true'
+  # Set to `clamav` together with the `scan` profile to scan uploads.
+  CLAMAV_HOST: ${CLAMAV_HOST:-}
   JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set}
   CSRF_SECRET: ${CSRF_SECRET:?set}
   MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?set}
@@ -71,6 +73,14 @@ services:
       redis: { condition: service_healthy }
       storage: { condition: service_healthy }
     networks: [front, data, storage]
+
+  clamav:
+    <<: *service
+    image: clamav/clamav:1.4
+    profiles: [scan]
+    volumes: ['clamav-data:/var/lib/clamav']
+    # Egress is for signature updates.
+    networks: [data, egress]
 
   worker:
     <<: *service
@@ -183,6 +193,7 @@ volumes:
   postgres-data:
   redis-data:
   storage-data:
+  clamav-data:
   backups:
   caddy-data:
   caddy-config:

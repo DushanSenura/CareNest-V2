@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { RequireAccess } from '@/features/auth/require-access';
 import { Loaded, PageTitle, Panel } from '@/features/platform/section';
+import { SecurityPolicyPanel } from '@/features/platform/security-policy';
 import { errorMessage, getData, send } from '@/lib/api';
 
 const COPY: Record<string, { title: string; help: string; toggle: string }> = {
@@ -80,6 +81,7 @@ function Settings() {
   return (
     <div className="grid gap-5">
       <PageTitle title="Platform settings" />
+      <SecurityPolicyPanel />
       <Loaded query={settings}>
         {(data) =>
           data.map((setting) => (

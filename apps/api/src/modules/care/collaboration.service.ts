@@ -110,6 +110,8 @@ export class TaskCollaborationService {
     const item = await this.prisma.taskChecklistItem.findUnique({ where: { id: itemId } });
     if (!item) throw new NotFoundException('Checklist item not found.');
     const task = await this.openTask(actor, item.taskId);
+    // Already as asked: keep who did it and when, so a late or repeated send changes nothing.
+    if (!!item.doneAt === done) return this.detail(actor, item.taskId);
     await this.prisma.$transaction(async (tx) => {
       await tx.taskChecklistItem.update({
         where: { id: itemId },
@@ -152,6 +154,7 @@ export class TaskCollaborationService {
       throw rule('TOO_MANY_FILES', 'A task holds 10 files.');
     }
     const { mimeType, fileName } = inspectFile(file.buffer, file.originalname);
+    await this.storage.assertClean(file.buffer);
     const storageKey = `tasks/${task.organizationId}/${randomUUID()}`;
     await this.storage.put(storageKey, file.buffer, mimeType).catch((error: unknown) => {
       this.logger.error({ err: error }, 'Task attachment storage failed');

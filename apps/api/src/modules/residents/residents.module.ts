@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -10,8 +11,12 @@ import {
   Patch,
   Post,
   Query,
+  StreamableFile,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import {
   assignCarerSchema,
   type AssignCarerInput,
@@ -38,6 +43,7 @@ import {
 import { CurrentPrincipal, Meta, RequirePermission } from '../../common/security/decorators.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import { ApiZodBody, ZodPipe } from '../../common/zod.js';
+import { MAX_FILE_BYTES } from '../documents/files.js';
 import { ResidentsService } from './residents.service.js';
 
 @ApiTags('residents')
@@ -80,6 +86,40 @@ export class ResidentsController {
     @Meta() meta: RequestMeta,
   ) {
     return this.service.update(actor, id, body, meta);
+  }
+
+  @RequirePermission('residents.read')
+  @Get(':id/photo')
+  async photo(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() actor: Principal) {
+    const file = await this.service.photo(actor, id);
+    return new StreamableFile(file.stream, { type: file.mimeType });
+  }
+
+  @RequirePermission('residents.update')
+  @Post(':id/photo')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 0 } }),
+  )
+  setPhoto(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: { originalname: string; buffer: Buffer } | undefined,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    if (!file) throw new BadRequestException({ code: 'FILE_REFUSED', message: 'Choose a file.' });
+    return this.service.setPhoto(actor, id, file, meta);
+  }
+
+  @RequirePermission('residents.update')
+  @Post(':id/photo/removal')
+  @HttpCode(200)
+  removePhoto(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.removePhoto(actor, id, meta);
   }
 
   @RequirePermission('residents.update')

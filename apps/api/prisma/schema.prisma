@@ -65,6 +65,7 @@ model Organization {
   platformInvoices     PlatformInvoice[]
   alertRules           AlertRule[]
   alerts               Alert[]
+  settings             OrganizationSettings?
 
   @@map("organizations")
 }
@@ -75,6 +76,7 @@ model Facility {
   organization   Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   code           String                 @db.VarChar(32)
   name           String                 @db.VarChar(160)
+  kind           FacilityKind?
   timezone       String                 @db.VarChar(64)
   capacity       Int?
   addressLine    String?                @map("address_line") @db.VarChar(240)
@@ -634,6 +636,8 @@ model Resident {
   /// The status held before deactivation.
   deactivatedFrom     ResidentStatus?         @map("deactivated_from")
   version             Int                     @default(1)
+  photoKey                    String?                  @map("photo_key") @db.VarChar(200)
+  photoType                   String?                  @map("photo_type") @db.VarChar(40)
   createdAt           DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
   organization        Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -6785,4 +6789,34 @@ model Alert {
   @@index([organizationId, facilityId, resolvedAt, raisedAt])
   @@index([organizationId, kind, sourceId])
   @@map("alerts")
+}
+
+enum FacilityKind {
+  RESIDENTIAL_CARE
+  NURSING_HOME
+  ASSISTED_LIVING
+  MEMORY_CARE
+  REHABILITATION
+  DAY_CARE
+
+  @@map("facility_kind")
+}
+
+/// Choices an organization makes for itself. No row means every default.
+model OrganizationSettings {
+  organizationId       String       @id @map("organization_id") @db.Uuid
+  displayName          String?      @map("display_name") @db.VarChar(120)
+  logoKey              String?      @map("logo_key") @db.VarChar(200)
+  logoType             String?      @map("logo_type") @db.VarChar(40)
+  defaultTimezone      String?      @map("default_timezone") @db.VarChar(64)
+  /// Lets care staff keep unsent checklist ticks and notes on their own device.
+  offlineCare          Boolean      @default(false) @map("offline_care")
+  /// A care plan must be approved by someone other than whoever wrote or submitted it.
+  carePlanSecondReview Boolean      @default(false) @map("care_plan_second_review")
+  version              Int          @default(1)
+  updatedById          String       @map("updated_by_id") @db.Uuid
+  updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("organization_settings")
 }

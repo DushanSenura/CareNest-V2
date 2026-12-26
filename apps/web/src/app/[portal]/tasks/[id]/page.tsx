@@ -22,18 +22,24 @@ import { useSave } from '@/features/organizations/shared';
 import { Loaded, PageTitle, Panel } from '@/features/platform/section';
 import { Facts, formatDay } from '@/features/residents/shared';
 import { errorMessage, getData } from '@/lib/api';
+import { useCareSave } from '@/features/offline/offline';
 import { formatDateTime, humanise } from '@/lib/format';
 
 function Task({ data }: { data: TaskDetail }) {
   const { can, href } = useUser();
   const save = useSave();
+  const careSave = useCareSave();
   const [adding, setAdding] = useState<'item' | 'comment' | null>(null);
   const { task } = data;
   const acts = can('tasks.update_assigned') || can('tasks.manage');
   const open = task.status === 'OPEN' || task.status === 'IN_PROGRESS';
   const check = useMutation({
+    // Only ticking can wait for a connection; reopening an item needs one.
+    networkMode: 'always',
     mutationFn: ({ id, done }: { id: string; done: boolean }) =>
-      save('POST', `/care/task-items/${id}`, { done }, 'Checklist saved.'),
+      done
+        ? careSave(`/care/task-items/${id}`, { done }, 'Checklist saved.')
+        : save('POST', `/care/task-items/${id}`, { done }, 'Checklist saved.'),
     onError: (error) => toast.error(errorMessage(error)),
   });
   const upload = useMutation({

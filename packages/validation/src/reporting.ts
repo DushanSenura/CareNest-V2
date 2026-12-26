@@ -15,12 +15,13 @@ const ordered = (v: { from: string; to: string }) =>
 const RANGE = { path: ['to'], message: 'Choose up to a year, ending after it starts' };
 
 export const reportQuerySchema = z
-  .strictObject({ ...range, facilityId: z.uuid().optional() })
+  .strictObject({ ...range, facilityId: z.uuid().optional(), branchId: z.uuid().optional() })
   .refine(ordered, RANGE);
 export const reportExportSchema = z
   .strictObject({
     ...range,
     facilityId: z.uuid().optional(),
+    branchId: z.uuid().optional(),
     format: z.enum(REPORT_FORMATS),
   })
   .refine(ordered, RANGE);

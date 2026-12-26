@@ -87,8 +87,8 @@ export function OfflineBanner() {
   return (
     <div className="mb-4">
       <Alert tone="danger">
-        You are offline. What you see may be out of date, and nothing can be saved until the
-        connection returns.
+        You are offline. What you see may be out of date. Unless offline care drafts are on for your
+        organization, nothing can be saved until the connection returns.
       </Alert>
     </div>
   );

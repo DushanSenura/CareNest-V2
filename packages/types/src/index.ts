@@ -80,3 +80,4 @@ export interface DevelopmentRole {
   role: string;
   label: string;
 }
+export * from './configuration.js';

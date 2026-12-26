@@ -1,5 +1,6 @@
 'use client';
 
+import { portalPath } from '@/features/navigation/config';
 import { ApiError } from '@carenest/api-client';
 import { ErrorState, Skeleton } from '@carenest/ui';
 import { usePathname, useRouter } from 'next/navigation';
@@ -20,12 +21,19 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const signedOut = me.error instanceof ApiError && me.error.status === 401;
   const mustChange = !!me.data?.mustChangePassword && pathname !== '/change-password';
 
+  // Nothing but the account page works until two-step verification is on.
+  const mustEnrol = !!me.data?.mustEnableMfa && !mustChange && !pathname.endsWith('/account');
+
   useEffect(() => {
     if (signedOut) leave();
   }, [signedOut, leave]);
   useEffect(() => {
     if (mustChange) router.replace('/change-password');
   }, [mustChange, router]);
+  const role = me.data?.assignment.role;
+  useEffect(() => {
+    if (mustEnrol && role) router.replace(portalPath(role, 'account'));
+  }, [mustEnrol, role, router]);
 
   if (me.error && !signedOut) {
     return (
@@ -39,7 +47,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       </main>
     );
   }
-  if (!me.data || signedOut || mustChange) {
+  if (!me.data || signedOut || mustChange || mustEnrol) {
     return (
       <main className="mx-auto grid max-w-3xl gap-4 p-6" aria-busy>
         <p className="sr-only">Loading</p>

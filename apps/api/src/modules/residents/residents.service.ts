@@ -3,7 +3,9 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { Role } from '@carenest/permissions';
 import type {
   CarerOption,
@@ -28,6 +30,8 @@ import { contains, Page, pageArgs, versionConflict } from '../../common/paginati
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { StorageService } from '../../infrastructure/storage/storage.service.js';
+import { inspectFile } from '../documents/files.js';
 import { releaseAccommodation } from '../accommodation/release.js';
 import { AuditService } from '../audit-logs/audit.service.js';
 import { releaseEngagement } from '../engagement-release.js';
@@ -144,6 +148,7 @@ export class ResidentsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly limits: SubscriptionLimits,
+    private readonly storage: StorageService,
   ) {}
 
   async list(actor: Principal, query: ResidentQuery) {
@@ -227,6 +232,7 @@ export class ResidentsService {
 
     const seen = new Set<string>();
     return {
+      hasPhoto: !!(await this.photoOf(id)).photoKey,
       ...toProfileSummary(row),
       dateOfBirth: fromDate(row.dateOfBirth),
       gender: row.gender,
@@ -299,6 +305,66 @@ export class ResidentsService {
       await this.record(actor, 'resident.updated', row, meta, tx, {
         fields: Object.keys(changes),
       });
+    });
+  }
+
+  async setPhoto(
+    actor: Principal,
+    id: string,
+    file: { originalname: string; buffer: Buffer },
+    meta: RequestMeta,
+  ) {
+    const row = await this.editable(actor, id);
+    const { mimeType } = inspectFile(file.buffer, file.originalname);
+    await this.storage.assertClean(file.buffer);
+    if (!mimeType.startsWith('image/')) {
+      throw new BadRequestException({
+        code: 'FILE_REFUSED',
+        message: 'Choose a PNG or JPEG picture.',
+      });
+    }
+    const key = `resident-photos/${row.organizationId}/${randomUUID()}`;
+    await this.storage.put(key, file.buffer, mimeType).catch(() => {
+      throw new ServiceUnavailableException('Files cannot be stored right now.');
+    });
+    const before = await this.photoOf(id);
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.resident.update({ where: { id }, data: { photoKey: key, photoType: mimeType } });
+        await this.record(actor, 'resident.photo_set', row, meta, tx);
+      });
+    } catch (error) {
+      await this.storage.remove(key).catch(() => undefined);
+      throw error;
+    }
+    if (before.photoKey) await this.storage.remove(before.photoKey).catch(() => undefined);
+    return { id };
+  }
+
+  async removePhoto(actor: Principal, id: string, meta: RequestMeta) {
+    const row = await this.editable(actor, id);
+    const { photoKey } = await this.photoOf(id);
+    if (!photoKey) return { id };
+    await this.prisma.$transaction(async (tx) => {
+      await tx.resident.update({ where: { id }, data: { photoKey: null, photoType: null } });
+      await this.record(actor, 'resident.photo_removed', row, meta, tx);
+    });
+    await this.storage.remove(photoKey).catch(() => undefined);
+    return { id };
+  }
+
+  /** For people who may open the resident's record, and nobody else. */
+  async photo(actor: Principal, id: string) {
+    await this.find(actor, id);
+    const { photoKey, photoType } = await this.photoOf(id);
+    if (!photoKey || !photoType) throw new NotFoundException('No photograph.');
+    return { stream: await this.storage.get(photoKey), mimeType: photoType };
+  }
+
+  private photoOf(id: string) {
+    return this.prisma.resident.findUniqueOrThrow({
+      where: { id },
+      select: { photoKey: true, photoType: true },
     });
   }
 

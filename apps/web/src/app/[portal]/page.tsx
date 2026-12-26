@@ -35,6 +35,7 @@ import {
 } from '@/features/engagement/panels';
 import { FinancePanels, InventoryPanel, MaintenancePanel } from '@/features/finance/panels';
 import { RemindersPanel, WorkforcePanels } from '@/features/schedule/work-panels';
+import { TrendPanels } from '@/features/reporting/trends';
 import { api, errorMessage, getData } from '@/lib/api';
 import { formatDateTime, humanise } from '@/lib/format';
 
@@ -44,6 +45,16 @@ const SUMMARY_PERMISSIONS: Permission[] = [
   'residents.read',
   'residents.read_directory',
   'admissions.read',
+];
+
+const TREND_PERMISSIONS: Permission[] = [
+  'residents.read',
+  'incidents.read',
+  'daily_care.read',
+  'vitals.read',
+  'staff.read',
+  'billing.read',
+  'maintenance.read',
 ];
 
 const STATISTICS: {
@@ -229,6 +240,7 @@ export default function PortalHomePage() {
             </div>
           )}
           {summary.data && <OperationsPanels data={summary.data} />}
+          {TREND_PERMISSIONS.some(can) && <TrendPanels />}
 
           <div className="grid items-start gap-4 lg:grid-cols-[2fr_1fr]">
             <RecentActivity />

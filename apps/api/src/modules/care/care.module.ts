@@ -6,6 +6,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Module,
   Param,
@@ -283,8 +284,9 @@ export class DailyCareController {
     @Body(new ZodPipe(recordCareSchema)) body: RecordCareInput,
     @CurrentPrincipal() actor: Principal,
     @Meta() meta: RequestMeta,
+    @Headers('idempotency-key') key: string | undefined,
   ) {
-    return this.service.create(actor, body, meta);
+    return this.service.create(actor, body, meta, key);
   }
 
   @RequirePermission('daily_care.create', 'daily_care.review')

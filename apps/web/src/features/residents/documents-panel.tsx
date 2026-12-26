@@ -19,6 +19,7 @@ import { toast } from 'sonner';
 import { EntityDialog } from '@/components/forms/entity-dialog';
 import { useUser } from '@/features/auth/session';
 import { Loaded, Panel } from '@/features/platform/section';
+import { PreviewButton } from '@/components/forms/preview';
 import { api, errorMessage, getData, send } from '@/lib/api';
 import { formatDateTime, humanise } from '@/lib/format';
 
@@ -192,6 +193,11 @@ export function DocumentsPanel({ path, closed }: { path: string; closed: boolean
                   <div className="flex flex-wrap items-center gap-2">
                     {item.replaced && <Badge>Earlier version</Badge>}
                     {item.archivedAt && <Badge>Archived</Badge>}
+                    <PreviewButton
+                      href={`/api/v1/documents/${item.id}/download`}
+                      title={item.title}
+                      mimeType={item.mimeType}
+                    />
                     <Button
                       variant="secondary"
                       size="sm"

@@ -14,6 +14,7 @@ import { ENV, type Env } from '../../config/env.js';
 import { AppointmentRemindersService } from '../scheduling/reminders.service.js';
 import { TeamworkService } from '../care/teamwork.service.js';
 import { TrainingService } from '../hr/training.service.js';
+import { BackupPolicyService } from '../configuration/backup-policy.service.js';
 import { AlertsService } from '../alerts/alerts.service.js';
 import { AnnouncementsService } from '../messaging/announcements.service.js';
 import { ReportsService } from './reports.service.js';
@@ -34,6 +35,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
     private readonly teamwork: TeamworkService,
     private readonly appointments: AppointmentRemindersService,
     private readonly alerts: AlertsService,
+    private readonly backups: BackupPolicyService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -57,6 +59,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
       await this.teamwork.escalateOverdue();
       await this.appointments.remindDue();
       await this.alerts.scan();
+      await this.backups.warnIfOverdue();
     } catch (error) {
       this.logger.error(
         `Scheduled work failed: ${error instanceof Error ? error.name : 'unknown'}`,

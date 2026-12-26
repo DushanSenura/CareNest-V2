@@ -341,6 +341,7 @@ export class StaffRecordsService {
   ) {
     const employeeId = owner.id;
     const { mimeType, fileName } = inspectFile(file.buffer, file.originalname);
+    await this.storage.assertClean(file.buffer);
     const storageKey = `staff/${owner.organizationId}/${randomUUID()}`;
     await this.storage.put(storageKey, file.buffer, mimeType).catch((error: unknown) => {
       this.logger.error({ err: error }, 'Staff document storage failed');
