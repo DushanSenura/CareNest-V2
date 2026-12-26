@@ -8,6 +8,8 @@ export interface FamilyLinkEntry {
   basis: 'RESIDENT_CONSENT' | 'LEGAL_AUTHORITY';
   basisNote: string | null;
   scopes: string[];
+  expiresOn: string | null;
+  expired: boolean;
   status: 'ACTIVE' | 'REVOKED';
   /** False when the consent this link rests on is no longer in force. */
   effective: boolean;

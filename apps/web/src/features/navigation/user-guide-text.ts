@@ -150,6 +150,7 @@ export const PAGE_HELP: Record<string, string> = {
   'ai-drafts': 'ask for AI drafts where a provider is approved, and review them',
   messages: 'conversations with colleagues or the care team',
   announcements: 'read, acknowledge and publish announcements',
+  alerts: 'overdue and due work to acknowledge, and which alerts are on',
   notifications: 'what is waiting, and email and push choices',
   'family-access': 'give, change and revoke family access',
   'family-updates': 'write and publish updates, and share documents',

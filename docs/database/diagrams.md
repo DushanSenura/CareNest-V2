@@ -545,3 +545,11 @@ erDiagram
   SubscriptionPlan ||--o{ PlatformInvoice : "planId"
   PlatformInvoice ||--o{ PlatformPayment : "invoiceId"
 ```
+
+## Communication completion
+
+```mermaid
+erDiagram
+  Organization ||--o{ AlertRule : "organizationId"
+  Organization ||--o{ Alert : "organizationId"
+```

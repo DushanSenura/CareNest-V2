@@ -94,7 +94,7 @@ screen, or that a qualified reviewer accepted it.
 | 14 Activities, visitors, transport     | Completed and verified                 | Notifications, vehicle documents; [report](PHASE_14_REPORT.md)      |
 | 15 Inventory, procurement, maintenance | Completed and verified                 | Work-order parts not taken from stock; [report](PHASE_15_REPORT.md) |
 | 16 Finance                             | Built, gateway blocked                 | Payment provider and credentials, XLSX export                       |
-| 17 Communication and family            | Completed and verified                 |                                                                     |
+| 17 Communication and family            | Completed and verified                 | Online family payments; [report](PHASE_17_REPORT.md)                |
 | 18 Reporting, security, audit          | Partially implemented                  | Retention, backup schedules, storage limit                          |
 | 19 PWA, AI, integrations               | PWA verified in Chromium; rest blocked | Offline recording needs a decision; no AI or external providers     |
 | 20 Testing and release                 | Partially implemented                  | Load test, device and screen-reader testing, external reviews       |

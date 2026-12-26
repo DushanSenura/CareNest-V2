@@ -31,6 +31,7 @@ import { HrModule } from '../hr/hr.module.js';
 import { MessagingModule } from '../messaging/messaging.module.js';
 import { ReportsService } from './reports.service.js';
 import { SchedulingModule } from '../scheduling/scheduling.module.js';
+import { AlertsModule } from '../alerts/alerts.module.js';
 import { SchedulerService } from './scheduler.service.js';
 
 type Id = string;
@@ -124,7 +125,7 @@ export class ReportsController {
 }
 
 @Module({
-  imports: [MessagingModule, HrModule, CareModule, SchedulingModule],
+  imports: [AlertsModule, MessagingModule, HrModule, CareModule, SchedulingModule],
   controllers: [ReportsController],
   providers: [ReportsService, SchedulerService],
   exports: [ReportsService],

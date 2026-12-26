@@ -11,6 +11,7 @@ const optionalInstant = z
 
 export const CONVERSATION_KINDS = ['DIRECT', 'GROUP', 'DEPARTMENT', 'FAMILY'] as const;
 export const NOTIFICATION_CATEGORIES = [
+  'ALERT',
   'MESSAGE',
   'ANNOUNCEMENT',
   'FAMILY_UPDATE',

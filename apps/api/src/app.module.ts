@@ -25,6 +25,7 @@ import { AiModule } from './modules/ai/ai.module.js';
 import { DailyReportsModule } from './modules/daily-reports/daily-reports.module.js';
 import { DevicesModule } from './modules/devices/devices.module.js';
 import { TelemedicineModule } from './modules/telemedicine/telemedicine.module.js';
+import { AlertsModule } from './modules/alerts/alerts.module.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module.js';
@@ -123,6 +124,7 @@ export class AppModule {
         SchedulingModule,
         InventoryModule,
         MaintenanceModule,
+        AlertsModule,
         FinanceModule,
         MealsModule,
         ActivitiesModule,

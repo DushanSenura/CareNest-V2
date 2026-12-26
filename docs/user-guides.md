@@ -134,6 +134,7 @@ Opens at `/admin`. On a phone the bottom bar holds Home, Residents, Accounts, Re
 - **AI drafts** — ask for AI drafts where a provider is approved, and review them
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
+- **Work alerts** — overdue and due work to acknowledge, and which alerts are on
 - **Notifications** — what is waiting, and email and push choices
 - **Family access** — give, change and revoke family access
 - **Family updates** — write and publish updates, and share documents
@@ -186,6 +187,7 @@ Opens at `/care-manager`. On a phone the bottom bar holds Home, Residents, Care 
 - **AI drafts** — ask for AI drafts where a provider is approved, and review them
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
+- **Work alerts** — overdue and due work to acknowledge, and which alerts are on
 - **Notifications** — what is waiting, and email and push choices
 - **Family access** — give, change and revoke family access
 - **Family updates** — write and publish updates, and share documents
@@ -221,6 +223,7 @@ Opens at `/caregiver`. On a phone the bottom bar holds Home, Daily care, Residen
 - **Maintenance requests** — report a fault and follow it
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
+- **Work alerts** — overdue and due work to acknowledge, and which alerts are on
 - **Notifications** — what is waiting, and email and push choices
 - **Family updates** — write and publish updates, and share documents
 - **Support** — ask for help, follow the replies and, for administrators, handle requests
@@ -277,6 +280,7 @@ Opens at `/nurse`. On a phone the bottom bar holds Home, Residents, Medication s
 - **AI drafts** — ask for AI drafts where a provider is approved, and review them
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
+- **Work alerts** — overdue and due work to acknowledge, and which alerts are on
 - **Notifications** — what is waiting, and email and push choices
 - **Family updates** — write and publish updates, and share documents
 - **Report centre** — run, export, save and schedule reports
@@ -324,6 +328,7 @@ Opens at `/doctor`. On a phone the bottom bar holds Home, Residents, Clinical re
 - **AI drafts** — ask for AI drafts where a provider is approved, and review them
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
+- **Work alerts** — overdue and due work to acknowledge, and which alerts are on
 - **Notifications** — what is waiting, and email and push choices
 - **Family updates** — write and publish updates, and share documents
 - **Report centre** — run, export, save and schedule reports
@@ -352,6 +357,7 @@ Opens at `/hr-manager`. On a phone the bottom bar holds Home, Employees, Attenda
 - **Roles & permissions** — what each role may do
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
+- **Work alerts** — overdue and due work to acknowledge, and which alerts are on
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
 - **Support** — ask for help, follow the replies and, for administrators, handle requests
@@ -421,6 +427,7 @@ Opens at `/facility-manager`. On a phone the bottom bar holds Home, Residents, R
 - **Capacity overview** — capacity overview
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
+- **Work alerts** — overdue and due work to acknowledge, and which alerts are on
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
 - **Support** — ask for help, follow the replies and, for administrators, handle requests
@@ -474,6 +481,7 @@ Opens at `/branch-manager`. On a phone the bottom bar holds Home, Residents, Vis
 - **Capacity overview** — capacity overview
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
+- **Work alerts** — overdue and due work to acknowledge, and which alerts are on
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
 - **Support** — ask for help, follow the replies and, for administrators, handle requests
@@ -505,6 +513,7 @@ Opens at `/finance-officer`. On a phone the bottom bar holds Home, Resident bill
 - **Payment settings** — payment gateway status
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
+- **Work alerts** — overdue and due work to acknowledge, and which alerts are on
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
 - **Support** — ask for help, follow the replies and, for administrators, handle requests
@@ -534,6 +543,7 @@ Opens at `/pharmacist`. On a phone the bottom bar holds Home, Prescriptions, Dis
 - **Maintenance requests** — report a fault and follow it
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
+- **Work alerts** — overdue and due work to acknowledge, and which alerts are on
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
 - **Support** — ask for help, follow the replies and, for administrators, handle requests
@@ -566,6 +576,7 @@ Opens at `/physiotherapist`. On a phone the bottom bar holds Home, Residents, Th
 - **Consultations** — schedule, consent to, hold and write up consultations
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
+- **Work alerts** — overdue and due work to acknowledge, and which alerts are on
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
 - **Support** — ask for help, follow the replies and, for administrators, handle requests
@@ -674,6 +685,7 @@ Opens at `/inventory-officer`. On a phone the bottom bar holds Home, Stock, Purc
 - **Inventory reports** — stock value and movement
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
+- **Work alerts** — overdue and due work to acknowledge, and which alerts are on
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
 - **Support** — ask for help, follow the replies and, for administrators, handle requests
@@ -706,6 +718,7 @@ Opens at `/maintenance-officer`. On a phone the bottom bar holds Home, Work orde
 - **Capacity overview** — capacity overview
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
+- **Work alerts** — overdue and due work to acknowledge, and which alerts are on
 - **Notifications** — what is waiting, and email and push choices
 - **Report centre** — run, export, save and schedule reports
 - **Support** — ask for help, follow the replies and, for administrators, handle requests
@@ -738,6 +751,7 @@ Opens at `/receptionist`. On a phone the bottom bar holds Home, Visits, Resident
 - **Maintenance requests** — report a fault and follow it
 - **Messages** — conversations with colleagues or the care team
 - **Announcements** — read, acknowledge and publish announcements
+- **Work alerts** — overdue and due work to acknowledge, and which alerts are on
 - **Notifications** — what is waiting, and email and push choices
 - **Family requests** — answer families
 - **Support** — ask for help, follow the replies and, for administrators, handle requests

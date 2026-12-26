@@ -8,7 +8,9 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import type { ConsentType, FamilyScope } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { named } from '../care/common.js';
+import { nowIn } from '../care/schedule.js';
 import { ENDED } from '../residents/access.js';
+import { fromDate } from '../residents/records.js';
 
 const include = {
   resident: {
@@ -22,6 +24,12 @@ const include = {
 } satisfies Prisma.FamilyLinkInclude;
 type Link = Prisma.FamilyLinkGetPayload<{ include: typeof include }>;
 export type EffectiveLink = Link & { effective: FamilyScope[] };
+
+/** Access lasts to the end of its last day, on the facility's calendar. */
+export const hasExpired = (link: {
+  expiresOn: Date | null;
+  resident: { facility: { timezone: string } };
+}) => !!link.expiresOn && fromDate(link.expiresOn) < nowIn(link.resident.facility.timezone).date;
 
 /** After a residency ends, only the account and the papers remain visible. */
 const AFTER_RESIDENCY: FamilyScope[] = ['BILLING', 'DOCUMENTS'];
@@ -52,6 +60,7 @@ export class FamilyAccess {
       this.consents(ids, 'PHOTOGRAPHY'),
     ]);
     return rows.flatMap((row) => {
+      if (hasExpired(row)) return [];
       if (row.basis === 'RESIDENT_CONSENT' && !sharing.has(row.residentId)) return [];
       const ended = (ENDED as readonly string[]).includes(row.resident.status);
       const effective = row.scopes.filter(

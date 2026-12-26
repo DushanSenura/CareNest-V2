@@ -43,6 +43,8 @@ const linkShape = {
   basis: z.enum(FAMILY_BASES),
   basisNote: optionalText(400),
   scopes: z.array(z.enum(FAMILY_SCOPES)).min(1, 'Choose what may be shared'),
+  /** The last day of access; null for no end. */
+  expiresOn: z.union([z.literal('').transform(() => null), z.iso.date('Enter a date')]).nullish(),
 };
 const authority = (value: { basis: string; basisNote?: string | null }) =>
   value.basis !== 'LEGAL_AUTHORITY' || !!value.basisNote;

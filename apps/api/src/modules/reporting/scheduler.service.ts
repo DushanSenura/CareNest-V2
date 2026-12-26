@@ -1,6 +1,7 @@
 /**
  * Work that falls due by the clock: scheduled announcements, scheduled reports, staff record
- * reminders and overdue task escalation. Each claims its item before acting, so several API instances can run this safely.
+ * reminders, overdue task escalation and alerts. Each claims its item before acting, so several API
+ * instances can run this safely.
  */
 import {
   Inject,
@@ -13,6 +14,7 @@ import { ENV, type Env } from '../../config/env.js';
 import { AppointmentRemindersService } from '../scheduling/reminders.service.js';
 import { TeamworkService } from '../care/teamwork.service.js';
 import { TrainingService } from '../hr/training.service.js';
+import { AlertsService } from '../alerts/alerts.service.js';
 import { AnnouncementsService } from '../messaging/announcements.service.js';
 import { ReportsService } from './reports.service.js';
 
@@ -31,6 +33,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
     private readonly training: TrainingService,
     private readonly teamwork: TeamworkService,
     private readonly appointments: AppointmentRemindersService,
+    private readonly alerts: AlertsService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -53,6 +56,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
       await this.training.remindDue();
       await this.teamwork.escalateOverdue();
       await this.appointments.remindDue();
+      await this.alerts.scan();
     } catch (error) {
       this.logger.error(
         `Scheduled work failed: ${error instanceof Error ? error.name : 'unknown'}`,

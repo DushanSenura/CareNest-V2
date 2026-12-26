@@ -309,6 +309,31 @@ describe('family access', () => {
     expect(await statusOf(guest.browser.get(`/family/residents/${mine.id}`))).toBe(404);
   });
 
+  it('ends access after its last day', async () => {
+    const t = await team();
+    const person = await resident(t.tenant);
+    await consent(person.id, 'INFORMATION_SHARING');
+    const guest = await relative(t, person.id, ['WELLBEING']);
+    const until = (expiresOn: string, version: number) =>
+      ok(
+        t.admin.browser.put(`/family-access/links/${guest.linkId}`, {
+          relationship: 'Daughter',
+          basis: 'RESIDENT_CONSENT',
+          scopes: ['WELLBEING'],
+          expiresOn,
+          version,
+        }),
+      );
+
+    await until(today, 1);
+    expect(await ok(guest.browser.get('/family/residents'))).toHaveLength(1);
+    await until(dayFromNow(-1), 2);
+    expect(await ok(guest.browser.get('/family/residents'))).toHaveLength(0);
+    expect(await statusOf(guest.browser.get(`/family/residents/${person.id}`))).toBe(404);
+    const [link] = await ok(t.admin.browser.get('/family-access/links'));
+    expect(link).toMatchObject({ expired: true, effective: false, status: 'ACTIVE' });
+  });
+
   it('serves shared documents until sharing or access ends', async () => {
     const t = await team();
     const person = await resident(t.tenant);

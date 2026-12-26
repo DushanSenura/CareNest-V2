@@ -258,7 +258,8 @@ below is the earlier finding.
 | Real-time messaging                                                                 | Fetched every 5 seconds while open; **no WebSockets**                    |
 | Announcements: audiences, scheduling, expiry, acknowledgement                       | Verified                                                                 |
 | In-app notifications, preferences, history, email with delivery status and retry    | Verified                                                                 |
-| Web push                                                                            | **Not built** (Phase 19)                                                 |
+| Web push                                                                            | Built                                                                    |
+| Configurable alerts and family access end date                                      | Added; see [Phase 17 report](PHASE_17_REPORT.md)                         |
 
 ## Phase 18: Reporting, security and audit management
 

@@ -32,12 +32,12 @@ import { invalid } from '../hr/common.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { documentCategories, ENDED, placeFilter, residentScope } from '../residents/access.js';
 import { lock, organizationOf } from '../residents/facility.js';
-import { namesOf } from '../residents/records.js';
+import { fromDate, namesOf, toDate } from '../residents/records.js';
 import { SubscriptionLimits } from '../subscriptions/limits.js';
-import { FamilyAccess } from './access.js';
+import { FamilyAccess, hasExpired } from './access.js';
 
 const linkInclude = {
-  resident: { select: named.select },
+  resident: { select: { ...named.select, facility: { select: { timezone: true } } } },
   user: { select: { id: true, email: true, firstName: true, lastName: true, status: true } },
 } satisfies Prisma.FamilyLinkInclude;
 
@@ -156,9 +156,13 @@ export class FamilyStaffService {
       basis: row.basis,
       basisNote: row.basisNote,
       scopes: row.scopes,
+      expiresOn: row.expiresOn ? fromDate(row.expiresOn) : null,
+      expired: hasExpired(row),
       status: row.status,
       effective:
-        row.status === 'ACTIVE' && (row.basis === 'LEGAL_AUTHORITY' || sharing.has(row.residentId)),
+        row.status === 'ACTIVE' &&
+        !hasExpired(row) &&
+        (row.basis === 'LEGAL_AUTHORITY' || sharing.has(row.residentId)),
       createdBy: names(row.createdById),
       createdAt: row.createdAt.toISOString(),
       revoked:
@@ -257,6 +261,7 @@ export class FamilyStaffService {
           basis: input.basis,
           basisNote: input.basisNote ?? null,
           scopes: [...new Set(input.scopes)],
+          expiresOn: input.expiresOn ? toDate(input.expiresOn) : null,
           createdById: actor.userId,
         },
       });
@@ -306,6 +311,7 @@ export class FamilyStaffService {
           ...input,
           basisNote: input.basisNote ?? null,
           scopes: [...new Set(input.scopes)],
+          expiresOn: input.expiresOn ? toDate(input.expiresOn) : null,
           version: { increment: 1 },
         },
       });

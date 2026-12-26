@@ -104,6 +104,7 @@ export function useSave() {
         'nutrition',
         'meals',
         'kitchen',
+        'alerts',
         'activities',
         'visits',
         'visitors',

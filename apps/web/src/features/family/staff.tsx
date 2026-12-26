@@ -53,6 +53,7 @@ const basisFields: FieldConfig[] = [
     hint: 'Required for legal authority, for example the document that grants it.',
   },
   { name: 'scopes', label: 'What may be shared', type: 'checks', options: choices(FAMILY_SCOPES) },
+  { name: 'expiresOn', label: 'Access ends after', type: 'date', hint: 'Leave empty for no end.' },
 ];
 
 const basisShape = {
@@ -60,6 +61,7 @@ const basisShape = {
   basis: z.string().nullable(),
   basisNote: z.string(),
   scopes: z.array(z.string()),
+  expiresOn: z.string(),
 };
 
 export interface NewLinkPerson {
@@ -138,6 +140,7 @@ export function NewLink({
         basis: 'RESIDENT_CONSENT',
         basisNote: '',
         scopes: ['WELLBEING', 'VISITS'],
+        expiresOn: '',
       }}
       onSubmit={async (values) => {
         const result = (await save(
@@ -168,6 +171,7 @@ function EditLink({ link, onClose }: { link: FamilyLinkEntry; onClose: () => voi
         basis: link.basis,
         basisNote: link.basisNote ?? '',
         scopes: link.scopes,
+        expiresOn: link.expiresOn ?? '',
       }}
       onSubmit={(values) =>
         save(
@@ -228,6 +232,9 @@ export function FamilyAccessAdmin() {
                 {link.account.email} · {link.relationship} · {BASIS_LABELS[link.basis]}
               </p>
               <p className="text-muted-foreground">{link.scopes.map(humanise).join(', ')}</p>
+              {link.expiresOn && (
+                <p className="text-muted-foreground">Access ends after {link.expiresOn}</p>
+              )}
               {link.revoked && (
                 <p className="text-muted-foreground">
                   Revoked by {link.revoked.by}, {formatDateTime(link.revoked.at)}:{' '}
@@ -236,7 +243,9 @@ export function FamilyAccessAdmin() {
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {link.status === 'ACTIVE' && !link.effective ? (
+              {link.status === 'ACTIVE' && link.expired ? (
+                <Badge tone="warning">Expired</Badge>
+              ) : link.status === 'ACTIVE' && !link.effective ? (
                 <Badge tone="warning">Consent not in force</Badge>
               ) : (
                 <State value={link.status} />

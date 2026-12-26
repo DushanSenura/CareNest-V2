@@ -1,3 +1,4 @@
+import { hasExpired } from '../family/access.js';
 import {
   ConflictException,
   ForbiddenException,
@@ -70,12 +71,17 @@ export class ConsultationsService {
         residentId: { in: residents.map((r) => r.id) },
         scopes: { has: 'APPOINTMENTS' },
       },
-      include: { user: { select: named.select } },
+      include: {
+        user: { select: named.select },
+        resident: { select: { facility: { select: { timezone: true } } } },
+      },
     });
     return {
       residents: residents.map(residentName),
       clinicians: clinicians.map(residentName),
-      relatives: links.map((link) => ({ ...residentName(link.user), residentId: link.residentId })),
+      relatives: links
+        .filter((link) => !hasExpired(link))
+        .map((link) => ({ ...residentName(link.user), residentId: link.residentId })),
       videoAvailable: !!this.video.configured(),
     };
   }

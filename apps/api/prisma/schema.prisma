@@ -63,6 +63,8 @@ model Organization {
   taxRates             TaxRate[]
   financeSettings      FinanceSettings?
   platformInvoices     PlatformInvoice[]
+  alertRules           AlertRule[]
+  alerts               Alert[]
 
   @@map("organizations")
 }
@@ -5239,6 +5241,8 @@ model FamilyLink {
   basis          FamilyBasis
   basisNote      String?          @map("basis_note") @db.VarChar(400)
   scopes         FamilyScope[]
+  /// The last day of access.
+  expiresOn      DateTime?        @map("expires_on") @db.Date
   status         FamilyLinkStatus @default(ACTIVE)
   createdById    String           @map("created_by_id") @db.Uuid
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -5458,6 +5462,7 @@ model AnnouncementReceipt {
 }
 
 enum NotificationCategory {
+  ALERT
   MESSAGE
   ANNOUNCEMENT
   FAMILY_UPDATE
@@ -6718,4 +6723,66 @@ model PlatformPayment {
 
   @@index([invoiceId])
   @@map("platform_payments")
+}
+
+enum AlertKind {
+  CARE_TASK_OVERDUE
+  DAILY_CHECK_MISSED
+  MEDICATION_OVERDUE
+  VITAL_ABNORMAL
+  CLINICAL_ESCALATION
+  INCIDENT
+  EMERGENCY
+  APPOINTMENT_UPCOMING
+  CERTIFICATION_EXPIRY
+  LOW_STOCK
+  MEDICATION_EXPIRY
+  MAINTENANCE_DUE
+  INVOICE_OVERDUE
+
+  @@map("alert_kind")
+}
+
+/// When an organization wants to be told. No row means the alert is off.
+model AlertRule {
+  id                   String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId       String       @map("organization_id") @db.Uuid
+  kind                 AlertKind
+  enabled              Boolean      @default(false)
+  /// Minutes or days, according to the kind.
+  threshold            Int          @default(0)
+  escalateAfterMinutes Int?         @map("escalate_after_minutes")
+  updatedById          String       @map("updated_by_id") @db.Uuid
+  /// Clinical rules run only while approved.
+  approvedById         String?      @map("approved_by_id") @db.Uuid
+  approvedAt           DateTime?    @map("approved_at") @db.Timestamptz(3)
+  version              Int          @default(1)
+  updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, kind])
+  @@map("alert_rules")
+}
+
+model Alert {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String       @map("organization_id") @db.Uuid
+  facilityId       String       @map("facility_id") @db.Uuid
+  branchId         String?      @map("branch_id") @db.Uuid
+  residentId       String?      @map("resident_id") @db.Uuid
+  kind             AlertKind
+  /// The record it is about, so it is raised once.
+  sourceId         String       @map("source_id") @db.VarChar(120)
+  detail           String       @db.VarChar(200)
+  path             String       @db.VarChar(200)
+  raisedAt         DateTime     @default(now()) @map("raised_at") @db.Timestamptz(3)
+  acknowledgedById String?      @map("acknowledged_by_id") @db.Uuid
+  acknowledgedAt   DateTime?    @map("acknowledged_at") @db.Timestamptz(3)
+  escalatedAt      DateTime?    @map("escalated_at") @db.Timestamptz(3)
+  resolvedAt       DateTime?    @map("resolved_at") @db.Timestamptz(3)
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, resolvedAt, raisedAt])
+  @@index([organizationId, kind, sourceId])
+  @@map("alerts")
 }
