@@ -58,6 +58,7 @@ const shape = {
   capacity: z.number().nullable(),
   resources: z.string(),
   leaderId: z.string().nullable(),
+  assistantIds: z.array(z.string()),
 };
 
 function ActivityDialog({ activity, onClose }: { activity?: ActivityEntry; onClose: () => void }) {
@@ -98,6 +99,17 @@ function ActivityDialog({ activity, onClose }: { activity?: ActivityEntry; onClo
           .map((p) => ({ value: p.id, label: p.name }));
       },
     },
+    {
+      name: 'assistantIds',
+      label: 'Also helping',
+      type: 'checks',
+      options: (values) => {
+        const place = activity?.facility.id ?? (values.facilityId as string | null);
+        return staff
+          .filter((p) => p.facilityId === null || p.facilityId === place)
+          .map((p) => ({ value: p.id, label: p.name }));
+      },
+    },
     { name: 'resources', label: 'Equipment and resources', type: 'textarea' },
     { name: 'description', label: 'Description', type: 'textarea' },
   ];
@@ -112,6 +124,7 @@ function ActivityDialog({ activity, onClose }: { activity?: ActivityEntry; onClo
     capacity: activity?.capacity ?? null,
     resources: activity?.resources ?? '',
     leaderId: activity?.leader?.id ?? null,
+    assistantIds: activity?.assistants.map((p) => p.id) ?? [],
   };
   return (
     <EntityDialog
@@ -340,6 +353,7 @@ export function ActivityView({ activity }: { activity: ActivityDetail }) {
             ['Facility', activity.facility.name],
             ['Location', activity.location],
             ['Led by', activity.leader?.name],
+            ['Also helping', activity.assistants.map((p) => p.name).join(', ') || 'Nobody'],
             [
               'Places',
               activity.capacity ? `${activity.enrolled} of ${activity.capacity}` : 'No limit',

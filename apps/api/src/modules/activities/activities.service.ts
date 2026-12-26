@@ -131,7 +131,7 @@ export class ActivitiesService {
   private async present(rows: Row[]): Promise<ActivityEntry[]> {
     const names = await namesOf(
       this.prisma,
-      rows.flatMap((row) => (row.leaderId ? [row.leaderId] : [])),
+      rows.flatMap((row) => [...row.assistantIds, ...(row.leaderId ? [row.leaderId] : [])]),
     );
     return rows.map((row) => ({
       id: row.id,
@@ -146,6 +146,7 @@ export class ActivitiesService {
       capacity: row.capacity,
       resources: row.resources,
       leader: row.leaderId ? { id: row.leaderId, name: names(row.leaderId) } : null,
+      assistants: row.assistantIds.map((id) => ({ id, name: names(id) })),
       status: row.status,
       outcome: row.outcome,
       enrolled: row.participants.filter((p) =>
@@ -227,6 +228,7 @@ export class ActivitiesService {
     organizationId: string,
     facilityId: string,
     leaderId: string | null | undefined,
+    field = 'leaderId',
   ) {
     if (!leaderId) return;
     const found = await tx.user.count({
@@ -242,7 +244,7 @@ export class ActivitiesService {
         },
       },
     });
-    if (!found) throw invalid('leaderId', 'Choose a member of staff of this facility.');
+    if (!found) throw invalid(field, 'Choose a member of staff of this facility.');
   }
 
   async create(actor: Principal, input: CreateActivityInput, meta: RequestMeta) {
@@ -256,6 +258,9 @@ export class ActivitiesService {
       const { today } = await ownFacility(tx, actor, place.facilityId);
       if (input.activityDate < today) throw invalid('activityDate', 'Choose today or later.');
       await this.assertLeader(tx, place.organizationId, place.facilityId, input.leaderId);
+      for (const helper of input.assistantIds) {
+        await this.assertLeader(tx, place.organizationId, place.facilityId, helper, 'assistantIds');
+      }
       const row = await tx.activity.create({
         data: {
           ...input,
@@ -323,6 +328,9 @@ export class ActivitiesService {
         }
       }
       await this.assertLeader(tx, row.organizationId, row.facilityId, input.leaderId);
+      for (const helper of input.assistantIds) {
+        await this.assertLeader(tx, row.organizationId, row.facilityId, helper, 'assistantIds');
+      }
       const changed = await tx.activity.updateMany({
         where: { id, version },
         data: { ...input, activityDate: toDate(input.activityDate), version: { increment: 1 } },

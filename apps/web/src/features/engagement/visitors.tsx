@@ -9,8 +9,10 @@ import {
   liftRestrictionSchema,
   VISIT_STATUSES,
   visitorRestrictionSchema,
+  updateVisitorSchema,
 } from '@carenest/validation';
 import { useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useState } from 'react';
 import { z } from 'zod';
 import { ActionButton, formSchema } from '@/components/forms/actions';
@@ -177,7 +179,7 @@ type Open =
   | { kind: 'close'; visit: VisitEntry; status: 'CANCELLED' | 'NO_SHOW' };
 
 export function Visits() {
-  const { can } = useUser();
+  const { can, href } = useUser();
   const save = useSave();
   const desk = can('visitors.manage');
   const [when, setWhen] = useState('today');
@@ -186,13 +188,19 @@ export function Visits() {
   const close = () => setOpen(null);
   return (
     <>
-      {desk && (
-        <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Link
+          href={href('visitor-reports')}
+          className="inline-flex min-h-11 items-center font-medium text-primary underline"
+        >
+          Visitor report
+        </Link>
+        {desk && (
           <Button variant="secondary" onClick={() => setOpen({ kind: 'walk-in' })}>
             Walk-in visitor
           </Button>
-        </div>
-      )}
+        )}
+      </div>
       <ResourceList<VisitEntry>
         title="Visits"
         path="visits"
@@ -358,7 +366,9 @@ export function Visitors() {
   const lifts = can('residents.update') || can('care_plans.review');
   const options = useVisitOptions(restricts);
   const [open, setOpen] = useState<
-    { kind: 'restrict' | 'book'; visitor: VisitorEntry } | { kind: 'lift'; id: string } | null
+    | { kind: 'restrict' | 'book' | 'edit'; visitor: VisitorEntry }
+    | { kind: 'lift'; id: string }
+    | null
   >(null);
   const close = () => setOpen(null);
   return (
@@ -376,8 +386,23 @@ export function Visitors() {
                   {visitor.phone ?? 'No phone recorded'} · {visitor.visits}{' '}
                   {visitor.visits === 1 ? 'visit' : 'visits'}
                 </p>
+                <p className="text-muted-foreground">
+                  {visitor.consentOn
+                    ? `Agreed to contact details being kept on ${formatDay(visitor.consentOn)}`
+                    : 'Consent to keep contact details is not recorded'}
+                  {visitor.consentNote && ` · ${visitor.consentNote}`}
+                </p>
               </div>
               <span className="flex flex-wrap gap-2">
+                {desk && (
+                  <Button
+                    variant="secondary"
+                    aria-label={`Edit profile: ${visitor.name}`}
+                    onClick={() => setOpen({ kind: 'edit', visitor })}
+                  >
+                    Edit
+                  </Button>
+                )}
                 {desk && (
                   <Button
                     variant="secondary"
@@ -433,6 +458,51 @@ export function Visitors() {
       />
       {open?.kind === 'book' && (
         <BookDialog walkIn={false} visitor={open.visitor} onClose={close} />
+      )}
+      {open?.kind === 'edit' && (
+        <EntityDialog
+          title="Visitor profile"
+          description="Without consent, the phone number is removed."
+          submitLabel="Save profile"
+          schema={formSchema(
+            {
+              name: z.string(),
+              phone: z.string(),
+              contactConsent: z.boolean(),
+              consentNote: z.string(),
+            },
+            updateVisitorSchema,
+          )}
+          fields={[
+            { name: 'name', label: 'Name' },
+            {
+              name: 'contactConsent',
+              label: 'Agrees to contact details being kept',
+              type: 'boolean',
+              options: [
+                { value: 'true', label: 'Yes' },
+                { value: 'false', label: 'No' },
+              ],
+            },
+            {
+              name: 'phone',
+              label: 'Phone',
+              type: 'tel',
+              hidden: (v) => v.contactConsent !== true,
+            },
+            { name: 'consentNote', label: 'Consent and privacy note', type: 'textarea' },
+          ]}
+          defaults={{
+            name: open.visitor.name,
+            phone: open.visitor.phone ?? '',
+            contactConsent: open.visitor.consentOn !== null,
+            consentNote: open.visitor.consentNote ?? '',
+          }}
+          onSubmit={(body) =>
+            save('PUT', `/visitors/${open.visitor.id}`, body, 'Visitor profile saved.')
+          }
+          onClose={close}
+        />
       )}
       {open?.kind === 'restrict' && options.data && (
         <EntityDialog

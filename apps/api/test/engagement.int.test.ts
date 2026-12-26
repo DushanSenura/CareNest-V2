@@ -106,6 +106,11 @@ const ROUTES: [Method, string, Permission[]][] = [
   ['post', `/visits/${id}/check-out`, DESK],
   ['post', `/visits/${id}/closure`, DESK],
   ['get', '/visitors', VISIT],
+  ['put', `/visitors/${id}`, DESK],
+  ['get', '/visits/report', VISIT],
+  ['get', '/transport/availability', FLEET],
+  ['post', `/transport/trips/${id}/boarding`, OPERATE],
+  ['post', `/transport/vehicles/${id}/faults`, OPERATE],
   [
     'post',
     `/visitors/${id}/restrictions`,
@@ -213,6 +218,17 @@ describe('activities', () => {
     await ok(join({ preferenceOverride: 'Asked again' }), 201);
   });
 
+  it('takes only staff of the facility as helpers', async () => {
+    const t = await team();
+    const other = await team();
+    const post = (assistantIds: string[]) =>
+      t.coordinator.browser.post('/activities', activity(t, { assistantIds }));
+    expect(await statusOf(post([other.carer.user.id]))).toBe(400);
+    const { id: activityId } = await ok(post([t.carer.user.id]), 201);
+    const detail = await ok(t.coordinator.browser.get(`/activities/${activityId}`));
+    expect(detail.assistants.map((p: { id: string }) => p.id)).toEqual([t.carer.user.id]);
+  });
+
   it('is completed only after attendance is recorded, and then stays closed', async () => {
     const t = await team();
     const activityId = await plan(t);
@@ -254,6 +270,60 @@ describe('activities', () => {
 });
 
 describe('visitors and reception', () => {
+  it('removes contact details without consent and counts visits without naming anyone', async () => {
+    const t = await team();
+    await ok(
+      t.reception.browser.post('/visits', {
+        facilityId: t.tenant.facilityId,
+        residentId: t.person.id,
+        visitorName: 'Fictional Consenting Visitor',
+        visitorPhone: '0000000000',
+        purpose: 'Visit',
+        visitDate: today,
+        startTime: '10:00',
+        endTime: '11:00',
+        partySize: 1,
+        walkIn: true,
+        hoursOverride: 'Fictional reason',
+      }),
+      201,
+    );
+    const [visitor] = await ok(t.reception.browser.get('/visitors'));
+    const save = (contactConsent: boolean) =>
+      t.reception.browser.put(`/visitors/${visitor.id}`, {
+        name: visitor.name,
+        phone: '0000000000',
+        contactConsent,
+        consentNote: 'Fictional note',
+      });
+    await ok(save(true));
+    expect((await ok(t.reception.browser.get('/visitors')))[0]).toMatchObject({
+      phone: '0000000000',
+      consentOn: today,
+    });
+    await ok(save(false));
+    expect((await ok(t.reception.browser.get('/visitors')))[0]).toMatchObject({
+      phone: null,
+      consentOn: null,
+    });
+    const report = await ok(t.reception.browser.get(`/visits/report?from=${today}&to=${today}`));
+    expect(report).toMatchObject({ visits: 1, checkedIn: 1, visitors: 1 });
+    expect(JSON.stringify(report)).not.toContain('Fictional Consenting');
+
+    const other = await team();
+    expect(
+      await statusOf(
+        other.reception.browser.put(`/visitors/${visitor.id}`, {
+          name: 'Other',
+          contactConsent: false,
+        }),
+      ),
+    ).toBe(404);
+    expect(
+      await ok(other.reception.browser.get(`/visits/report?from=${today}&to=${today}`)),
+    ).toMatchObject({ visits: 0, restrictionsAdded: 0 });
+  });
+
   const visit = (t: Team, extra: object = {}) => ({
     facilityId: t.tenant.facilityId,
     residentId: t.person.id,
@@ -466,6 +536,54 @@ describe('transportation', () => {
     ]);
     await expect(world.prisma.tripEvent.deleteMany()).rejects.toThrow();
     await expect(world.prisma.vehicleLog.deleteMany()).rejects.toThrow();
+  });
+
+  it('records pick-up and drop-off, availability and faults sent to maintenance', async () => {
+    const t = await team();
+    const pair = await fleet(t);
+    const path = await scheduled(t);
+    await ok(t.driver.browser.post(`${path}/assignment`, { ...pair, version: 3 }));
+    const board = (stage: string, version: number) =>
+      t.driver.browser.post(`${path}/boarding`, { stage, version });
+    expect(await codeOf(board('PICKED_UP', 4))).toBe('INVALID_STATE');
+    const free = (from: string, to: string) =>
+      ok(t.driver.browser.get(`/transport/availability?date=${today}&from=${from}&to=${to}`));
+    expect((await free('10:00', '10:30')).vehicles[0].unavailable).toContain('Out on');
+    expect((await free('12:00', '13:00')).vehicles[0].unavailable).toBeNull();
+    await ok(t.driver.browser.post(`${path}/start`, { odometerStart: 1, version: 4 }));
+    expect(await codeOf(board('DROPPED_OFF', 5))).toBe('NOT_PICKED_UP');
+    await ok(board('PICKED_UP', 5));
+    expect(await codeOf(board('PICKED_UP', 6))).toBe('ALREADY_RECORDED');
+    await ok(board('DROPPED_OFF', 6));
+    const detail = await ok(t.driver.browser.get(path));
+    expect(detail.pickedUpAt).not.toBeNull();
+    expect(detail.droppedOffAt).not.toBeNull();
+
+    const fault = (takeOutOfService: boolean) =>
+      t.driver.browser.post(`/transport/vehicles/${pair.vehicleId}/faults`, {
+        title: 'Fictional brake noise',
+        description: 'Fictional',
+        priority: 'HIGH',
+        takeOutOfService,
+      });
+    expect(await codeOf(fault(true))).toBe('VEHICLE_ON_TRIP');
+    await ok(fault(false), 201);
+    const [vehicle] = await ok(t.driver.browser.get('/transport/vehicles'));
+    expect(vehicle.faults).toHaveLength(1);
+    expect(
+      await world.prisma.maintenanceRequest.count({ where: { vehicleId: pair.vehicleId } }),
+    ).toBe(1);
+    const other = await team();
+    expect(
+      await statusOf(
+        other.driver.browser.post(`/transport/vehicles/${pair.vehicleId}/faults`, {
+          title: 'x',
+          description: 'x',
+          priority: 'LOW',
+          takeOutOfService: true,
+        }),
+      ),
+    ).toBe(404);
   });
 
   it('lets requesters see and withdraw their own requests, and only before approval', async () => {

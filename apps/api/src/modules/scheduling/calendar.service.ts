@@ -204,10 +204,14 @@ export class CalendarService {
           ...this.access.place(actor),
           ...(query.facilityId ? { facilityId: query.facilityId } : {}),
           ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}),
-          ...(mine ? { leaderId: actor.userId } : {}),
           status: { not: 'CANCELLED' },
           activityDate: range,
-          AND: [inBranch],
+          AND: [
+            inBranch,
+            mine
+              ? { OR: [{ leaderId: actor.userId }, { assistantIds: { has: actor.userId } }] }
+              : {},
+          ],
         },
         include: { facility: facilityRef },
         take: 1000,

@@ -7,6 +7,7 @@ import type {
   UpdateDriverInput,
   UpdateVehicleInput,
   VehicleLogInput,
+  VehicleFaultInput,
 } from '@carenest/validation';
 import { versionConflict } from '../../common/pagination.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
@@ -16,7 +17,7 @@ import { addDays } from '../accommodation/state.js';
 import { CareAccess } from '../care/common.js';
 import { invalid } from '../hr/common.js';
 import { ownFacilities, ownFacility } from '../residents/facility.js';
-import { fromDate, namesOf, toDate } from '../residents/records.js';
+import { fromDate, namesOf, toDate, nextReference } from '../residents/records.js';
 import { vehicleAlerts } from './rules.js';
 
 const facility = { select: { id: true, name: true } } as const;
@@ -56,7 +57,14 @@ export class FleetService {
     const places = await ownFacilities(this.prisma, actor);
     const rows = await this.prisma.vehicle.findMany({
       where: { facilityId: { in: places.map((row) => row.id) } },
-      include: { facility },
+      include: {
+        facility,
+        faults: {
+          where: { status: { in: ['OPEN', 'ACCEPTED'] } },
+          select: { reference: true, title: true, status: true },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
       orderBy: [{ status: 'asc' }, { name: 'asc' }],
     });
     return rows.map((row) => {
@@ -76,6 +84,7 @@ export class FleetService {
         status: row.status,
         ...dates,
         note: row.note,
+        faults: row.faults,
         alerts: vehicleAlerts({ status: row.status, ...dates }, today, addDays(today, 30)),
         version: row.version,
       };
@@ -147,6 +156,35 @@ export class FleetService {
       });
       if (changed.count !== 1) throw new ConflictException(versionConflict());
       await this.record(actor, 'vehicle.updated', id, row, meta, tx, { status: input.status });
+    });
+  }
+
+  /** Sends a fault to the maintenance team. Returning the vehicle to use stays a person's call. */
+  async fault(actor: Principal, id: string, input: VehicleFaultInput, meta: RequestMeta) {
+    return this.prisma.$transaction(async (tx) => {
+      const { row: vehicle } = await this.vehicle(tx, actor, id);
+      const { takeOutOfService, title, ...fields } = input;
+      if (takeOutOfService) {
+        const busy = await tx.trip.count({ where: { vehicleId: id, status: 'IN_PROGRESS' } });
+        if (busy) throw rule409('VEHICLE_ON_TRIP', 'That vehicle is out on a trip.');
+        await tx.vehicle.update({
+          where: { id },
+          data: { status: 'OUT_OF_SERVICE', version: { increment: 1 } },
+        });
+      }
+      const request = await tx.maintenanceRequest.create({
+        data: {
+          ...fields,
+          title: `${vehicle.registration}: ${title}`.slice(0, 160),
+          vehicleId: id,
+          organizationId: vehicle.organizationId,
+          facilityId: vehicle.facilityId,
+          reference: await nextReference(tx, vehicle.organizationId, 'MR'),
+          requestedById: actor.userId,
+        },
+      });
+      await this.record(actor, 'vehicle.fault_reported', id, vehicle, meta, tx);
+      return { id: request.id, reference: request.reference };
     });
   }
 

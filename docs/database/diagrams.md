@@ -305,6 +305,7 @@ erDiagram
   Room |o--o{ Asset : "roomId"
   Supplier |o--o{ Asset : "supplierId"
   Asset ||--o{ AssetEvent : "assetId"
+  Vehicle |o--o{ MaintenanceRequest : "vehicleId"
   Facility ||--o{ MaintenanceRequest : "organizationId, facilityId"
   Room |o--o{ MaintenanceRequest : "roomId"
   Asset |o--o{ MaintenanceRequest : "assetId"

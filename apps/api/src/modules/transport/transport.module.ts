@@ -40,6 +40,12 @@ import {
   type UpdateVehicleInput,
   vehicleLogSchema,
   type VehicleLogInput,
+  availabilityQuerySchema,
+  type AvailabilityQuery,
+  boardingSchema,
+  type BoardingInput,
+  vehicleFaultSchema,
+  type VehicleFaultInput,
 } from '@carenest/validation';
 import { CurrentPrincipal, Meta, RequirePermission } from '../../common/security/decorators.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
@@ -62,6 +68,40 @@ export class TransportController {
   @Get('options')
   options(@CurrentPrincipal() actor: Principal) {
     return this.trips.options(actor);
+  }
+
+  @RequirePermission('transportation.read', 'transportation.manage')
+  @Get('availability')
+  availability(
+    @Query(new ZodPipe(availabilityQuerySchema)) query: AvailabilityQuery,
+    @CurrentPrincipal() actor: Principal,
+  ) {
+    return this.trips.availability(actor, query);
+  }
+
+  @RequirePermission('transportation.manage')
+  @Post('trips/:id/boarding')
+  @HttpCode(200)
+  @ApiZodBody(boardingSchema)
+  boarding(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(boardingSchema)) body: BoardingInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.trips.boarding(actor, id, body, meta);
+  }
+
+  @RequirePermission('transportation.manage')
+  @Post('vehicles/:id/faults')
+  @ApiZodBody(vehicleFaultSchema)
+  fault(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(vehicleFaultSchema)) body: VehicleFaultInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.fleet.fault(actor, id, body, meta);
   }
 
   @RequirePermission('transportation.read', 'transportation.manage')

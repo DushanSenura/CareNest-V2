@@ -6,9 +6,10 @@ import type {
   TripDetail,
   TripEntry,
   VehicleEntry,
+  FleetAvailability,
   VehicleLogEntry,
 } from '@carenest/types';
-import { Badge, Button, EmptyState } from '@carenest/ui';
+import { Badge, Button, EmptyState, TextField } from '@carenest/ui';
 import {
   assignTripSchema,
   cancelTripSchema,
@@ -24,6 +25,7 @@ import {
   VEHICLE_LOG_KINDS,
   VEHICLE_STATUSES,
   vehicleLogSchema,
+  vehicleFaultSchema,
 } from '@carenest/validation';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
@@ -414,6 +416,22 @@ export function TripView({ trip }: { trip: TripDetail }) {
             ['SCHEDULED', 'ASSIGNED'].includes(trip.status) &&
             button('assign', 'Assign vehicle and driver')}
           {manages && trip.status === 'ASSIGNED' && button('start', 'Start trip')}
+          {manages && trip.status === 'IN_PROGRESS' && trip.resident && !trip.pickedUpAt && (
+            <ActionButton
+              label="Resident picked up"
+              path={`/transport/trips/${trip.id}/boarding`}
+              body={{ stage: 'PICKED_UP', version: trip.version }}
+              message="Pick-up recorded."
+            />
+          )}
+          {manages && trip.status === 'IN_PROGRESS' && trip.pickedUpAt && !trip.droppedOffAt && (
+            <ActionButton
+              label="Resident dropped off"
+              path={`/transport/trips/${trip.id}/boarding`}
+              body={{ stage: 'DROPPED_OFF', version: trip.version }}
+              message="Drop-off recorded."
+            />
+          )}
           {manages && trip.status === 'IN_PROGRESS' && button('complete', 'Complete trip')}
           {cancels && button('cancel', 'Cancel trip')}
         </div>
@@ -431,6 +449,8 @@ export function TripView({ trip }: { trip: TripDetail }) {
             ['Wheelchair', trip.wheelchairRequired ? 'Needed' : 'Not needed'],
             ['Vehicle', trip.vehicle?.name ?? 'Not assigned'],
             ['Driver', trip.driver?.name ?? 'Not assigned'],
+            ['Picked up', trip.pickedUpAt && formatDateTime(trip.pickedUpAt)],
+            ['Dropped off', trip.droppedOffAt && formatDateTime(trip.droppedOffAt)],
             ['Requested by', trip.requestedBy],
             ['Notes', trip.notes],
             ...(trip.odometerStart !== null
@@ -666,6 +686,97 @@ function LogDialog({ vehicle, onClose }: { vehicle: VehicleEntry; onClose: () =>
   );
 }
 
+function FaultDialog({ vehicle, onClose }: { vehicle: VehicleEntry; onClose: () => void }) {
+  const save = useSave();
+  return (
+    <EntityDialog
+      title="Report a vehicle fault"
+      description={`${vehicle.name} (${vehicle.registration}). The maintenance team receives it.`}
+      submitLabel="Send to maintenance"
+      schema={formSchema(
+        {
+          title: z.string(),
+          description: z.string(),
+          priority: z.string(),
+          takeOutOfService: z.boolean(),
+        },
+        vehicleFaultSchema,
+      )}
+      fields={[
+        { name: 'title', label: 'Fault' },
+        { name: 'description', label: 'What happens', type: 'textarea' },
+        {
+          name: 'priority',
+          label: 'Priority',
+          type: 'select',
+          options: choices(['LOW', 'NORMAL', 'HIGH', 'URGENT']),
+        },
+        {
+          name: 'takeOutOfService',
+          label: 'Take out of service',
+          type: 'boolean',
+          options: [
+            { value: 'true', label: 'Yes' },
+            { value: 'false', label: 'No' },
+          ],
+        },
+      ]}
+      defaults={{ title: '', description: '', priority: 'NORMAL', takeOutOfService: false }}
+      onSubmit={(body) =>
+        save('POST', `/transport/vehicles/${vehicle.id}/faults`, body, 'Fault reported.')
+      }
+      onClose={onClose}
+    />
+  );
+}
+
+/** Who and what is free for a span of one day. */
+function Availability() {
+  const [date, setDate] = useState(today);
+  const [from, setFrom] = useState('09:00');
+  const [to, setTo] = useState('12:00');
+  const ready = !!date && !!from && !!to && to > from;
+  const result = useQuery({
+    queryKey: ['transport', 'availability', date, from, to],
+    enabled: ready,
+    queryFn: ({ signal }) =>
+      getData<FleetAvailability>(
+        `/transport/availability?date=${date}&from=${from}&to=${to}`,
+        signal,
+      ),
+  });
+  return (
+    <Panel title="Availability">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <TextField label="On" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <TextField
+          label="From"
+          type="time"
+          value={from}
+          onChange={(e) => setFrom(e.target.value)}
+        />
+        <TextField label="Until" type="time" value={to} onChange={(e) => setTo(e.target.value)} />
+      </div>
+      {ready && (
+        <Loaded query={result}>
+          {(data) => (
+            <ul aria-label="Availability" className="mt-3 divide-y text-sm">
+              {[...data.vehicles, ...data.drivers].map((row) => (
+                <li key={row.id} className="flex flex-wrap justify-between gap-2 py-2">
+                  <span className="font-medium">{row.name}</span>
+                  <span className={row.unavailable ? 'text-danger' : ''}>
+                    {row.unavailable ?? 'Free'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Loaded>
+      )}
+    </Panel>
+  );
+}
+
 function Vehicles() {
   const { can } = useUser();
   const manages = can('transportation.manage');
@@ -674,7 +785,9 @@ function Vehicles() {
     queryFn: ({ signal }) => getData<VehicleEntry[]>('/transport/vehicles', signal),
   });
   const [open, setOpen] = useState<
-    { kind: 'edit'; vehicle?: VehicleEntry } | { kind: 'log'; vehicle: VehicleEntry } | null
+    | { kind: 'edit'; vehicle?: VehicleEntry }
+    | { kind: 'log' | 'fault'; vehicle: VehicleEntry }
+    | null
   >(null);
   return (
     <div className="grid gap-3">
@@ -708,6 +821,11 @@ function Vehicles() {
                         </p>
                       ))}
                       {row.note && <p>{row.note}</p>}
+                      {row.faults.map((fault) => (
+                        <p key={fault.reference}>
+                          {fault.reference} · {fault.title} · {humanise(fault.status)}
+                        </p>
+                      ))}
                     </div>
                     <span className="flex flex-wrap items-center gap-2">
                       <State
@@ -716,6 +834,13 @@ function Vehicles() {
                       />
                       {manages && (
                         <>
+                          <Button
+                            variant="secondary"
+                            aria-label={`Report fault: ${row.registration}`}
+                            onClick={() => setOpen({ kind: 'fault', vehicle: row })}
+                          >
+                            Report fault
+                          </Button>
                           <Button
                             variant="secondary"
                             aria-label={`Log: ${row.registration}`}
@@ -744,6 +869,10 @@ function Vehicles() {
         <VehicleDialog vehicle={open.vehicle} onClose={() => setOpen(null)} />
       )}
       {open?.kind === 'log' && <LogDialog vehicle={open.vehicle} onClose={() => setOpen(null)} />}
+      {open?.kind === 'fault' && (
+        <FaultDialog vehicle={open.vehicle} onClose={() => setOpen(null)} />
+      )}
+      <Availability />
     </div>
   );
 }

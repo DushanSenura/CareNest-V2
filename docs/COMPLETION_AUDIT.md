@@ -91,7 +91,7 @@ screen, or that a qualified reviewer accepted it.
 | 11 Staff, HR, payroll                  | Completed and verified                 | Statutory figures need qualified review                            |
 | 12 Tasks, shifts, appointments         | Completed and verified                 |                                                                    |
 | 13 Meals and nutrition                 | Completed and verified                 | Clinical rules need qualified review; [report](PHASE_13_REPORT.md) |
-| 14 Activities, visitors, transport     | Partially implemented                  | Notifications, vehicle documents                                   |
+| 14 Activities, visitors, transport     | Completed and verified                 | Notifications, vehicle documents; [report](PHASE_14_REPORT.md)     |
 | 15 Inventory, procurement, maintenance | Partially implemented                  | Supplier categories, products, contracts and documents             |
 | 16 Finance                             | Partially implemented, gateway blocked | Taxes, invoice delivery and reminders, subscription invoices       |
 | 17 Communication and family            | Completed and verified                 |                                                                    |

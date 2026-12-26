@@ -7,6 +7,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
@@ -35,6 +36,10 @@ import {
   type VisitorRestrictionInput,
   visitQuerySchema,
   type VisitQuery,
+  dateRangeSchema,
+  type DateRange,
+  updateVisitorSchema,
+  type UpdateVisitorInput,
 } from '@carenest/validation';
 import { CurrentPrincipal, Meta, RequirePermission } from '../../common/security/decorators.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
@@ -49,6 +54,15 @@ type Id = string;
 @Controller('visits')
 export class VisitsController {
   constructor(private readonly service: VisitsService) {}
+
+  @RequirePermission('visitors.read', 'visitors.manage')
+  @Get('report')
+  report(
+    @Query(new ZodPipe(dateRangeSchema)) query: DateRange,
+    @CurrentPrincipal() actor: Principal,
+  ) {
+    return this.service.report(actor, query);
+  }
 
   @RequirePermission('visitors.read', 'visitors.manage')
   @Get('options')
@@ -133,6 +147,18 @@ export class VisitsController {
 @Controller('visitors')
 export class VisitorsController {
   constructor(private readonly service: VisitsService) {}
+
+  @RequirePermission('visitors.manage')
+  @Put(':id')
+  @ApiZodBody(updateVisitorSchema)
+  update(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(updateVisitorSchema)) body: UpdateVisitorInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.updateVisitor(actor, id, body, meta);
+  }
 
   @RequirePermission('visitors.read', 'visitors.manage')
   @Get()

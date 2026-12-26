@@ -13,6 +13,7 @@ export interface ActivityEntry {
   capacity: number | null;
   resources: string | null;
   leader: Named | null;
+  assistants: Named[];
   status: 'PLANNED' | 'COMPLETED' | 'CANCELLED';
   outcome: string | null;
   enrolled: number;
@@ -91,6 +92,8 @@ export interface VisitorEntry {
   id: string;
   name: string;
   phone: string | null;
+  consentOn: string | null;
+  consentNote: string | null;
   visits: number;
   restrictions: {
     id: string;
@@ -163,12 +166,16 @@ export interface TripEntry {
 }
 
 export interface TripDetail extends TripEntry {
+  pickedUpAt: string | null;
+  droppedOffAt: string | null;
   /** Whether the caller asked for this trip. */
   requestedByMe: boolean;
   events: { id: string; status: string; note: string | null; by: string; at: string }[];
 }
 
 export interface VehicleEntry {
+  /** Faults the maintenance team has not finished with. */
+  faults: { reference: string; title: string; status: string }[];
   id: string;
   facility: Named;
   registration: string;
@@ -261,4 +268,20 @@ export interface VisitOptions {
     visitingTo: string | null;
   })[];
   residents: (Named & { facilityId: string })[];
+}
+
+export interface VisitReport {
+  from: string;
+  to: string;
+  visits: number;
+  checkedIn: number;
+  visitors: number;
+  outsideHours: number;
+  restrictionsAdded: number;
+  byStatus: { status: string; count: number }[];
+}
+
+export interface FleetAvailability {
+  vehicles: { id: string; name: string; unavailable: string | null }[];
+  drivers: { id: string; name: string; unavailable: string | null }[];
 }

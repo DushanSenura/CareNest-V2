@@ -3804,6 +3804,7 @@ model Activity {
   capacity       Int?
   resources      String?               @db.VarChar(1000)
   leaderId       String?               @map("leader_id") @db.Uuid
+  assistantIds   String[]         @default([]) @map("assistant_ids") @db.Uuid
   status         ActivityStatus        @default(PLANNED)
   outcome        String?               @db.VarChar(2000)
   createdById    String                @map("created_by_id") @db.Uuid
@@ -3869,6 +3870,9 @@ model Visitor {
   organizationId String               @map("organization_id") @db.Uuid
   name           String               @db.VarChar(160)
   phone          String?              @db.VarChar(32)
+  /// When the visitor agreed to their contact details being kept. Null when not recorded.
+  contactConsentOn DateTime? @map("contact_consent_on") @db.Date
+  consentNote      String?   @map("consent_note") @db.VarChar(500)
   createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   visits         Visit[]
@@ -3983,6 +3987,7 @@ model Vehicle {
   facility           Facility      @relation(fields: [organizationId, facilityId], references: [organizationId, id], onDelete: Restrict)
   trips              Trip[]
   logs               VehicleLog[]
+  faults            MaintenanceRequest[]
 
   @@unique([organizationId, registration])
   @@map("vehicles")
@@ -4048,6 +4053,8 @@ model Trip {
   outcome            String?      @db.VarChar(1000)
   odometerStart      Int?         @map("odometer_start")
   odometerEnd        Int?         @map("odometer_end")
+  pickedUpAt     DateTime?  @map("picked_up_at") @db.Timestamptz(3)
+  droppedOffAt   DateTime?  @map("dropped_off_at") @db.Timestamptz(3)
   requestedById      String       @map("requested_by_id") @db.Uuid
   version            Int          @default(1)
   createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -4477,6 +4484,8 @@ model MaintenanceRequest {
   priority       MaintenancePriority
   roomId         String?                  @map("room_id") @db.Uuid
   assetId        String?                  @map("asset_id") @db.Uuid
+  vehicleId      String?                  @map("vehicle_id") @db.Uuid
+  vehicle        Vehicle?                 @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
   status         MaintenanceRequestStatus @default(OPEN)
   requestedById  String                   @map("requested_by_id") @db.Uuid
   decisionNote   String?                  @map("decision_note") @db.VarChar(500)

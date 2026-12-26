@@ -3,18 +3,21 @@
  * no identity documents.
  */
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import type { VisitEntry, VisitorEntry, VisitOptions } from '@carenest/types';
+import type { VisitEntry, VisitorEntry, VisitReport, VisitOptions } from '@carenest/types';
 import type {
   CloseVisitInput,
   CreateVisitInput,
   DecideVisitInput,
   VisitorRestrictionInput,
+  UpdateVisitorInput,
+  DateRange,
   VisitQuery,
 } from '@carenest/validation';
 import { contains, Page, pageArgs, versionConflict } from '../../common/pagination.js';
 import type { PaginationQuery } from '@carenest/validation';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { addDays } from '../accommodation/state.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { CareAccess, named, residentName, rule } from '../care/common.js';
 import { invalid } from '../hr/common.js';
@@ -394,6 +397,8 @@ export class VisitsService {
       id: row.id,
       name: row.name,
       phone: row.phone,
+      consentOn: row.contactConsentOn ? fromDate(row.contactConsentOn) : null,
+      consentNote: row.consentNote,
       visits: row._count.visits,
       restrictions: row.restrictions
         // A restriction about a resident outside the caller's reach is not theirs to read.
@@ -408,6 +413,72 @@ export class VisitsService {
         })),
     }));
     return new Page(items, total, query);
+  }
+
+  /** Corrects a profile. Without consent the contact details are removed. */
+  async updateVisitor(actor: Principal, id: string, input: UpdateVisitorInput, meta: RequestMeta) {
+    await this.prisma.$transaction(async (tx) => {
+      const organizationId = organizationOf(actor);
+      const found = await tx.visitor.findFirst({
+        where: {
+          id,
+          organizationId,
+          ...(actor.scope.facilityId ? { visits: { some: this.scope(actor) } } : {}),
+        },
+      });
+      if (!found) throw new NotFoundException('Visitor not found.');
+      const today = await this.access.todayFor(actor);
+      await tx.visitor.update({
+        where: { id },
+        data: {
+          name: input.name,
+          phone: input.contactConsent ? (input.phone ?? null) : null,
+          contactConsentOn: input.contactConsent ? (found.contactConsentOn ?? toDate(today)) : null,
+          consentNote: input.consentNote ?? null,
+        },
+      });
+      await this.record(
+        actor,
+        'visitor.updated',
+        id,
+        // A visitor belongs to the organization, not to one facility.
+        { organizationId, facilityId: (actor.scope.facilityId ?? null) as string },
+        meta,
+        tx,
+      );
+    });
+  }
+
+  /** Counts only: no visitor or resident is named. */
+  async report(actor: Principal, range: DateRange): Promise<VisitReport> {
+    const dates = { gte: toDate(range.from), lte: toDate(range.to) };
+    const [rows, restrictionsAdded] = await this.prisma.$transaction([
+      this.prisma.visit.findMany({
+        where: { AND: [this.scope(actor), { visitDate: dates }] },
+        select: { status: true, visitorId: true, checkedInAt: true, hoursOverride: true },
+      }),
+      this.prisma.visitorRestriction.count({
+        where: {
+          visitor: {
+            organizationId: organizationOf(actor),
+            ...(actor.scope.facilityId ? { visits: { some: this.scope(actor) } } : {}),
+          },
+          createdAt: { gte: dates.gte, lt: toDate(addDays(range.to, 1)) },
+        },
+      }),
+    ]);
+    return {
+      ...range,
+      visits: rows.length,
+      checkedIn: rows.filter((row) => row.checkedInAt).length,
+      visitors: new Set(rows.map((row) => row.visitorId)).size,
+      outsideHours: rows.filter((row) => row.hoursOverride).length,
+      restrictionsAdded,
+      byStatus: [...new Set(rows.map((row) => row.status))].sort().map((status) => ({
+        status,
+        count: rows.filter((row) => row.status === status).length,
+      })),
+    };
   }
 
   async restrict(

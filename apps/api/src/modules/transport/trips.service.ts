@@ -8,6 +8,7 @@ import type {
   TransportReport,
   TransportSummary,
   TripDetail,
+  FleetAvailability,
   TripEntry,
 } from '@carenest/types';
 import type {
@@ -18,6 +19,8 @@ import type {
   ScheduleTripInput,
   StartTripInput,
   TripQuery,
+  AvailabilityQuery,
+  BoardingInput,
 } from '@carenest/validation';
 import { contains, Page, pageArgs, versionConflict } from '../../common/pagination.js';
 import type { Principal, RequestMeta } from '../../common/security/principal.js';
@@ -194,6 +197,76 @@ export class TripsService {
     return new Page(await this.present(rows), total, query);
   }
 
+  /** Which vehicles and drivers of the caller's facilities are free for a span of one day. */
+  async availability(actor: Principal, query: AvailabilityQuery): Promise<FleetAvailability> {
+    const [vehicles, drivers] = await Promise.all([
+      this.fleet.vehicles(actor),
+      this.fleet.drivers(actor),
+    ]);
+    const out = await this.prisma.trip.findMany({
+      where: {
+        facilityId: { in: (await ownFacilities(this.prisma, actor)).map((row) => row.id) },
+        tripDate: toDate(query.date),
+        status: { in: ['ASSIGNED', 'IN_PROGRESS'] },
+        departTime: { lt: query.to },
+        returnTime: { gt: query.from },
+      },
+      select: { vehicleId: true, driverId: true, reference: true },
+    });
+    const trip = { tripDate: query.date, passengers: 1, wheelchairRequired: false };
+    const anyDriver = { active: true, licenceExpiresOn: query.date };
+    const anyVehicle = {
+      status: 'AVAILABLE',
+      seats: 1,
+      wheelchairSpaces: 1,
+      serviceDueOn: null,
+      insuranceExpiresOn: null,
+      permitExpiresOn: null,
+    };
+    const busy = (reference?: string) => (reference ? `Out on ${reference}.` : null);
+    return {
+      vehicles: vehicles.map((row) => ({
+        id: row.id,
+        name: `${row.name} (${row.registration})`,
+        unavailable:
+          assignmentRefusal(trip, row, anyDriver)?.message ??
+          busy(out.find((item) => item.vehicleId === row.id)?.reference),
+      })),
+      drivers: drivers.map((row) => ({
+        id: row.id,
+        name: row.name,
+        unavailable:
+          assignmentRefusal(trip, anyVehicle, row)?.message ??
+          busy(out.find((item) => item.driverId === row.id)?.reference),
+      })),
+    };
+  }
+
+  /** When the resident was collected and when they were set down. */
+  async boarding(actor: Principal, id: string, input: BoardingInput, meta: RequestMeta) {
+    await this.prisma.$transaction(async (tx) => {
+      const row = await this.find(tx, actor, id, input.version, ['IN_PROGRESS']);
+      if (!row.residentId) throw rule('NO_RESIDENT', 'No resident travels on this trip.');
+      const pickUp = input.stage === 'PICKED_UP';
+      if (pickUp ? row.pickedUpAt : row.droppedOffAt) {
+        throw rule('ALREADY_RECORDED', 'That was already recorded.');
+      }
+      if (!pickUp && !row.pickedUpAt) {
+        throw rule('NOT_PICKED_UP', 'Record the pick-up first.');
+      }
+      await tx.trip.update({
+        where: { id },
+        data: {
+          [pickUp ? 'pickedUpAt' : 'droppedOffAt']: new Date(),
+          version: { increment: 1 },
+        },
+      });
+      const note = pickUp ? 'Resident picked up.' : 'Resident dropped off.';
+      await this.event(tx, actor, id, 'IN_PROGRESS', note);
+      await this.fleet.record(actor, 'trip.boarding', id, row, meta, tx, { stage: input.stage });
+    });
+  }
+
   async detail(actor: Principal, id: string): Promise<TripDetail> {
     const row = await this.prisma.trip.findFirst({
       where: { AND: [{ id }, this.scope(actor)] },
@@ -207,6 +280,8 @@ export class TripsService {
     );
     return {
       ...entry!,
+      pickedUpAt: row.pickedUpAt?.toISOString() ?? null,
+      droppedOffAt: row.droppedOffAt?.toISOString() ?? null,
       requestedByMe: row.requestedById === actor.userId,
       events: row.events.map((event) => ({
         id: event.id,

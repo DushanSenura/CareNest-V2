@@ -207,6 +207,9 @@ today and yesterday.
 | Vehicles, drivers, fuel, expenses, service and document dates                | Verified; document files are not stored               |
 | Live tracking                                                                | Not built and not simulated                           |
 
+The rest of the Phase 14 list (activity helpers, visitor consent and reports, pick-up and drop-off,
+availability and vehicle faults) was added on 26 December 2026: [report](PHASE_14_REPORT.md).
+
 ## Phase 15: Inventory, procurement and maintenance
 
 | Requirement (brief §42, §43)                                                 | Finding                                                                  |

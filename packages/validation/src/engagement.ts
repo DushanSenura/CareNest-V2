@@ -78,6 +78,8 @@ const activityShape = {
     .nullish(),
   resources: optionalText(1000),
   leaderId: optionalId,
+  /** Other staff helping. */
+  assistantIds: z.array(id).max(10).default([]),
 };
 export const createActivitySchema = z
   .strictObject({ facilityId: id, branchId: optionalId, ...activityShape })
@@ -210,7 +212,29 @@ export const deliverySchema = z.strictObject({
 export const handOverSchema = z.strictObject({ handedTo: required(160) });
 export const receptionQuerySchema = paginationQuerySchema.extend({ open: flag });
 
+export const updateVisitorSchema = z.strictObject({
+  name: required(160),
+  phone: optionalText(32),
+  /** Whether the visitor agrees to their contact details being kept. */
+  contactConsent: z.boolean(),
+  consentNote: optionalText(500),
+});
+
 // Transportation
+
+export const boardingSchema = z.strictObject({
+  stage: z.enum(['PICKED_UP', 'DROPPED_OFF']),
+  version,
+});
+export const availabilityQuerySchema = z
+  .strictObject({ date, from: time, to: time })
+  .refine((v) => v.to > v.from, { path: ['to'], message: 'End after the start' });
+export const vehicleFaultSchema = z.strictObject({
+  title: required(160),
+  description: required(2000),
+  priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']),
+  takeOutOfService: z.boolean(),
+});
 
 export const TRIP_STATUSES = [
   'REQUESTED',
@@ -320,6 +344,10 @@ export type CallInput = z.output<typeof callSchema>;
 export type DeliveryInput = z.output<typeof deliverySchema>;
 export type HandOverInput = z.output<typeof handOverSchema>;
 export type ReceptionQuery = z.output<typeof receptionQuerySchema>;
+export type UpdateVisitorInput = z.output<typeof updateVisitorSchema>;
+export type BoardingInput = z.output<typeof boardingSchema>;
+export type AvailabilityQuery = z.output<typeof availabilityQuerySchema>;
+export type VehicleFaultInput = z.output<typeof vehicleFaultSchema>;
 export type RequestTripInput = z.output<typeof requestTripSchema>;
 export type ApproveTripInput = z.output<typeof approveTripSchema>;
 export type ScheduleTripInput = z.output<typeof scheduleTripSchema>;

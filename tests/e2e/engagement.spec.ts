@@ -125,6 +125,19 @@ test('a visit is booked, approved, checked in with a pass and checked out', asyn
   await row.getByRole('button', { name: /^Check out/ }).click();
   await expect(row).toContainText('Checked out');
 
+  await openPage(page, 'Visitors');
+  await page.getByLabel('Search by name').fill(visitor);
+  await page.getByRole('button', { name: `Edit profile: ${visitor}` }).click();
+  await dialogOf(page).getByLabel('Agrees to contact details being kept').selectOption('true');
+  await dialogOf(page).getByLabel('Phone').fill('0000000000');
+  await submitDialog(page, 'Save profile');
+  await expect(page.getByText(/^Agreed to contact details being kept on/)).toBeVisible();
+
+  await openPage(page, 'Visits');
+  await page.getByRole('link', { name: 'Visitor report' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Visitor reports' })).toBeVisible();
+  await expect(page.getByText('Different visitors')).toBeVisible();
+
   await openPage(page, 'Deliveries');
   const parcel = `Test parcel ${unique()}`;
   await page.getByRole('button', { name: 'Record delivery' }).click();
@@ -180,6 +193,13 @@ test('transport is requested, assigned, driven and completed', async ({ page, br
 
   await openPage(page, 'Fleet');
   await expect(page.getByRole('list', { name: 'Vehicles' })).toContainText('Service due on');
+  await expect(page.getByRole('list', { name: 'Availability' })).toContainText('Fictional Driver');
+  const fault = `Test fault ${unique()}`;
+  await page.getByRole('button', { name: 'Report fault: DEMO-VAN-1' }).click();
+  await dialogOf(page).getByLabel('Fault', { exact: true }).fill(fault);
+  await dialogOf(page).getByLabel('What happens').fill('Fictional symptom');
+  await submitDialog(page, 'Send to maintenance');
+  await expect(page.getByRole('list', { name: 'Vehicles' })).toContainText(fault);
   expect(errors).toEqual([]);
   await desk.context().close();
 });
@@ -201,6 +221,7 @@ const PAGES: [RoleName, string, [path: string, heading: string][]][] = [
       ['visitors', 'Visitors'],
       ['calls', 'Calls and enquiries'],
       ['deliveries', 'Deliveries'],
+      ['visitor-reports', 'Visitor reports'],
       ['trips', 'Trips'],
     ],
   ],
