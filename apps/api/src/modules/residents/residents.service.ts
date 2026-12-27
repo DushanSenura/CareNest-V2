@@ -232,7 +232,7 @@ export class ResidentsService {
 
     const seen = new Set<string>();
     return {
-      hasPhoto: !!(await this.photoOf(id)).photoKey,
+      ...(await this.photoSummary(id)),
       ...toProfileSummary(row),
       dateOfBirth: fromDate(row.dateOfBirth),
       gender: row.gender,
@@ -359,6 +359,11 @@ export class ResidentsService {
     const { photoKey, photoType } = await this.photoOf(id);
     if (!photoKey || !photoType) throw new NotFoundException('No photograph.');
     return { stream: await this.storage.get(photoKey), mimeType: photoType };
+  }
+
+  private async photoSummary(id: string) {
+    const { photoKey } = await this.photoOf(id);
+    return { hasPhoto: !!photoKey, photoVersion: photoKey?.split('/').pop() ?? null };
   }
 
   private photoOf(id: string) {

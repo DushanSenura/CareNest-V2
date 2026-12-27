@@ -9,9 +9,8 @@ route or page was found for it. Items already built are not listed; see the
 | #   | Requirement                                                        | Status    |
 | --- | ------------------------------------------------------------------ | --------- |
 | 1   | Platform subscription invoices: online payment                     | Manual    |
-| 2   | General feature flags; master-data screens; webhook configuration  | Not built |
+| 2   | Master-data screens; webhook configuration                         | Not built |
 | 3   | Recruitment (not in the phase list)                                | Not built |
-| 4   | Attachments for supplier invoices                                  | Not built |
 | 5   | Shared data table; facility selectors beyond 100                   | Not built |
 | 6   | Dashboard caching; load testing on a production-like server        | Not done  |
 | 7   | Accessibility evaluation with assistive technology and real people | Not done  |

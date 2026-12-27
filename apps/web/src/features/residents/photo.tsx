@@ -3,7 +3,6 @@
 import type { ResidentDetail } from '@carenest/types';
 import { Button } from '@carenest/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
 import { toast } from 'sonner';
 import { useUser } from '@/features/auth/session';
 import { errorMessage, send } from '@/lib/api';
@@ -11,7 +10,6 @@ import { errorMessage, send } from '@/lib/api';
 export function ResidentPhoto({ resident, closed }: { resident: ResidentDetail; closed: boolean }) {
   const { can } = useUser();
   const queryClient = useQueryClient();
-  const [changed, setChanged] = useState(0);
   const path = `/residents/${resident.id}/photo`;
   const change = useMutation({
     mutationFn: (file: File | null) => {
@@ -22,7 +20,6 @@ export function ResidentPhoto({ resident, closed }: { resident: ResidentDetail; 
     },
     onSuccess: async () => {
       toast.success('Photograph saved.');
-      setChanged((value) => value + 1);
       await queryClient.invalidateQueries({ queryKey: ['residents', resident.id] });
     },
     onError: (error) => toast.error(errorMessage(error)),
@@ -35,7 +32,7 @@ export function ResidentPhoto({ resident, closed }: { resident: ResidentDetail; 
         // A private file behind the session, which the image optimiser cannot fetch.
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={`/api/v1${path}?v=${changed}`}
+          src={`/api/v1${path}?v=${resident.photoVersion}`}
           alt={`Photograph of ${resident.firstName} ${resident.lastName}`}
           className="size-20 rounded-md border object-cover"
         />

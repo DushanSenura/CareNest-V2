@@ -22,6 +22,7 @@ Opens at `/super-admin`. On a phone the bottom bar holds Home, Organizations, Ac
 - **Daily reports** — record, read and, where your role allows, amend each resident’s report of the day
 - **Saved reports** — find finalized reports and your own saved drafts
 - **Organizations** — create and manage organizations
+- **Features** — which optional modules are switched on, and where that was decided
 - **Accounts** — create accounts, assign roles, suspend and reset
 - **Role approvals** — approve or reject privileged roles another administrator asked for
 - **Access control** — widen or narrow what a role, or one person, may do; changes are recorded
@@ -118,6 +119,7 @@ Opens at `/admin`. On a phone the bottom bar holds Home, Residents, Accounts, Re
 - **Financial reports** — revenue, receivables and cash flow
 - **Payment settings** — payment gateway status
 - **Organization profile** — your organization’s profile
+- **Features** — which optional modules are switched on, and where that was decided
 - **Accounts** — create accounts, assign roles, suspend and reset
 - **Role approvals** — approve or reject privileged roles another administrator asked for
 - **Access control** — widen or narrow what a role, or one person, may do; changes are recorded
@@ -421,6 +423,7 @@ Opens at `/facility-manager`. On a phone the bottom bar holds Home, Residents, R
 - **Asset register** — the asset register
 - **Maintenance planning** — routines and contractors
 - **Maintenance reports** — maintenance figures
+- **Features** — which optional modules are switched on, and where that was decided
 - **Facilities & branches** — facilities and branches
 - **Departments** — departments
 - **Facility services** — services a facility offers, and settings

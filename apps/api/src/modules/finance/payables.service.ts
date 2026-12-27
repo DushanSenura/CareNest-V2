@@ -678,6 +678,93 @@ export class PayablesService {
     });
   }
 
+  // Supplier invoice attachments
+
+  private async ownInvoice(actor: Principal, id: string) {
+    const row = await this.prisma.supplierInvoice.findFirst({
+      where: { id, ...this.access.place(actor) },
+    });
+    if (!row) throw new NotFoundException('Supplier invoice not found.');
+    return row;
+  }
+
+  async invoiceDocuments(actor: Principal, id: string) {
+    await this.ownInvoice(actor, id);
+    return listRecordDocuments(this.prisma, { supplierInvoiceId: id });
+  }
+
+  async addInvoiceDocument(
+    actor: Principal,
+    id: string,
+    title: string,
+    file: RecordFile,
+    meta: RequestMeta,
+  ) {
+    const invoice = await this.ownInvoice(actor, id);
+    return addRecordDocument(
+      this.prisma,
+      this.storage,
+      { supplierInvoiceId: id, organizationId: invoice.organizationId },
+      { title, file, uploadedById: actor.userId },
+      (tx, documentId) =>
+        this.access.record(
+          actor,
+          'supplier_invoice.document_added',
+          'document',
+          documentId,
+          invoice.facilityId,
+          meta,
+          tx,
+        ),
+    );
+  }
+
+  private async invoiceDocument(actor: Principal, documentId: string) {
+    const row = await findRecordDocument(this.prisma, documentId);
+    if (!row.supplierInvoiceId) throw new NotFoundException('Document not found.');
+    const invoice = await this.ownInvoice(actor, row.supplierInvoiceId);
+    return { row, invoice };
+  }
+
+  async downloadInvoiceDocument(actor: Principal, documentId: string, meta: RequestMeta) {
+    const { row, invoice } = await this.invoiceDocument(actor, documentId);
+    const file = await readRecordDocument(this.storage, row);
+    await this.prisma.$transaction((tx) =>
+      this.access.record(
+        actor,
+        'supplier_invoice.document_downloaded',
+        'document',
+        documentId,
+        invoice.facilityId,
+        meta,
+        tx,
+      ),
+    );
+    return file;
+  }
+
+  async archiveInvoiceDocument(
+    actor: Principal,
+    documentId: string,
+    reason: string,
+    meta: RequestMeta,
+  ) {
+    const { invoice } = await this.invoiceDocument(actor, documentId);
+    await this.prisma.$transaction(async (tx) => {
+      await archiveRecordDocument(tx, documentId, reason);
+      await this.access.record(
+        actor,
+        'supplier_invoice.document_archived',
+        'document',
+        documentId,
+        invoice.facilityId,
+        meta,
+        tx,
+      );
+    });
+    return { id: documentId };
+  }
+
   // Expense attachments
 
   private async ownExpense(actor: Principal, id: string) {

@@ -814,6 +814,12 @@ const GROUPS: NavGroup[] = [
         icon: Building2,
         anyOf: ['organization_profile.manage'],
       },
+      {
+        label: 'Features',
+        segment: 'features',
+        icon: SlidersHorizontal,
+        anyOf: ['facilities.manage', 'platform_settings.manage'],
+      },
     ],
   },
   {

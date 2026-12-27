@@ -9,6 +9,7 @@ import {
   BadRequestException,
   Inject,
   Injectable,
+  NotFoundException,
   type OnModuleDestroy,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -74,9 +75,15 @@ export class StorageService implements OnModuleDestroy {
   }
 
   async get(key: string): Promise<Readable> {
-    const { Body } = await this.client.send(
-      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
-    );
+    const { Body } = await this.client
+      .send(new GetObjectCommand({ Bucket: this.bucket, Key: key }))
+      .catch((error: unknown) => {
+        // Removed since its record was read: it is gone, which is not a server fault.
+        if (error instanceof Error && error.name === 'NoSuchKey') {
+          throw new NotFoundException('The file is no longer available.');
+        }
+        throw error;
+      });
     if (!Body) throw new Error('Empty object');
     return Body as Readable;
   }

@@ -188,8 +188,16 @@ test('a round tick made without a connection is kept and sent later', async ({ p
     await page.getByRole('button', { name: 'Save record' }).click();
     const waiting = page.getByRole('region', { name: 'Offline entries' });
     await expect(waiting).toContainText('1 entry is waiting');
+    // The first attempt after reconnecting gets no answer, as on a connection still settling.
+    let dropped = false;
+    await page.route('**/api/v1/daily-reports/rounds/**', async (route) => {
+      if (dropped || route.request().method() !== 'POST') return route.fallback();
+      dropped = true;
+      await route.abort('connectionfailed');
+    });
     await page.context().setOffline(false);
     await expect(page.getByText('1 offline entry sent.')).toBeVisible();
+    expect(dropped).toBe(true);
     await expect(waiting).toHaveCount(0);
   } finally {
     await save(false);

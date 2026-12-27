@@ -1,5 +1,5 @@
 /**
- * Files kept with a supplier, an asset or an expense. The caller has already been allowed to reach the owner:
+ * Files kept with a supplier, a supplier invoice, an asset or an expense. The caller has already been allowed to reach the owner:
  * this only stores, lists, returns and archives.
  */
 import { ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
@@ -11,7 +11,11 @@ import type { StorageService } from '../../infrastructure/storage/storage.servic
 import { namesOf } from '../residents/records.js';
 import { inspectFile } from './files.js';
 
-export type RecordOwner = { supplierId: string } | { assetId: string } | { expenseId: string };
+export type RecordOwner =
+  | { supplierId: string }
+  | { assetId: string }
+  | { expenseId: string }
+  | { supplierInvoiceId: string };
 export interface RecordFile {
   originalname: string;
   buffer: Buffer;

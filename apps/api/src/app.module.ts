@@ -26,6 +26,7 @@ import { DailyReportsModule } from './modules/daily-reports/daily-reports.module
 import { DevicesModule } from './modules/devices/devices.module.js';
 import { TelemedicineModule } from './modules/telemedicine/telemedicine.module.js';
 import { ConfigurationModule } from './modules/configuration/configuration.module.js';
+import { FeaturesModule } from './modules/features/features.module.js';
 import { AlertsModule } from './modules/alerts/alerts.module.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
@@ -127,6 +128,7 @@ export class AppModule {
         MaintenanceModule,
         AlertsModule,
         ConfigurationModule,
+        FeaturesModule,
         FinanceModule,
         MealsModule,
         ActivitiesModule,

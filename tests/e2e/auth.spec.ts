@@ -66,6 +66,7 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
     'Daily reports',
     'Saved reports',
     'Organizations',
+    'Features',
     'Accounts',
     'Role approvals',
     'Access control',
@@ -132,6 +133,7 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
     'Financial reports',
     'Payment settings',
     'Organization profile',
+    'Features',
     'Accounts',
     'Role approvals',
     'Access control',
@@ -363,6 +365,7 @@ const MANAGEMENT: Partial<Record<RoleName, string[]>> = {
     'Asset register',
     'Maintenance planning',
     'Maintenance reports',
+    'Features',
     ...FACILITY_PAGES,
   ],
   'Branch Manager': [

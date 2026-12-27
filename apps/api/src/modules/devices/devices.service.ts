@@ -28,6 +28,7 @@ import type { Principal, RequestMeta } from '../../common/security/principal.js'
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { MeasurementType, ReadingQuality } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
+import { FeatureService } from '../features/feature.service.js';
 import { CareAccess, named, residentName, rule } from '../care/common.js';
 import { FamilyAccess } from '../family/access.js';
 import { invalid } from '../hr/common.js';
@@ -71,6 +72,7 @@ export class DevicesService {
     private readonly prisma: PrismaService,
     private readonly access: CareAccess,
     private readonly consents: FamilyAccess,
+    private readonly features: FeatureService,
   ) {}
 
   /** Devices of the caller's facility; one assigned to a resident only if that resident is too. */
@@ -392,6 +394,7 @@ export class DevicesService {
       device.status !== 'ACTIVE' ||
       !resident ||
       !isOccupying(resident.status) ||
+      (await this.features.disabled(resident)).has('devices.read') ||
       !(await this.consents.consents([resident.id], 'HEALTH_DEVICES')).has(resident.id)
     ) {
       throw new ForbiddenException({

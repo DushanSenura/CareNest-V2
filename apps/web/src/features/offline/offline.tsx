@@ -47,6 +47,13 @@ export function useCareSave() {
   );
 }
 
+/** Failures that say nothing about the entry itself. */
+const isTemporary = (status: number) =>
+  status === 0 || status === 401 || status === 429 || status >= 500;
+
+const FIRST_RETRY_MS = 2_000;
+const LAST_RETRY_MS = 60_000;
+
 /** Sends what is waiting. The server checks permission and every rule again, as for any request. */
 function useSync() {
   const { user } = useUser();
@@ -63,8 +70,8 @@ function useSync() {
           await removeDraft(draft.id);
           sent += 1;
         } catch (error) {
-          // No answer, or the session needs attention: leave it and try later.
-          if (error instanceof ApiError && (error.status === 0 || error.status === 401)) break;
+          // No answer, a busy server or an ended session: leave it and try later.
+          if (error instanceof ApiError && isTemporary(error.status)) break;
           await keepDraft({ ...draft, problem: errorMessage(error) });
         }
       }
@@ -97,6 +104,23 @@ export function OfflineDrafts() {
     }
     void reload(user.id).then(() => (online ? sync() : undefined));
   }, [user.offlineCare, user.id, online, sync]);
+
+  // A connection is often not usable the moment the browser reports it, so keep trying.
+  const waiting = drafts.some((draft) => !draft.problem);
+  useEffect(() => {
+    if (!online || !waiting) return;
+    let delay = FIRST_RETRY_MS;
+    let timer: number;
+    const retry = () => {
+      timer = window.setTimeout(() => {
+        void sync();
+        delay = Math.min(delay * 2, LAST_RETRY_MS);
+        retry();
+      }, delay);
+    };
+    retry();
+    return () => window.clearTimeout(timer);
+  }, [online, waiting, sync]);
 
   if (!drafts.length) return null;
   return (

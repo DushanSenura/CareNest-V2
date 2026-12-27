@@ -24,6 +24,8 @@ export interface EmployeeSummary {
 /** Fields below the summary are present only for people who manage employment records. */
 export interface EmployeeDetail extends EmployeeSummary {
   hasPhoto: boolean;
+  /** Changes only when the stored picture does, so it can address it. */
+  photoVersion: string | null;
   startedOn: string;
   endedOn: string | null;
   roles: string[];

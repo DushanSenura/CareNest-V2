@@ -29,3 +29,4 @@ export * from './registration.js';
 export * from './support-plan.js';
 export * from './security-policy.js';
 export * from './configuration.js';
+export * from './features.js';

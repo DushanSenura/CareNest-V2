@@ -65,6 +65,7 @@ model Organization {
   platformInvoices     PlatformInvoice[]
   alertRules           AlertRule[]
   alerts               Alert[]
+  featureFlags         FeatureFlag[]
   settings             OrganizationSettings?
 
   @@map("organizations")
@@ -92,6 +93,7 @@ model Facility {
   departments    Department[]
   services       FacilityService[]
   settings       FacilitySettings?
+  featureFlags   FeatureFlag[]
   residents      Resident[]
   enquiries      AdmissionEnquiry[]
   applications   AdmissionApplication[]
@@ -458,6 +460,8 @@ model SubscriptionPlan {
   maxUsers      Int?                       @map("max_users")
   maxResidents  Int?                       @map("max_residents")
   maxStorageGb  Int?                       @map("max_storage_gb")
+  /// Optional features this plan does not include.
+  excludedFeatures String[]                 @default([]) @map("excluded_features") @db.VarChar(40)
   monthlyPrice  Decimal                    @map("monthly_price") @db.Decimal(12, 2)
   currency      String                     @db.Char(3)
   active        Boolean                    @default(true)
@@ -5000,6 +5004,7 @@ model SupplierInvoice {
   supplier       Supplier          @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   order          PurchaseOrder?    @relation(fields: [orderId], references: [id], onDelete: Restrict)
   payments       SupplierPayment[]
+  documents      RecordDocument[]
 
   @@index([facilityId, status, dueOn])
   @@map("supplier_invoices")
@@ -6570,10 +6575,13 @@ model RecordDocument {
   asset          Asset?    @relation(fields: [assetId], references: [id], onDelete: Restrict)
   expenseId      String?   @map("expense_id") @db.Uuid
   expense        Expense?  @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  supplierInvoiceId String?          @map("supplier_invoice_id") @db.Uuid
+  supplierInvoice   SupplierInvoice? @relation(fields: [supplierInvoiceId], references: [id], onDelete: Restrict)
 
   @@index([supplierId])
   @@index([assetId])
   @@index([expenseId])
+  @@index([supplierInvoiceId])
   @@map("record_documents")
 }
 
@@ -6819,4 +6827,31 @@ model OrganizationSettings {
   organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   @@map("organization_settings")
+}
+
+enum FeatureState {
+  ON
+  OPT_IN
+  OFF
+
+  @@map("feature_state")
+}
+
+/// A choice about an optional feature. `target` is "platform", or an organization or facility id.
+model FeatureFlag {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  feature        String        @db.VarChar(40)
+  target         String        @db.VarChar(36)
+  organizationId String?       @map("organization_id") @db.Uuid
+  facilityId     String?       @map("facility_id") @db.Uuid
+  state          FeatureState
+  updatedById    String        @map("updated_by_id") @db.Uuid
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility       Facility?     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+
+  @@unique([feature, target])
+  @@index([organizationId])
+  @@index([facilityId])
+  @@map("feature_flags")
 }

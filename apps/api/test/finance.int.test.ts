@@ -4,7 +4,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import request, { type Response } from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PaymentProviders } from '../src/modules/finance/gateway.js';
-import { type Browser, createTestApp, type Tenant, testEnv, World } from './support.js';
+import { type Browser, createTestApp, type Tenant, testEnv, World, ORIGIN } from './support.js';
 
 let app: NestExpressApplication;
 let world: World;
@@ -140,6 +140,18 @@ const ROUTES: [Method, string, Permission[]][] = [
   ['get', `/finance/invoices/${id}/pdf`, READ],
   ['get', `/finance/adjustments/${id}/pdf`, READ],
   ['get', `/finance/expenses/${id}/documents`, BOOKS],
+  [
+    'get',
+    `/finance/supplier-invoices/${id}/documents`,
+    [...BOOKS, 'procurement.manage', 'procurement.approve'],
+  ],
+  ['post', `/finance/supplier-invoices/${id}/documents`, SPEND],
+  [
+    'get',
+    `/finance/supplier-invoice-documents/${id}/download`,
+    [...BOOKS, 'procurement.manage', 'procurement.approve'],
+  ],
+  ['post', `/finance/supplier-invoice-documents/${id}/archive`, SPEND],
   ['post', `/finance/expenses/${id}/documents`, SPEND],
   ['get', `/finance/expense-documents/${id}/download`, BOOKS],
   ['post', `/finance/expense-documents/${id}/archive`, SPEND],
@@ -380,6 +392,61 @@ describe('invoices and payments', () => {
 });
 
 describe('payables, expenses and reconciliation', () => {
+  it('keeps several files with a supplier invoice, inside its organization', async () => {
+    const t = await team();
+    const { browser } = t.finance;
+    const supplier = await world.prisma.supplier.create({
+      data: { organizationId: t.tenant.organizationId, name: 'Fictional Supplier' },
+    });
+    const bill = await ok(
+      browser.post('/finance/supplier-invoices', {
+        facilityId: t.tenant.facilityId,
+        supplierId: supplier.id,
+        number: 'S-200',
+        invoicedOn: today,
+        dueOn: dayFromNow(30),
+        amount: 50,
+        currency: 'LKR',
+      }),
+      201,
+    );
+    const path = `/finance/supplier-invoices/${bill.id}/documents`;
+    const upload = (title: string, content: string) =>
+      request(app.getHttpServer())
+        .post(`/api/v1${path}`)
+        .set({
+          origin: ORIGIN,
+          cookie: [...browser.cookies].map(([k, v]) => `${k}=${v}`).join('; '),
+          'x-csrf-token': browser.cookies.get('cn_csrf') ?? '',
+        })
+        .field('title', title)
+        .attach('file', Buffer.from(content), 'fictional.pdf');
+    const first = await ok(upload('Invoice', '%PDF-1.4 fictional'), 201);
+    await ok(upload('Delivery note', '%PDF-1.4 also fictional'), 201);
+    expect((await upload('Not a PDF', 'plain text')).status).toBe(400);
+    expect(await ok(browser.get(path))).toHaveLength(2);
+
+    const download = `/finance/supplier-invoice-documents/${first.id}/download`;
+    expect(await statusOf(browser.get(download))).toBe(200);
+    const other = await team();
+    expect(await statusOf(other.finance.browser.get(path))).toBe(404);
+    expect(await statusOf(other.finance.browser.get(download))).toBe(404);
+    // A file of an invoice is not reachable as a file of an expense.
+    expect(await statusOf(browser.get(`/finance/expense-documents/${first.id}/download`))).toBe(
+      404,
+    );
+
+    await ok(
+      browser.post(`/finance/supplier-invoice-documents/${first.id}/archive`, {
+        reason: 'Wrong file',
+      }),
+    );
+    const kept = await ok(browser.get(path));
+    expect(kept.map((row: { archivedReason: string | null }) => row.archivedReason)).toContain(
+      'Wrong file',
+    );
+  });
+
   it('records, approves and pays with separate people, then reconciles the cash', async () => {
     const t = await team();
     const { browser } = t.finance;

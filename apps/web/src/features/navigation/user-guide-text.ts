@@ -128,6 +128,7 @@ export const PAGE_HELP: Record<string, string> = {
   'payment-settings': 'payment gateway status',
   organizations: 'create and manage organizations',
   organization: 'your organization’s profile',
+  features: 'which optional modules are switched on, and where that was decided',
   users: 'create accounts, assign roles, suspend and reset',
   roles: 'what each role may do',
   sessions: 'see and end signed-in sessions',

@@ -87,7 +87,7 @@ function StaffPhoto({ employee, manages }: { employee: EmployeeDetail; manages: 
         // A private file behind the session, which the image optimiser cannot fetch.
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={`/api/v1${path}?v=${employee.version}-${change.submittedAt}`}
+          src={`/api/v1${path}?v=${employee.photoVersion}`}
           alt={`Photograph of ${employee.user.name}`}
           className="size-24 rounded-md border object-cover"
         />

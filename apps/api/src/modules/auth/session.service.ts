@@ -9,6 +9,7 @@ import type { Principal, RequestMeta, TenantScope } from '../../common/security/
 import { ENV, type Env } from '../../config/env.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { applyOverrides } from '../access-control/effective.js';
+import { FeatureService } from '../features/feature.service.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AuditService } from '../audit-logs/audit.service.js';
 import { assignmentOrder, pickAssignment, usable } from '../users/assignment.js';
@@ -92,6 +93,7 @@ export class SessionService {
     private readonly audit: AuditService,
     @Inject(ENV) private readonly env: Env,
     private readonly policy: PolicyService,
+    private readonly features: FeatureService,
   ) {}
 
   async create(
@@ -158,13 +160,14 @@ export class SessionService {
       });
     }
 
+    const scope = await this.narrowedScope(assignment, session);
     return {
       userId,
       sessionId,
       assignmentId: assignment.id,
       role,
-      permissions: await this.permissionsOf(userId, assignment),
-      scope: await this.narrowedScope(assignment, session),
+      permissions: await this.features.allowed(await this.permissionsOf(userId, assignment), scope),
+      scope,
       mustChangePassword: user.mustChangePassword,
       mustEnableMfa:
         !user.mfaEnabledAt && isPrivileged(role) && (await this.policy.current()).mfaForPrivileged,
@@ -189,7 +192,10 @@ export class SessionService {
       sessionId: '',
       assignmentId,
       role: assignment.roleKey,
-      permissions: await this.permissionsOf(userId, assignment),
+      permissions: await this.features.allowed(
+        await this.permissionsOf(userId, assignment),
+        assignment,
+      ),
       scope: {
         organizationId: assignment.organizationId,
         facilityId: assignment.facilityId,

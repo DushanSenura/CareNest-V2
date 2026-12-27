@@ -215,6 +215,7 @@ export class EmployeesService {
     return {
       ...summaryOf(row),
       hasPhoto: !!row.photoKey,
+      photoVersion: row.photoKey?.split('/').pop() ?? null,
       startedOn: fromDate(row.startedOn),
       endedOn: row.endedOn ? fromDate(row.endedOn) : null,
       roles: [

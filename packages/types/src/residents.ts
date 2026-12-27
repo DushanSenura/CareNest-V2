@@ -178,6 +178,8 @@ export interface TimelineEntry {
 
 export interface ResidentDetail extends ResidentSummary {
   hasPhoto: boolean;
+  /** Changes only when the stored picture does, so it can address it. */
+  photoVersion: string | null;
   dateOfBirth: string;
   gender: Gender;
   /** Present only for people who may edit resident records. */

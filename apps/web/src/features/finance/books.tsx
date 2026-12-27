@@ -181,7 +181,27 @@ function PayBillDialog({ bill, onClose }: { bill: SupplierInvoiceEntry; onClose:
   );
 }
 
+function InvoiceFiles({ bill, manages }: { bill: SupplierInvoiceEntry; manages: boolean }) {
+  const documents = useRecords<RecordDocumentEntry[]>(
+    `finance/supplier-invoices/${bill.id}/documents`,
+  );
+  return (
+    <section aria-label={`Files of ${bill.number}`} className="grid gap-2">
+      <h2 className="text-sm font-medium">Files of {bill.number}</h2>
+      {documents.data && (
+        <RecordDocuments
+          documents={documents.data}
+          uploadPath={`/finance/supplier-invoices/${bill.id}/documents`}
+          documentPath="/finance/supplier-invoice-documents"
+          manages={manages}
+        />
+      )}
+    </section>
+  );
+}
+
 export function PayablesPage() {
+  const [files, setFiles] = useState<SupplierInvoiceEntry | null>(null);
   const { can } = useUser();
   const save = useSave();
   const [status, setStatus] = useState('');
@@ -257,11 +277,20 @@ export function PayablesPage() {
                   bill.state !== 'VOID' &&
                   bill.payments.length === 0 &&
                   button('void', 'Void')}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label={`Files: ${bill.number}`}
+                  onClick={() => setFiles(bill)}
+                >
+                  Files
+                </Button>
               </div>
             </div>
           );
         }}
       />
+      {files && <InvoiceFiles bill={files} manages={spends} />}
       {open === 'new' && <BillDialog onClose={close} />}
       {open && open !== 'new' && open.kind === 'pay' && (
         <PayBillDialog bill={open.bill} onClose={close} />

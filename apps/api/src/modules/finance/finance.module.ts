@@ -570,6 +570,59 @@ export class PayablesController {
     return this.service.paySupplier(actor, key, id, body, meta);
   }
 
+  @RequirePermission(
+    'expenses.manage',
+    'billing.manage',
+    'procurement.manage',
+    'procurement.approve',
+  )
+  @Get('supplier-invoices/:id/documents')
+  invoiceDocuments(@Param('id', ParseUUIDPipe) id: Id, @CurrentPrincipal() actor: Principal) {
+    return this.service.invoiceDocuments(actor, id);
+  }
+
+  @RequirePermission('expenses.manage')
+  @Post('supplier-invoices/:id/documents')
+  @ApiConsumes('multipart/form-data')
+  @SingleFile()
+  addInvoiceDocument(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @UploadedFile() file: RecordFile | undefined,
+    @Body(new ZodPipe(recordDocumentSchema)) body: RecordDocumentInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.addInvoiceDocument(actor, id, body.title, requireFile(file), meta);
+  }
+
+  @RequirePermission(
+    'expenses.manage',
+    'billing.manage',
+    'procurement.manage',
+    'procurement.approve',
+  )
+  @Get('supplier-invoice-documents/:id/download')
+  downloadInvoiceDocument(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.downloadInvoiceDocument(actor, id, meta).then(attachment);
+  }
+
+  @RequirePermission('expenses.manage')
+  @HttpCode(200)
+  @Post('supplier-invoice-documents/:id/archive')
+  @ApiZodBody(archiveDocumentSchema)
+  archiveInvoiceDocument(
+    @Param('id', ParseUUIDPipe) id: Id,
+    @Body(new ZodPipe(archiveDocumentSchema)) body: ArchiveDocumentInput,
+    @CurrentPrincipal() actor: Principal,
+    @Meta() meta: RequestMeta,
+  ) {
+    return this.service.archiveInvoiceDocument(actor, id, body.reason, meta);
+  }
+
   @RequirePermission('expenses.manage', 'billing.manage')
   @Get('expenses')
   expenses(
